@@ -9,7 +9,8 @@ La Suite numérique (Docs, Drive, Messages, …) right away. *Socle* is French f
 > **OpenShift on AWS (IPI)**, exists as code: the state bucket, the DNS zone, the suite S3 buckets, the
 > installer role, and the execution environment that runs them. It is tested **offline only**: nobody has run it
 > against AWS yet, so nothing is `tested` ([compatibility](docs/compatibility.md)). The roles that install and check
-> the suite prerequisites are not written. The work is
+> the day-2 role (Argo CD and the helm-repository charts) is written but its chart values are placeholders, and the
+> check role is not written. The work is
 > [WP-0001](docs/wp/WP-0001-aws-ipi-sno-and-prerequisites.md); see the [Roadmap](#roadmap).
 
 This is a community project under the [MIT licence](LICENSE), built by STARTX on La Suite
@@ -59,8 +60,10 @@ together), and standard (3 control plane nodes and separate workers).
   (networks, DNS zones, instances, ROSA, EKS, AKS, GKE, Kapsule, …). OpenTofu is the open source
   fork of Terraform; the modules aim to stay usable with Terraform too.
 - **[Ansible](https://www.ansible.com)** drives the OpenShift installers (`openshift-install` for
-  IPI and the Agent-based Installer, UPI steps), then installs and checks the suite prerequisites
-  on any cluster.
+  IPI and the Agent-based Installer, UPI steps), then bootstraps Argo CD, which installs the suite
+  prerequisites from the charts of the [STARTX helm-repository](https://github.com/startxfr/helm-repository)
+  ([ADR-0007](docs/adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)), and checks the result.
+  The Argo CD path is for OpenShift and OKD.
 - **One entry point per target**, so that a cluster is a reviewed, repeatable step: describe the
   target in a variables file, plan, apply, check.
 - **No secret in the repository.** Cloud credentials, pull secrets and kubeconfigs stay on the
@@ -68,7 +71,7 @@ together), and standard (3 control plane nodes and separate workers).
 
 Layout: the repository is the Ansible collection **`startx.lasuite_socle`**
 ([ADR-0002](docs/adr/ADR-0002-ansible-collection-layout.md)): the roles `tofu` and `openshift_install`
-(`prerequisites` and `check` are planned), the playbooks `state_bucket`, `dns_zone` and `aws_ipi`, and the OpenTofu
+(`gitops` for day 2 on OpenShift; `check` is planned), the playbooks `state_bucket`, `dns_zone`, `aws_ipi` and `gitops`, and the OpenTofu
 code under `extensions/tofu/`. It needs ansible-core 2.22+ and OpenTofu 1.10+, which the **execution environment**
 ([ADR-0006](docs/adr/ADR-0006-execution-environment-and-ansible-navigator.md)) brings in one image: a workstation needs only
 podman, ansible-navigator and ansible-builder. The OpenTofu state lives in one
@@ -98,7 +101,9 @@ and reads every plan before it is applied.
    `apply` takes only the plan that you read: `SHA=<the sha256 printed by the plan>`. The steps and their order are in
    [docs/environment-file.md](docs/environment-file.md#the-steps). The cluster, its kubeconfig and its `kubeadmin` password
    end up in `~/.local/share/lsn-socle/clusters/<cluster>/`.
-5. **Tear down** a throwaway cluster with `destroy-cluster`, then `destroy-plan` and `destroy-apply`.
+5. **Day 2:** `STEP=gitops-render` writes the Argo CD manifests for you to read, then `STEP=gitops` installs Argo CD and the
+   root `Application` ([role](roles/gitops/README.md)); the chart values are placeholders for now.
+6. **Tear down** a throwaway cluster with `destroy-cluster`, then `destroy-plan` and `destroy-apply`.
 
 ## Roadmap
 
