@@ -1,0 +1,123 @@
+# Troubleshooting
+
+What to do when a step of `make run` stops. It follows the order of the [first run](first-run-aws-ipi.md), and
+every entry starts from the message that the code prints.
+
+> **Status: not run yet.** The causes and the fixes come from reading the code of the collection, not from a
+> real failure. The messages are quoted from the code, shortened; the wording of OpenTofu, `openshift-install`,
+> AWS and Argo CD is theirs and may differ from what is written here. Add what you meet.
+
+## First
+
+- **Stop at the first error.** Read the message, then the table below. Do not re-run a step with other inputs to
+  "see what happens": most steps call AWS or write to a cluster.
+- **Where the output is.** The error is the last lines on the screen. The log of ansible-navigator is
+  `~/.cache/lsn-socle/ansible-navigator.log`. Everything the roles write is under `~/.local/share/lsn-socle/`
+  (`environments/<environment>/` for the state bucket and the DNS zone, `clusters/<cluster>/` for a cluster).
+- **A safe step to re-run.** A plan, a check, `output`, `install-config` (before the install), `gitops-render`,
+  `port25-render` and `teardown-check` change nothing, so run them again freely. An apply is applied from a saved plan
+  only; `destroy-cluster` resumes when you run it again.
+- **Never paste a secret** when you ask for help: the kubeconfig, the `kubeadmin` password, the pull secret, the
+  content of `install-config.yaml`, an access key, an SSO token. A path is fine.
+
+## Before the playbook starts (`make run`)
+
+| You see | Cause | Do |
+|---|---|---|
+| `usage: make run PLAYBOOK=<playbook> ENV=<environment file> STEP=<step> ...` | `PLAYBOOK`, `ENV` or `STEP` is missing | Give the three. |
+| `no environment file <path>` | `ENV` does not name a file | Check the path. A leading `~` works. |
+| `refused: <path> is inside the Git work tree <repo>` | The output directory is in a Git repository (ADR-0004) | Do not set `socle_output_dir` or `socle_state.output_dir` there. The default `~/.local/share/lsn-socle` is fine. |
+| `AWS profile '<profile>' has no valid credentials on this host.` | The profile is missing, or its token expired | `aws sso login --profile <profile>` for an SSO profile, then run again. Credentials given only as environment variables are not passed into the container: use a profile. |
+| `<output dir> is outside <root>, the only output directory mounted from the host: its files would be lost with the container` | `socle_output_dir` points outside `~/.local/share/lsn-socle` | Remove the key, or put the directory under that root. |
+| `Invalid input: ...` (the cluster name, the target, the state bucket, `tofu_apply_sha256`, the OpenShift version, the replicas) | A key of the environment file is missing or malformed | Read the message to the end: it lists what the step needs. The keys are in the [environment file reference](../environment-file.md). The cluster name is a DNS label of 63 characters at most. `socle_openshift.version` is pinned: `4.22.24`, or `4.22.0-okd-scos.9` for OKD. The control plane has 1 or 3 nodes. |
+| `Give -e socle_step=<...> and an environment file with ...` | The step name is wrong for this playbook, or a required key is missing | Use a step of the playbook ([the steps](../environment-file.md#the-steps)) and the keys the message names. |
+| `Check mode: inputs of ... are valid; nothing was run.` | You gave `EXTRA=--check` | That is a dry run. Remove it to run the step. |
+
+## The state bucket and the DNS zone (Part A)
+
+| You see | Cause | Do |
+|---|---|---|
+| OpenTofu refuses the account, before it creates anything | The credentials are of another AWS account than `socle_aws.account_id` | Check `AWS_PROFILE` and `aws sts get-caller-identity`. The check is meant to stop you. |
+| `Refused: no saved plan, run the plan step first` | `apply` without a plan in the work directory | Run the plan step, read it, then apply with its SHA-256. |
+| `Refused: the saved plan is not the one whose SHA-256 was given; read the new plan and give its SHA-256` | You ran the plan again, or you gave an old SHA-256 | Every plan overwrites the previous one. Read the plan that is on disk, then give the SHA-256 that the last plan printed. |
+| `Invalid input: ... apply needs tofu_apply_sha256` | `SHA=` is missing, or is not 64 hexadecimal characters | Give `SHA=<the value the plan printed>`. |
+| `OpenTofu <version> or later is needed` | The image holds an older OpenTofu | Use the published image (`make ee-pull`), or rebuild yours. |
+| `The zone must be a sub-zone of its parent: zone_name must end with .<parent_zone_name>.` | `socle_dns.base_domain` is not inside `socle_dns.parent_zone` | `base_domain: lsnsocle.example.org` goes with `parent_zone: example.org`. |
+| The DNS plan says `1 to add`, and you expected `2` | `parent_zone` is not set, so OpenTofu does not create the delegation | Set it, or add the NS record by hand at the DNS host of the parent domain. |
+| `dig +short NS <base domain>` answers nothing | The delegation is not made yet, or has not spread | Check the NS record in the parent zone against the four name servers of the `output` step. Wait, then check again. The install needs the zone to resolve. |
+
+## The AWS resources of the cluster (B2)
+
+| You see | Cause | Do |
+|---|---|---|
+| The `plan` of `aws_ipi` fails on the Route 53 zone of the base domain (no matching zone) | The DNS zone does not exist in this account, or `socle_dns.base_domain` has a typo | Do A5 first, or fix the name. The plan is meant to fail early here. |
+| The plan wants to change or destroy something you did not touch | The environment file differs from the one of the apply | Stop. Read the plan text. Do not apply a plan that you do not understand. |
+| A step cannot read or lock the state | The bucket or the region of `socle_state`, or the profile, is not the one of the bootstrap | Check `socle_state.*` and `AWS_PROFILE` first: they stay the same for the life of the environment. |
+
+## The install (B3)
+
+| You see | Cause | Do |
+|---|---|---|
+| `Missing <path>: see docs/environment-file.md (socle_secrets).` | The pull secret or the SSH public key is not where `socle_secrets` says | Create the file in `~/.config/lsn/secrets/`, or fix the path. OKD needs no pull secret. |
+| `<dir> already holds a cluster (metadata.json): destroy it first, or use another cluster name.` (`install-config` or `install`) | A previous run left `installer/metadata.json`: a cluster exists, or an install failed after it started | If a cluster exists and you want it gone, run `destroy-cluster`. If this is a new cluster, use another `socle_cluster_name`. Never delete `metadata.json` by hand while machines may exist: it is how the installer finds them. |
+| `No <dir>/install-config.yaml: run the step install-config and read the file first.` | `install` before `install-config` | Run `install-config`, read the file, then `install`. |
+| `No checksum for <archive> in <url>/sha256sum.txt.` or `<bin> is not <version>.` | The pinned version does not exist on the mirror, or the download is wrong | Check `socle_openshift.version` and `distribution`. An OKD version looks like `4.22.0-okd-scos.9`. |
+| `sha256sum.txt of OKD <version> is not signed by <fingerprint>: stop, the download cannot be trusted.` | The signature of the OKD checksum list does not verify | **Stop.** Do not bypass it. Report it: either the release is badly signed or the download was altered. |
+| `The installer is fetched for Linux x86_64 or aarch64 only.` | Another architecture | Run from a Linux x86_64 or aarch64 workstation. |
+| `openshift-install create cluster failed. Full log: <dir>/.openshift_install.log` followed by the last lines of the log | The installer failed: quota, a policy, the zone, a timeout | Read the lines, then the full log. **A failed install can leave machines that cost money: tear down with `destroy-cluster` before you retry.** Lines that could hold a secret are left out of the excerpt, but read the full log yourself, and do not paste it. |
+| The install is long and silent | The installer prints little | It takes about 40 to 60 minutes. `tail -f ~/.local/share/lsn-socle/clusters/<cluster>/installer/.openshift_install.log` in another terminal. |
+| The install fails on a quota, a limit or a permission | The AWS account | Read the quota checks of [B1](first-run-aws-ipi.md#b1-before-the-first-cluster). Raise the quota or use another region, then tear down and start again. |
+
+## Checks (B4, B5)
+
+| You see | Cause | Do |
+|---|---|---|
+| `No kubeconfig at <path>: install the cluster first, or set socle_kubeconfig.` | The step needs a cluster and finds no kubeconfig | The default is `<output dir>/installer/auth/kubeconfig`. For a cluster that `aws_ipi` did not install, give `KUBECONFIG_FILE=<path>`. |
+| `Failed checks: <names>` after the report | One or more checks are `FAIL` | Read `check-report.txt`: each line is `PASS`, `WARN` or `FAIL`, with a detail. Fix the `FAIL`s. The second check overwrites the first report. |
+| `WARN` on user workload monitoring | Not enabled on a fresh cluster | Not a failure. It matters when you want the metrics of the apps. |
+| `WARN` on capacity | The nodes together have less than 15 vCPU and 55 GiB allocatable | The suite needs that much on a single node. Use a bigger instance type or a compact cluster. |
+| `FAIL` on a CRD, the SCC `lsn-opensearch` or the `SuitePlatform` | Day 2 is not done, or not finished | Run `gitops`, wait for the Applications, then `check` again. |
+| `Invalid input: the scope is cluster or day2, ...` | The `check` playbook got another step | Use `STEP=cluster` or `STEP=day2` with `PLAYBOOK=check`, or `check-cluster` and `check` with `aws_ipi`. |
+
+## Day 2 (B5)
+
+| You see | Cause | Do |
+|---|---|---|
+| `Invalid input: the root Application must not take an app name (...) nor <suite>-valkey-*, its AppProject must not be lasuite ... and each secret needs name, namespace and env_file.` | A reserved name, a missing chart version, or an incomplete `socle_gitops.secrets` entry | Fix the key the message names. The reserved names protect Argo CD from taking over the apps ([ADR-0007](../adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)). |
+| `<chart> <version> has no <values file>: pin a version that ships it.` | The chart version does not contain the values file of pass 2 | Pin the version that does. Until the charts are published, day 2 cannot work: [B5](first-run-aws-ipi.md#b5-day-2-once-the-charts-are-released). |
+| `<output dir> is outside the output root mounted from the host: its files would be lost.` | `socle_output_dir` outside `~/.local/share/lsn-socle` | As above. |
+| The step waits, then fails after about 30 minutes | An operator CSV, the `ArgoCD` CRD, an Application or the `SuitePlatform` did not reach its state (120 tries, 15 seconds apart) | In another terminal, with the kubeconfig of the cluster: `oc get csv -A`, `oc -n openshift-gitops get applications`, `oc get suiteplatform`. The Application that is not `Healthy` and `Synced` says why. Then run `gitops` again: it adopts what is there. |
+| An OpenShift GitOps operator was already on the cluster | Normal | The role adopts it and creates no second `Subscription`. |
+
+## Port 25 test (B6)
+
+| You see | Cause | Do |
+|---|---|---|
+| `Invalid input: apply needs the client address as a narrow IPv4 CIDR (/24 to /32): -e socle_test_source_cidr=<your public IP>/32 (never 0.0.0.0/0).` | The address is missing, is IPv6, or is too wide | Give your public IPv4 as `/32`. It goes on the command line, never in a file. |
+| The `read` step waits for the load balancer, then stops | The NLB takes a few minutes to get an address | Run `port25-read` again. |
+| `nc` to port 25 hangs, port 8025 answers | Your network or your provider blocks outbound port 25 | Expected on many networks: use 8025, which reaches the same server. |
+| A Service or a namespace `lsn-nlb-test` remains | The test was not deleted | `port25-delete`. Do it before the teardown. |
+
+## The teardown (B7)
+
+| You see | Cause | Do |
+|---|---|---|
+| `Invalid input: ... destroy needs -e openshift_install_confirm_destroy=<the cluster name>.` | The confirmation is missing or wrong | Type the exact cluster name: `EXTRA='-e openshift_install_confirm_destroy=<cluster>'`. It is typed on purpose. |
+| `No cluster in <dir> (no metadata.json).` | There is nothing to destroy in this output directory | Check `socle_cluster_name` and the output directory. Do not look for a cluster by hand until you know which one you mean. |
+| `openshift-install destroy cluster failed: run the step again (it resumes).` | A resource is slow to delete, or a dependency is left | Run `destroy-cluster` again, as it says. If it keeps failing, read the excerpt and the full log. |
+| `destroy-plan` wants to destroy more than the plan of B2 created | Something else is in the state of the cluster | Stop and read the plan. |
+| `Not clean: <names>. The tagging API can lag a few minutes after a teardown: run the step again before you look for leftovers.` (`teardown-check`) | A resource tagged with the cluster, a record of the cluster in the zone, or the environment zone or its delegation is gone | Wait a few minutes and run `teardown-check` again. If it still fails, the detail says what is left: delete it, with care, in the AWS console. |
+| `WARN` on the resources of the installer, `no metadata.json: the installer tag was not checked` | The infrastructure ID is not available | The installer tag was not checked. If you have the infrastructure ID, check by hand ([B7](first-run-aws-ipi.md#b7-teardown-in-this-order)). |
+| `FAIL` on the environment zone, or on the delegation | The teardown touched the zone of the environment | Do not run another step. Read the plan or the console, and report it: the environment must outlive the clusters. |
+
+## When you ask for help
+
+Give, and nothing more:
+
+- the step and the command, with the environment file (it holds no secret);
+- the last 30 lines of the output, and the summary line of the last plan;
+- the report (`check-report.txt` or `teardown-report.txt`);
+- the version of the image: `make ee-check`.
+
+Never give the kubeconfig, the `kubeadmin` password, the pull secret, `install-config.yaml`, the SSH private key, an
+access key, a token, or the full installer log.

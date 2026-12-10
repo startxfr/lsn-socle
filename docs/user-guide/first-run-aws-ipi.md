@@ -296,7 +296,7 @@ during the install.
 
 ### If a step fails
 
-Stop and keep the output. Do not re-run an apply with another plan: a plan is applied only with its own
+Stop and keep the output; the [troubleshooting page](troubleshooting.md) lists the messages of each step. Do not re-run an apply with another plan: a plan is applied only with its own
 SHA-256. A failed install can leave machines that cost money: tear down as in B7 before you try again.
 
 ### What to report
