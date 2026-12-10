@@ -46,9 +46,12 @@ Makefile               lint, sanity, tofu fmt/validate, and the documented run c
   2026-12-10, rather than `community.general.terraform`): it keeps the text and the SHA-256 of the
   saved plan, and filters the sensitive outputs. `plan` and `apply` are separate steps: apply
   only takes the saved plan whose SHA-256 the person copies from the plan step.
-- **Usage:** `ansible-playbook startx.lasuite_socle.<target> -e @<environment>.yml --tags plan|apply|prerequisites|check`.
-  An environment file describes one cluster; it holds no secret ([ADR-0004](ADR-0004-secrets-and-who-runs-what.md))
-  and lives outside the collection.
+- **Usage:** `ansible-playbook startx.lasuite_socle.<target> -e @<environment>.yml -e socle_step=<step>`,
+  one step per run (for example `plan`, `apply`, `install`, `prerequisites`, `check`; each target
+  lists its own). A variable, not tags: a run without `--tags` would run every step, apply
+  included. The low-level playbook `tofu.yml` takes the role option `-e tofu_action=...` instead
+  (changed 2026-12-10, WP-0001 T2). An environment file describes one cluster; it holds no secret
+  ([ADR-0004](ADR-0004-secrets-and-who-runs-what.md)) and lives outside the collection.
 - **Minimum versions:** ansible-core 2.22, OpenTofu 1.10 (S3 native locking,
   [ADR-0003](ADR-0003-opentofu-state-on-s3.md)). The ansible-core minimum was first 2.18 and
   was raised to 2.22 on 2026-12-10 (user decision), as 2.18 and 2.19 are past their end of life;
