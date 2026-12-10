@@ -1,0 +1,10 @@
+---
+# From openshift_install_path_version (the result of `openshift-install version`), decides whether the
+# installer of the PATH is the pinned one. An exact comparison of the first line: no regex.
+- name: Use the installer of the PATH when it is the pinned version
+  ansible.builtin.set_fact:
+    openshift_install_on_path: >-
+      {{ openshift_install_path_version.rc | default(1) == 0
+         and (openshift_install_path_version.stdout_lines | default([], true) + [''])[0]
+             == 'openshift-install ' ~ openshift_install_version }}
+    openshift_install_bin: openshift-install

@@ -53,6 +53,92 @@
           - openshift_install_archive == 'openshift-install-linux-arm64-4.22.24.tar.gz'
         quiet: true
 
+    - name: Checksums read from the real sha256sum.txt of the release
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: checksum.yml
+      vars:
+        openshift_install_checksum_file: "{{ playbook_dir }}/okd-4.22.0-okd-scos.9/sha256sum.txt"
+        openshift_install_archive: "{{ item.archive }}"
+      loop:
+        - {archive: openshift-install-linux-4.22.0-okd-scos.9.tar.gz, sha: 97d3aa143f6f9f06a5657ca49a9252a57267d09e34f34b6779e7d30413042974}
+      loop_control:
+        label: "{{ item.archive }}"
+
+    - name: The checksum of the x86_64 installer is found
+      ansible.builtin.assert:
+        that: openshift_install_sha256 == '97d3aa143f6f9f06a5657ca49a9252a57267d09e34f34b6779e7d30413042974'
+        quiet: true
+
+    - name: Checksum of the arm64 installer
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: checksum.yml
+      vars:
+        openshift_install_checksum_file: "{{ playbook_dir }}/okd-4.22.0-okd-scos.9/sha256sum.txt"
+        openshift_install_archive: openshift-install-linux-arm64-4.22.0-okd-scos.9.tar.gz
+
+    - name: Another archive gets its own line, a missing one gets nothing
+      ansible.builtin.assert:
+        that:
+          - openshift_install_sha256 is match('^[0-9a-f]{64}$')
+          - openshift_install_sha256 != '97d3aa143f6f9f06a5657ca49a9252a57267d09e34f34b6779e7d30413042974'
+          - >-
+            lookup('ansible.builtin.file', playbook_dir ~ '/okd-4.22.0-okd-scos.9/sha256sum.txt')
+            is search(openshift_install_sha256 ~ '  openshift-install-linux-arm64-4.22.0-okd-scos.9.tar.gz')
+        quiet: true
+
+    - name: Run the installer of the image (the EE has openshift-install 4.22.24)
+      ansible.builtin.command:
+        argv: [openshift-install, version]
+      register: test_path_version
+      changed_when: false
+      failed_when: false
+
+    - name: Detection of the pinned installer on the PATH
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: on_path.yml
+      vars:
+        openshift_install_path_version: "{{ test_path_version }}"
+        openshift_install_version: "{{ item }}"
+      loop: [4.22.24]
+
+    - name: The baked installer is recognised for its own version
+      ansible.builtin.assert:
+        that: openshift_install_on_path | bool
+        fail_msg: "{{ test_path_version.stdout_lines | default([]) }}"
+
+    - name: Detection for another version, and without an installer
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: on_path.yml
+      vars:
+        openshift_install_path_version: "{{ item.result }}"
+        openshift_install_version: "{{ item.version }}"
+      loop:
+        - {version: 4.22.23, result: "{{ test_path_version }}"}
+      loop_control:
+        label: "{{ item.version }}"
+
+    - name: Another version is not taken
+      ansible.builtin.assert:
+        that: not openshift_install_on_path | bool
+        quiet: true
+
+    - name: Detection without an installer on the PATH
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: on_path.yml
+      vars:
+        openshift_install_path_version: {rc: 2, stdout_lines: []}
+        openshift_install_version: 4.22.24
+
+    - name: No installer means a download
+      ansible.builtin.assert:
+        that: not openshift_install_on_path | bool
+        quiet: true
+
     - name: Copy the signed checksums of the release
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/okd-4.22.0-okd-scos.9/"

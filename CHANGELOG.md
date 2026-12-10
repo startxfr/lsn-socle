@@ -55,3 +55,7 @@ it is written by hand until git-cliff is configured, with the first release.
   any line that could hold a secret (at most 30 lines); offline test with a fake log.
 - Role `teardown_check` and step `teardown-check` of `aws_ipi.yml`: read-only, nothing of the cluster
   left (both tags, its DNS records), the environment zone and its delegation intact; offline test.
+- Fix `openshift_install`: the checksum of the installer was never found in `sha256sum.txt`, and the installer
+  of the execution environment was never recognised, because a regex with a backslash in a folded YAML
+  block reached Jinja doubled. Both are now plain comparisons, tested offline (real OKD checksums, the
+  installer of the image).

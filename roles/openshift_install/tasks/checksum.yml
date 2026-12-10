@@ -1,0 +1,10 @@
+---
+# From a sha256sum.txt (openshift_install_checksum_file), the SHA-256 of openshift_install_archive.
+# Lines are "<sha256>  <name>" or "<sha256> *<name>"; the pattern holds no backslash on purpose
+# (a folded YAML block keeps it doubled for Jinja).
+- name: Read the checksum of the archive
+  ansible.builtin.set_fact:
+    openshift_install_sha256: >-
+      {{ lookup('ansible.builtin.file', openshift_install_checksum_file).splitlines()
+         | select('search', ' [*]?' ~ (openshift_install_archive | regex_escape) ~ '$')
+         | map('split') | map('first') | first | default('') }}
