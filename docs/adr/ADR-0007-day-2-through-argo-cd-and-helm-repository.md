@@ -63,9 +63,14 @@ Chosen option 2.
 - Good: lsn-socle keeps only the bootstrap and the secrets; no operator YAML lives here.
 - Bad: two more moving parts (Argo CD, helm-repository) and a dependency on charts lsn-socle does
   not write.
-- Risk: Argo CD can prune resources that `lsn-operator` creates if they carry its tracking label
-  `argocd.argoproj.io/instance`. lsn-main asked `lsn-operator` to confirm that the operator never
-  copies that label to its children; until then the root `Application` does not prune.
+- Pruning (answered by lsn-operator, 2026-12-10): the operator never copies labels or annotations
+  from its custom resources; each child gets a label set built by the operator and a controller
+  `ownerReference`. The real collision is elsewhere: the app charts set
+  `app.kubernetes.io/instance`, the default tracking label of Argo CD, to `docs`, `drive`, `messages`
+  and `filescanner`. Rule: Argo CD tracks by **annotation** (`trackingMethod`, a `cluster-argocd`
+  value set in the lasuite values), and no `Application` is named after an app resource or
+  `<suite>-valkey-*`. With both, the root `Application` may prune; the role refuses a root name that
+  breaks the rule.
 - Amends: [ADR-0002](ADR-0002-ansible-collection-layout.md) (the roles: `gitops` instead of
   `prerequisites`); [ADR-0005](ADR-0005-openshift-baseline-from-lsn-startx-context.md) (moves 1 to 3
   go to helm-repository charts instead of an lsn-socle role; move 4 stays, the `check` role; move 5
