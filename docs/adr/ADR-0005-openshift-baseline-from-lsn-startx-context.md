@@ -25,14 +25,16 @@ a long-term home here, step by step.
 
 Chosen option 2.
 
-- **What moves, in this order:**
+- **What moves, in this order** (amended by [ADR-0007](ADR-0007-day-2-through-argo-cd-and-helm-repository.md):
+  moves 1 to 3 go to charts of the STARTX helm-repository, written by its own session, installed
+  through Argo CD; there is no `prerequisites` role):
   1. `subscriptions/` (cert-manager, CloudNativePG, RHBK; MetalLB and External Secrets optional)
-     → role `prerequisites`;
+     → helm-repository charts `cluster-certmanager`, `cluster-cloudnativedb`, `cluster-rhbk`;
   2. `opensearch/` (operator values, SCC of lsn-startx-context ADR-0020, RBAC, Tuned profile)
-     → role `prerequisites`;
-  3. `tests/uwm-scrape.yaml` and user workload monitoring → role `prerequisites`;
+     → helm-repository chart `cluster-opensearch`;
+  3. `tests/uwm-scrape.yaml` and user workload monitoring → a helm-repository chart (to agree);
   4. `scripts/preflight.sh` → role `check`;
-  5. `s3/` (suite buckets, IAM, CORS, backup bucket) → an OpenTofu module.
+  5. `s3/` (suite buckets, IAM, CORS, backup bucket) → an OpenTofu module (done: `suite_s3`, WP-0001 T4).
 - **What stays** in lsn-startx-context: the lab environments and operator gates
   (`lasuite-dev/`, `demo/`, the gate notes, the retired test beds), run by lsn-assist.
 - **How a block moves:** the role is written and tested here; then the coordinating session

@@ -30,8 +30,8 @@ galaxy.yml, meta/runtime.yml      collection metadata
 roles/
   tofu/                init, plan to a saved plan file, apply of that plan only, output
   openshift_install/   pinned openshift-install, install-config, IPI (later ABI, UPI)
-  prerequisites/       cert-manager, CloudNativePG, Keycloak operator, OpenSearch operator,
-                       its SCC and Tuned profile, user workload monitoring, StorageClass
+  gitops/              day 2 on OpenShift: Argo CD, the Secrets it must not carry, the root
+                       Application on helm-repository charts (ADR-0007; was `prerequisites`)
   check/               read-only checks of a cluster against lsn-operator's compatibility.md
 playbooks/             one per target (aws_ipi.yml, then aws_rosa.yml, …) + prerequisites.yml, check.yml
 extensions/tofu/

@@ -1,0 +1,72 @@
+# ADR-0007: Day 2 through Argo CD and the STARTX helm-repository
+
+- Status: accepted
+- Date: 2026-12-10
+- Deciders: STARTX La Suite numérique team (user decision of 2026-12-10, relayed by lsn-main)
+- Related: [ADR-0002](ADR-0002-ansible-collection-layout.md), [ADR-0005](ADR-0005-openshift-baseline-from-lsn-startx-context.md),
+  [ADR-0006](ADR-0006-execution-environment-and-ansible-navigator.md), [WP-0001](../wp/WP-0001-aws-ipi-sno-and-prerequisites.md),
+  [startxfr/helm-repository](https://github.com/startxfr/helm-repository) ([docs](https://helm-repository.readthedocs.io/))
+
+## Context and problem
+
+Once a cluster exists, the suite needs its prerequisites (cert-manager, CloudNativePG, a Keycloak
+operator, the OpenSearch operator with its SCC and Tuned profile) and then `lsn-operator`. WP-0001
+planned a `prerequisites` role that installs each operator from Ansible. STARTX already maintains
+Helm charts that install cluster operators through Argo CD, in its own helm-repository, and can add
+the missing ones there. Installing day-2 content once from Ansible leaves nothing to keep it in the
+declared state afterwards.
+
+## Considered options
+
+1. The `prerequisites` role installs every operator with `kubernetes.core` (the WP-0001 plan).
+2. lsn-socle bootstraps Argo CD, and Argo CD installs every operator from the charts of the STARTX
+   helm-repository, then `lsn-operator`.
+3. `lsn-operator` installs its own dependencies. Rejected: the operator reports `ProviderMissing`
+   and never installs them, by design.
+
+## Decision
+
+Chosen option 2.
+
+- **Scope:** OpenShift and OKD. On managed Kubernetes the path stays `lsn-operator`'s `install.yaml`
+  plus upstream charts, to revisit when the first Kubernetes target comes.
+- **lsn-socle's part, in Ansible with `kubernetes.core`, in the EE** (role `gitops`, replacing the
+  planned `prerequisites` role):
+  1. install the chart `cluster-argocd`, pinned (the OpenShift GitOps operator and its `ArgoCD`
+     resource), and wait until it is ready;
+  2. create the Secrets that Argo CD must never carry: the S3 Secret `lasuite-s3` from the local
+     files of [ADR-0004](ADR-0004-secrets-and-who-runs-what.md), and repository credentials if any;
+  3. apply one `AppProject` and one root `Application` pointing to a pinned chart of helm-repository
+     that deploys the whole stack (`example-lasuite`, or an "app of apps" values file of
+     `cluster-argocd`);
+  4. wait for health: every `Application` `Healthy`, then the `SuitePlatform` `Available`.
+- **Charts** (helm-repository, GPL-3.0, written by the user's helm-repository session, not by
+  lsn-socle): the existing `cluster-argocd`, `cluster-certmanager`, `cluster-cloudnativedb` and
+  `cluster-rhbk`; new ones: `cluster-opensearch` (operator, SCC `lsn-opensearch`, Tuned profile),
+  `cluster-lasuite` (the `CatalogSource` and `Subscription` of `lsn-operator`, optionally a
+  `SuitePlatform` and a `Suite`, with health checks), and the root chart. Sources are `chart:`
+  references at exact versions, never moving Git branches.
+- **Versions:** OLM `Subscription`s with `installPlanApproval: Automatic` and a `startingCSV`; the
+  `CatalogSource` of `lsn-operator` is pinned by digest, which fixes its version.
+- **Licence:** the GPL charts are consumed at run time; their templates are never copied into
+  lsn-socle, whose code stays MIT.
+- **Until the charts exist**, the role is written against placeholders (chart repository, names,
+  versions, root values) kept in its defaults and in the environment file; the helm-repository
+  session gives the real values through lsn-main.
+- **The `check` role stays:** read-only checks of the cluster against `lsn-operator`'s
+  compatibility matrix, after the bootstrap.
+
+## Consequences
+
+- Good: the day-2 state is declared once and kept by Argo CD; the same charts serve other STARTX
+  clusters.
+- Good: lsn-socle keeps only the bootstrap and the secrets; no operator YAML lives here.
+- Bad: two more moving parts (Argo CD, helm-repository) and a dependency on charts lsn-socle does
+  not write.
+- Risk: Argo CD can prune resources that `lsn-operator` creates if they carry its tracking label
+  `argocd.argoproj.io/instance`. lsn-main asked `lsn-operator` to confirm that the operator never
+  copies that label to its children; until then the root `Application` does not prune.
+- Amends: [ADR-0002](ADR-0002-ansible-collection-layout.md) (the roles: `gitops` instead of
+  `prerequisites`); [ADR-0005](ADR-0005-openshift-baseline-from-lsn-startx-context.md) (moves 1 to 3
+  go to helm-repository charts instead of an lsn-socle role; move 4 stays, the `check` role; move 5
+  is done, module `suite_s3`); WP-0001 T5 and T6.

@@ -73,15 +73,18 @@ installs and a `Suite` becomes available.
       `openshift_install_confirm_destroy=<cluster>`, `no_log` on the pull secret and the installer
       output), playbook `aws_ipi.yml` (steps plan, apply, install-config, install, destroy-cluster,
       destroy-plan, destroy-apply), offline test `make test-openshift-install`.
-- [ ] **T5 `prerequisites` role.** Subscriptions pinned with `installPlanApproval: Manual` and
-      `startingCSV` (cert-manager, CloudNativePG, RHBK), the OpenSearch operator with Helm, its
-      SCC, RBAC and Tuned profile, user workload monitoring, default StorageClass check; on
-      OpenShift first, written so that Kubernetes targets can reuse it. *(lsn-socle, 3 d)*
+- [ ] **T5 `gitops` role** ([ADR-0007](../adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md),
+      replaces the `prerequisites` role). Install `cluster-argocd` pinned and wait for it; create
+      the Secrets Argo CD must not carry (`lasuite-s3` from local files); apply one `AppProject` and
+      the root `Application` on the pinned helm-repository chart of the whole stack; wait for the
+      `Application`s `Healthy` and the `SuitePlatform` `Available`. Written against placeholders
+      until the helm-repository session gives chart names, versions and root values; step
+      `gitops` of `aws_ipi.yml`. *(lsn-socle, 2 d; the charts are not ours)*
 - [ ] **T6 `check` role.** The read-only checks of `preflight.sh`, plus the cluster
-      requirements of lsn-operator `compatibility.md`; tried read-only on the lab `lsnsno`
+      requirements of lsn-operator `compatibility.md` and the health of the Argo CD `Application`s; tried read-only on the lab `lsnsno`
       with the lab kubeconfig rules. *(lsn-socle, 2 d)*
 - [ ] **T7 First real run.** The user runs `aws_ipi.yml` for a throwaway cluster (name and
-      region to agree), then `prerequisites.yml` and `check.yml`; lsn-operator's latest
+      region to agree), then the steps `gitops` and `check`; lsn-operator's latest
       release is installed through OLM and a `Suite` becomes `Available` (with lsn-assist or
       lsn-operator); then a full teardown. *(user, ~0.5 d plus ~1 h of install; a few dollars of EC2)*
 - [ ] **T8 Docs and hand-over.** README usage, `examples/aws-ipi-sno.yml.example`; propose to
