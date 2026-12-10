@@ -1,8 +1,8 @@
 # Compatibility
 
 What `lsn-socle` builds, on which targets and with which versions, and for which `lsn-operator`.
-**Nothing has been run yet: every row below is *planned*.** A row changes status only when a person
-has run the target end to end and written the date here.
+**Nothing has been run yet.** The first target is *in progress* (its code exists and passes the offline checks), every
+other row is *planned*. A row becomes `tested` only when a person has run the target end to end and written the date here.
 
 What a cluster must provide for `lsn-operator` is decided by the operator, in its own
 [compatibility matrix](https://github.com/startxfr/lsn-operator/blob/main/docs/compatibility.md).
@@ -34,7 +34,7 @@ Order of the work: [README](../README.md#roadmap). The columns after *Status* ar
 
 | Target | Where | Cluster | Cluster version | Shape | Status | Tested on | Work |
 |---|---|---|---|---|---|---|---|
-| `aws_ipi` | AWS | OpenShift, IPI | 4.22 (the lab runs 4.22.24) | single node | planned | | [WP-0001](wp/WP-0001-aws-ipi-sno-and-prerequisites.md) |
+| `aws_ipi` | AWS | OpenShift, IPI | 4.22 (the lab runs 4.22.24) | single node | in progress | | [WP-0001](wp/WP-0001-aws-ipi-sno-and-prerequisites.md) |
 | `aws_ipi` | AWS | OKD, IPI | 4.22 | single node | planned | | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md) |
 | compact cluster | to decide (WP-0002 open question) | OpenShift | 4.22 | 3 nodes | planned | | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md) |
 | `aws_rosa` | AWS | ROSA | | | planned | | no WP yet |
