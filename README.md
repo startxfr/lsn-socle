@@ -130,6 +130,7 @@ The suite prerequisites are written once and work on every target, starting with
 
 | Page | What it says |
 |---|---|
+| [docs/user-guide/first-run-aws-ipi.md](docs/user-guide/first-run-aws-ipi.md) | First run, step by step: the environment, then one OpenShift single node on AWS, from the plan to the teardown and the cost |
 | [docs/architecture.md](docs/architecture.md) | How the parts fit: environment file, playbooks, roles, execution environment, state, outputs |
 | [docs/environment-file.md](docs/environment-file.md) | Every key of the environment file, and the steps of each playbook |
 | [docs/compatibility.md](docs/compatibility.md) | Targets, versions and status of each (none run yet) |

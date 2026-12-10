@@ -3,20 +3,33 @@
 > **Status: not run yet.** These steps follow the code of the collection; nobody has run them end
 > to end. They become WP-0001 T3 (the state bucket) and T7 (the first cluster). Report what differs.
 
-A person runs every step: each one calls AWS or writes to a cluster
-([ADR-0004](../adr/ADR-0004-secrets-and-who-runs-what.md)). Every playbook runs in the execution
-environment through `make run` ([ADR-0006](../adr/ADR-0006-execution-environment-and-ansible-navigator.md)).
-The values below are placeholders: `<lab account id>`, `<lab profile>`, and the domain
-`socle.example.org` stand for yours.
+This page takes you from an empty AWS account to one OpenShift cluster on a single node, installed with
+the OpenShift installer (IPI), checked, and torn down. It is the first run of `lsn-socle`
+([WP-0001](../wp/WP-0001-aws-ipi-sno-and-prerequisites.md)); the terms are in the [glossary](../glossary.md).
 
-- Part A is done once per environment: the tools, the image, the state bucket and the DNS zone.
-- Part B is one cluster: from the plan to the teardown.
+**You run every step yourself.** Each one calls AWS or writes to a cluster, so an automated session never
+does ([ADR-0004](../adr/ADR-0004-secrets-and-who-runs-what.md)). Every playbook runs in the execution
+environment through `make run`, from the root of your clone of `lsn-socle`
+([ADR-0006](../adr/ADR-0006-execution-environment-and-ansible-navigator.md)). The steps of each playbook are
+described in [environment-file.md](../environment-file.md#the-steps).
+
+The values below are placeholders: `<lab account id>`, `<lab profile>` and the domain `socle.example.org`
+stand for yours.
+
+| Part | What | How often |
+|---|---|---|
+| A | The environment: tools, image, state bucket, DNS zone | once per environment |
+| B | One cluster: AWS resources, install, checks, day 2, teardown | once per cluster |
+
+**You need:** an AWS account and a profile that can create IAM, S3, EC2, Route 53 and load balancers in one
+region; a domain that you can delegate a sub-zone of; a Red Hat account for the pull secret; Podman; about
+$4 for a three-hour run ([cost](#b8-cost)).
 
 ## Part A: the environment
 
 ### A1. Tools on the workstation
 
-Podman is needed. Then:
+Podman is needed (the execution environment is a container image). Then:
 
 ```sh
 python3.11 -m pip install --user "ansible-navigator==26.11.1" "ansible-builder==3.2.0"
@@ -32,12 +45,14 @@ make ee-check      # ansible-core 2.22, the collection, kubernetes.core, OpenTof
                    # helm, aws-cli, Python 3.14, and at the end "AWS profile mounts: ok"
 ```
 
-Once the image is published on Quay, `make ee-build` is replaced by a pull.
+Once the image is published on Quay, `make ee-build` is replaced by a pull. The steps use the tools of the image,
+not those of the workstation; the read-only checks of this page (`aws`, `dig`, `nc`, `jq`) use your own.
 
 ### A3. The environment file
 
 Outside every repository, for example `~/.config/lsn/environments/lab.yml` (directory 700, file 600).
-The full reference is [docs/environment-file.md](../environment-file.md).
+Every key is in the [environment file reference](../environment-file.md); this page adds the keys as a step
+needs them.
 
 ```yaml
 ---
@@ -50,7 +65,8 @@ socle_state:
   region: eu-north-1
 ```
 
-No secret goes in it. Then, in the shell that runs the steps:
+No secret goes in it. Then, in the shell that runs the steps (`E` is the path of the file, used by every
+command below):
 
 ```sh
 E=~/.config/lsn/environments/lab.yml
@@ -61,10 +77,14 @@ make run PLAYBOOK=state_bucket ENV=$E STEP=bootstrap-plan EXTRA=--check   # dry 
 ```
 
 `make run` checks the profile on the host first and stops if its credentials are missing or expired.
+The account in the environment file must be the account of the profile: the OpenTofu provider refuses any
+other, before it creates anything.
 
 ### A4. The state bucket (ADR-0003)
 
-It creates one S3 bucket: 7 resources, all `create`, tagged `lsn-socle-environment=lab`.
+It creates one S3 bucket, which keeps the OpenTofu state of everything that follows: 7 resources, all
+`create`, tagged `lsn-socle-environment=lab`. Every apply is of a **saved plan**: the plan step prints a
+SHA-256, and the apply step takes it as `SHA=`, so only the plan that you read is applied.
 
 1. `make run PLAYBOOK=state_bucket ENV=$E STEP=bootstrap-plan`
    expect `7 to add, 0 to change, 0 to replace, 0 to destroy`; read the plan text it names, in
@@ -86,9 +106,9 @@ bucket in the AWS console, then remove `~/.local/share/lsn-socle/environments/la
 
 ### A5. The DNS zone
 
-The base domain of the clusters is a sub-zone delegated from your domain. **Open point:** the name
-`socle.startx.fr` is a proposal; the user confirms it before this step (WP-0001 T4). Add to the
-environment file:
+The base domain of the clusters is a sub-zone delegated from your domain: a cluster is
+`<cluster>.<base domain>`. **Open point for the STARTX lab:** the name `socle.startx.fr` is a proposal that the
+user confirms before this step (WP-0001 T4). Add to the environment file:
 
 ```yaml
 socle_dns:
@@ -99,13 +119,15 @@ socle_dns:
 2. `make run PLAYBOOK=dns_zone ENV=$E STEP=apply SHA=<sha>`
 3. `make run PLAYBOOK=dns_zone ENV=$E STEP=output`: four name servers.
 4. **At the DNS host of the parent domain**, add the record `socle.example.org. NS` with those four
-   servers. Then wait until `dig +short NS socle.example.org` answers with them. Do not go on before.
+   servers (or set `socle_dns.parent_zone_id` if the parent zone is in the same account: OpenTofu then
+   creates the delegation). Then wait until `dig +short NS socle.example.org` answers with them. Do not go on
+   before: the install needs the zone to resolve.
 
 ## Part B: one cluster
 
 ### B1. Before the first cluster
 
-- AWS quotas in the region, read-only:
+- AWS quotas in the region, read-only (the AWS CLI of the execution environment, or your own):
 
   ```sh
   aws service-quotas get-service-quota --region eu-north-1 --service-code ec2 --quota-code L-1216C47A --query Quota.Value
@@ -123,7 +145,7 @@ socle_dns:
   ```yaml
   socle_cluster_name: lsnsocle-t1
   socle_openshift:
-    version: 4.22.24                    # a single node by default: m6i.4xlarge, 250 GiB gp3, 6000 IOPS
+    version: 4.22.24                    # OpenShift (OCP). A single node by default: m6i.4xlarge, 250 GiB gp3, 6000 IOPS
   socle_secrets:
     pull_secret: ~/.config/lsn/secrets/pull-secret.json
     ssh_public_key: ~/.config/lsn/secrets/lsn-socle-ssh.pub
@@ -134,6 +156,9 @@ socle_dns:
     force_destroy: true                 # a throwaway run
   ```
 
+  The shape, the instance types and the volume have defaults per shape (a single node here), so this file
+  sets none of them: see [the cluster keys](../environment-file.md#the-cluster).
+
 ### B2. The AWS resources of the cluster
 
 1. `make run PLAYBOOK=aws_ipi ENV=$E STEP=plan`: expect `22 to add`:
@@ -142,9 +167,10 @@ socle_dns:
    - 2 CORS configurations (drive and messages);
    - the IAM user `lsnsocle-t1-suite-s3` and its policy.
 
-   The plan fails early if the DNS zone is missing.
+   The plan fails early if the DNS zone is missing. Read the plan text it names, as in A4.
 2. `make run PLAYBOOK=aws_ipi ENV=$E STEP=apply SHA=<sha>`
-3. The access key of the suite, straight into a local file, never displayed:
+3. The access key of the suite, straight into a local file, never displayed (OpenTofu does not create it, so
+   that it does not end up in the state):
 
    ```sh
    ( umask 077; aws iam create-access-key --user-name lsnsocle-t1-suite-s3 \
@@ -166,8 +192,10 @@ socle_dns:
 
 ### B4. Checks of the cluster
 
-`make run PLAYBOOK=aws_ipi ENV=$E STEP=check-cluster`: 8 checks, all `PASS` expected. The report is
-in `~/.local/share/lsn-socle/clusters/lsnsocle-t1/check-report.txt`.
+`make run PLAYBOOK=aws_ipi ENV=$E STEP=check-cluster`: the 8 checks of the cluster (version, operators,
+nodes, capacity, storage, router, catalogs). Read-only: it reads no Secret. Expect no `FAIL`; read every
+`WARN`. The report is in `~/.local/share/lsn-socle/clusters/lsnsocle-t1/check-report.txt`; **the next check
+overwrites it**, so copy it if you want to keep it.
 
 ### B5. Day 2 (once the charts are released)
 
@@ -189,9 +217,18 @@ socle_gitops:
 2. `make run PLAYBOOK=aws_ipi ENV=$E STEP=gitops`: the GitOps operator, Argo CD, the Secret, the root
    Application; it waits for every Application `Healthy` and `Synced` and the `SuitePlatform`
    `Available` (about 15 to 30 minutes).
-3. `make run PLAYBOOK=aws_ipi ENV=$E STEP=check`: 17 checks, all `PASS` expected.
+3. `make run PLAYBOOK=aws_ipi ENV=$E STEP=check`: the 8 checks of the cluster plus those of day 2 (user workload
+   monitoring, the SCC, the CRDs, the Argo CD Applications, the `SuitePlatform`). Expect no `FAIL`; read every
+   `WARN` (for example, user workload monitoring that is not enabled). Same report file as B4.
+
+When the `SuitePlatform` is `Available`, the cluster is ready for `lsn-operator`: deploying a `Suite` is the
+[user guide of the operator](https://github.com/startxfr/lsn-operator/blob/main/docs/user-guide/getting-started.md).
 
 ### B6. Optional: inbound port 25 through the load balancer
+
+It tests the path that Messages needs for inbound mail: a throwaway server behind an AWS network load
+balancer, open to **your address only** (`socle_test_source_cidr`, given on the command line, never in a
+file). The `port25-render` step writes the manifests without calling the cluster.
 
 ```sh
 make run PLAYBOOK=aws_ipi ENV=$E STEP=port25-apply EXTRA="-e socle_test_source_cidr=<your public IP>/32"
@@ -238,9 +275,14 @@ On demand, in eu-north-1, rough (confirm with the AWS calculator):
 A three-hour run costs about $4 and a full day about $30. The bootstrap machine costs a few cents
 during the install.
 
+### If a step fails
+
+Stop and keep the output. Do not re-run an apply with another plan: a plan is applied only with its own
+SHA-256. A failed install can leave machines that cost money: tear down as in B7 before you try again.
+
 ### What to report
 
 - the summary line of every plan and apply;
 - the end of the install: its duration, no credential;
-- both check reports;
+- the check report (and the first one, if you copied it);
 - the output of the three teardown listings.
