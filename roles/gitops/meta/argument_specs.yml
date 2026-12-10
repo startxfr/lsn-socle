@@ -41,9 +41,15 @@ argument_specs:
       gitops_operator_infra_nodes: {type: bool, description: "Put the operator on infra nodes (C(socle_gitops.operator_infra_nodes), default false)."}
       gitops_pass1_values: {type: dict, description: "Values of pass 1 of cluster-argocd: the operator, Automatic, pinned."}
       gitops_pass2_values: {type: dict, description: "Values added by pass 2 over its values file: the ArgoCD instance."}
-      gitops_pass2_values_file: {type: str, description: "Values file shipped in the pinned chart for pass 2 (default C(values-lasuite-gitops.yaml)); the chart is pulled to read it."}
+      gitops_pass2_values_file:
+        type: str
+        description: >-
+          Values file shipped in the pinned chart for pass 2 (default C(values-lasuite-gitops.yaml)); the chart is pulled to read it.
       gitops_platform_name: {type: str, description: "SuitePlatform name (C(socle_gitops.suiteplatform.name)), application.vars.platformName."}
-      gitops_platform_namespace: {type: str, description: "Platform namespace (C(socle_gitops.platform_namespace)), labelled lasuite.startx.fr/platform when the role creates it."}
+      gitops_platform_namespace:
+        type: str
+        description: >-
+          Platform namespace (C(socle_gitops.platform_namespace)), labelled lasuite.startx.fr/platform when the role creates it.
       gitops_suite_namespace: {type: str, description: "Suite namespace (C(socle_gitops.suite_namespace))."}
       gitops_s3_secret_name: {type: str, description: "Name of the S3 Secret (C(socle_gitops.s3_secret_name), default C(lasuite-s3))."}
       gitops_apps_domain: {type: str, description: "Apps domain (C(socle_gitops.domain), default apps.<cluster>.<base domain>)."}
