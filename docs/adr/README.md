@@ -1,0 +1,12 @@
+# Architecture Decision Records
+
+Decisions of `lsn-socle` ([ADR-0001](ADR-0001-record-decisions.md)). New ADR: copy
+[template.md](template.md), next free number, add it below.
+
+| ADR | Title | Status |
+|---|---|---|
+| [ADR-0001](ADR-0001-record-decisions.md) | Record decisions as ADRs and work as WPs | accepted |
+| [ADR-0002](ADR-0002-ansible-collection-layout.md) | The repository is the Ansible collection `startx.lasuite_socle` | accepted |
+| [ADR-0003](ADR-0003-opentofu-state-on-s3.md) | OpenTofu state in one S3 bucket per environment | accepted |
+| [ADR-0004](ADR-0004-secrets-and-who-runs-what.md) | Secrets stay local, and a person runs what touches a cloud | accepted |
+| [ADR-0005](ADR-0005-openshift-baseline-from-lsn-startx-context.md) | The OpenShift baseline moves here from lsn-startx-context | accepted |

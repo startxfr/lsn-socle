@@ -6,8 +6,8 @@ installed on it, so that [`lsn-operator`](https://github.com/startxfr/lsn-operat
 La Suite numérique (Docs, Drive, Messages, …) right away. *Socle* is French for "base".
 
 > **Status: design.** The repository has just been created (2026-12-10). Nothing is implemented
-> yet: this README states the scope and the choices made. The work starts with AWS (see
-> [Roadmap](#roadmap)).
+> yet: this README states the scope, and the first ADRs record the choices made. The work starts
+> with AWS ([WP-0001](docs/wp/WP-0001-aws-ipi-sno-and-prerequisites.md), see [Roadmap](#roadmap)).
 
 This is a community project under the [MIT licence](LICENSE), built by STARTX on La Suite
 numérique. It is not an official DINUM or ANCT project.
@@ -63,8 +63,13 @@ together), and standard (3 control plane nodes and separate workers).
 - **No secret in the repository.** Cloud credentials, pull secrets and kubeconfigs stay on the
   machine of the person who runs the tools, or in the secret store of the CI.
 
-The layout of the repository, the OpenTofu state backend and the handling of secrets are decided
-in the first ADRs of this repository (see [Contributing](#contributing)).
+The repository is the Ansible collection **`startx.lasuite_socle`**
+([ADR-0002](docs/adr/ADR-0002-ansible-collection-layout.md)): roles (`tofu`, `openshift_install`,
+`prerequisites`, `check`), one playbook per target, and the OpenTofu code under
+`extensions/tofu/`. It needs ansible-core 2.18+ and OpenTofu 1.10+. The OpenTofu state lives in one
+S3 bucket per environment ([ADR-0003](docs/adr/ADR-0003-opentofu-state-on-s3.md)); secrets stay in
+local files and are passed by path ([ADR-0004](docs/adr/ADR-0004-secrets-and-who-runs-what.md)).
+All decisions: [docs/adr](docs/adr/README.md); planned work: [docs/wp](docs/wp/README.md).
 
 ## Roadmap
 
