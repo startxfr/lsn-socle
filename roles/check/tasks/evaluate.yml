@@ -81,21 +81,23 @@
       loop_control:
         label: "{{ item.key }}"
 
-    - name: The Argo CD Applications
+    - name: The Argo CD Applications of La Suite
       ansible.builtin.set_fact:
         check_results: >-
           {{ check_results + [{'name': 'Argo CD Applications',
              'status': 'FAIL' if not check_facts.apps_api
-                       else ('WARN' if check_facts.applications | length == 0
+                       else ('FAIL' if check_lasuite_apps | length == 0
                        else ('PASS' if check_apps_bad | length == 0 else 'FAIL')),
              'detail': 'Argo CD is not installed' if not check_facts.apps_api
-                       else ('none in ' ~ check_argocd_namespace if check_facts.applications | length == 0
-                       else (check_facts.applications | length ~ ' Healthy and Synced' if check_apps_bad | length == 0
+                       else ('none of the projects ' ~ check_argocd_projects | join(', ') ~ ' in ' ~ check_argocd_namespace
+                             if check_lasuite_apps | length == 0
+                       else (check_lasuite_apps | length ~ ' Healthy and Synced' if check_apps_bad | length == 0
                        else 'not Healthy or not Synced: ' ~ check_apps_bad | join(', ')))}] }}
       vars:
+        check_lasuite_apps: "{{ check_facts.applications | selectattr('project', 'in', check_argocd_projects) | list }}"
         check_apps_bad: >-
-          {{ check_facts.applications | rejectattr('health', 'equalto', 'Healthy') | map(attribute='name') | list
-             + check_facts.applications | selectattr('health', 'equalto', 'Healthy') | rejectattr('sync', 'equalto', 'Synced')
+          {{ check_lasuite_apps | rejectattr('health', 'equalto', 'Healthy') | map(attribute='name') | list
+             + check_lasuite_apps | selectattr('health', 'equalto', 'Healthy') | rejectattr('sync', 'equalto', 'Synced')
              | map(attribute='name') | list }}
 
     - name: The SuitePlatform

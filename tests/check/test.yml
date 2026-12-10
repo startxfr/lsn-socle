@@ -19,7 +19,10 @@
       uwm: true
       scc: true
       apps_api: true
-      applications: [{name: lsn-socle-root, health: Healthy, sync: Synced}, {name: lasuite-operator, health: Healthy, sync: Synced}]
+      applications:
+        - {name: lsn-socle-root, project: lsn-socle-root, health: Healthy, sync: Synced}
+        - {name: lasuite-operator, project: lasuite, health: Healthy, sync: Synced}
+        - {name: startx-cluster-imagestreams, project: cluster-admin, health: Degraded, sync: OutOfSync}
       suiteplatform_available: true
       crds:
         certificates.cert-manager.io: [v1]
@@ -39,7 +42,7 @@
       uwm: false
       scc: false
       apps_api: true
-      applications: [{name: lsn-socle-root, health: Progressing, sync: Synced}]
+      applications: [{name: lsn-socle-root, project: lsn-socle-root, health: Progressing, sync: Synced}]
       suiteplatform_available: false
       crds:
         certificates.cert-manager.io: [v1]
@@ -109,6 +112,21 @@
           ansible.builtin.assert:
             that: ansible_failed_result.msg is search('Failed checks:.*Nodes Ready')
             quiet: true
+
+    - name: Judge a cluster whose Applications are not La Suite's (the lab, 2026-12-10)
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: evaluate.yml
+      vars:
+        check_facts: "{{ test_good | combine({'applications': test_foreign_apps}) }}"
+        test_foreign_apps: [{name: startx-cluster-imagestreams, project: cluster-admin, health: Healthy, sync: Synced}]
+
+    - name: No La Suite Application is a FAIL
+      ansible.builtin.assert:
+        that:
+          - (check_results | selectattr('name', 'equalto', 'Argo CD Applications') | first).status == 'FAIL'
+          - (check_results | selectattr('name', 'equalto', 'Argo CD Applications') | first).detail is search('none of the projects')
+        quiet: true
 
     - name: The cluster scope skips the day-2 checks
       ansible.builtin.include_role:

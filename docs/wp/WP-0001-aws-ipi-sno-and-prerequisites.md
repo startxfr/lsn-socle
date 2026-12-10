@@ -91,7 +91,13 @@ installs and a `Suite` becomes available.
       code done 2026-12-10, not run: role `check` (scopes `cluster` and `day2`, reads with `k8s_info`
       only, never a Secret, report in `<output dir>/check-report.txt`, fails on a FAIL), steps
       `check-cluster` and `check` of `aws_ipi.yml`, playbook `check.yml` with `make run …
-      KUBECONFIG_FILE=<path>` for another cluster, offline test `make test-check`; tried read-only on the lab `lsnsno`
+      KUBECONFIG_FILE=<path>` for another cluster, offline test `make test-check`;
+      **read against the lab 2026-12-10** (lsn-socle, read-only, `~/.kube/lsnsno.kubeconfig`, no AWS
+      call, allowed by lsn-main): scope `cluster` 8 PASS (4.22.24, 15.5 vCPU and 60.7 GiB, `gp3-csi`,
+      `apps.lsnsno.startx.fr`, catalogs READY); scope `day2` 16 PASS and 1 expected FAIL, Argo CD
+      Applications: the hand-built lab has none of the projects `lasuite` or `lsn-socle-root`. The run
+      found two check bugs, fixed: the report directory was not created, and Applications of other
+      projects (`cluster-admin`) were counted; tried read-only on the lab `lsnsno`
       with the lab kubeconfig rules. *(lsn-socle, 2 d)*
 - [ ] **T7 First real run.** The user runs `aws_ipi.yml` for a throwaway cluster (name and
       region to agree), then the steps `gitops` and `check`; lsn-operator's latest

@@ -131,6 +131,7 @@
     check_facts: >-
       {{ check_facts | combine({'applications': check_facts.applications + [{
            'name': item.metadata.name,
+           'project': item.spec.project | default(''),
            'health': item.status.health.status | default('Unknown'),
            'sync': item.status.sync.status | default('Unknown')}]}) }}
   loop: "{{ check_d.apps.resources | default([]) }}"

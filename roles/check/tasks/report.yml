@@ -1,4 +1,11 @@
 ---
+- name: Create the output directory of the cluster
+  ansible.builtin.file:
+    path: "{{ check_output_path }}"
+    state: directory
+    mode: "0700"
+  when: check_write_report | default(true) | bool
+
 - name: Write the report next to the outputs of the cluster
   ansible.builtin.copy:
     dest: "{{ check_output_path }}/check-report.txt"

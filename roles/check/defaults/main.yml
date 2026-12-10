@@ -23,4 +23,6 @@ check_crds:
   suiteplatforms.lasuite.startx.fr: v1alpha1
 check_scc: lsn-opensearch # lsn-startx-context ADR-0020
 check_argocd_namespace: openshift-gitops
+# Only the Applications of La Suite count: the AppProject of the root chart and the root of lsn-socle (ADR-0007).
+check_argocd_projects: [lasuite, lsn-socle-root]
 check_suiteplatform_name: "{{ socle_gitops.suiteplatform.name | default('') }}"

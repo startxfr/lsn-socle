@@ -23,4 +23,5 @@ argument_specs:
       check_crds: {type: dict, description: "CRD name: the version it must serve (day2)."}
       check_scc: {type: str, default: lsn-opensearch, description: SecurityContextConstraints that must exist (day2).}
       check_argocd_namespace: {type: str, default: openshift-gitops, description: Namespace of the Argo CD Applications (day2).}
+      check_argocd_projects: {type: list, elements: str, description: "AppProjects whose Applications count (default lasuite and lsn-socle-root)."}
       check_suiteplatform_name: {type: str, description: "SuitePlatform that must be Available (day2); empty skips it."}
