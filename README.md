@@ -1,2 +1,101 @@
 # lsn-socle
-provision infrastructure layer for la suite
+
+The infrastructure layer of [La Suite numérique](https://lasuite.numerique.gouv.fr) by STARTX.
+`lsn-socle` provisions an OpenShift or Kubernetes cluster, with everything the suite needs
+installed on it, so that [`lsn-operator`](https://github.com/startxfr/lsn-operator) can deploy
+La Suite numérique (Docs, Drive, Messages, …) right away. *Socle* is French for "base".
+
+> **Status: design.** The repository has just been created (2026-12-10). Nothing is implemented
+> yet: this README states the scope and the choices made. The work starts with AWS (see
+> [Roadmap](#roadmap)).
+
+This is a community project under the [MIT licence](LICENSE), built by STARTX on La Suite
+numérique. It is not an official DINUM or ANCT project.
+
+## What it does
+
+`lsn-socle` takes you from a cloud account, or from machines in your data centre, to a cluster
+that is ready for `lsn-operator`:
+
+1. **The cluster.** Through the managed service of a cloud provider, on bare metal instances of a
+   cloud, or on premises with the OpenShift installers.
+2. **The suite prerequisites**, installed and checked on that cluster:
+   - cert-manager, for the certificates of the apps and of the identity provider;
+   - CloudNativePG, for the PostgreSQL databases;
+   - the OpenSearch operator, for the search of Messages (on OpenShift, with its dedicated SCC);
+   - a Keycloak operator (Red Hat build of Keycloak on OpenShift, or the community operator);
+   - a default StorageClass, an ingress or the OpenShift router, and DNS for the suite domain;
+   - on request, the S3 buckets and access keys of the suite.
+
+Deploying La Suite numérique itself is the job of `lsn-operator`. `lsn-socle` stops at a cluster
+on which the operator's prerequisites are met (see its
+[compatibility matrix](https://github.com/startxfr/lsn-operator/blob/main/docs/compatibility.md)).
+
+## Targets
+
+| Where | OpenShift | Kubernetes |
+|---|---|---|
+| AWS | ROSA (managed); OpenShift on EC2 or bare metal instances (IPI) | EKS |
+| Azure | ARO (managed); OpenShift on bare metal or VM instances | AKS |
+| Google Cloud | OpenShift on bare metal or VM instances | GKE |
+| Scaleway | OpenShift on Elastic Metal (bare metal) | Kapsule |
+| OVHcloud | OpenShift on bare metal | Managed Kubernetes |
+| Hetzner | OpenShift on dedicated servers | only if a managed offer exists (to check) |
+| On premises | Agent-based Installer (ABI), IPI on bare metal, UPI when needed; OKD as the community alternative | **not supported** |
+
+**Kubernetes only as a managed service.** On premises, and on raw cloud instances, `lsn-socle`
+installs OpenShift (or OKD), never a self-managed Kubernetes distribution. Kubernetes is supported
+when a cloud provider runs it for you.
+
+Cluster shapes, from the smallest: single node (SNO), compact (3 nodes, control plane and workers
+together), and standard (3 control plane nodes and separate workers).
+
+## How
+
+- **[OpenTofu](https://opentofu.org)** describes the cloud resources and the managed clusters
+  (networks, DNS zones, instances, ROSA, EKS, AKS, GKE, Kapsule, …). OpenTofu is the open source
+  fork of Terraform; the modules aim to stay usable with Terraform too.
+- **[Ansible](https://www.ansible.com)** drives the OpenShift installers (`openshift-install` for
+  IPI and the Agent-based Installer, UPI steps), then installs and checks the suite prerequisites
+  on any cluster.
+- **One entry point per target**, so that a cluster is a reviewed, repeatable step: describe the
+  target in a variables file, plan, apply, check.
+- **No secret in the repository.** Cloud credentials, pull secrets and kubeconfigs stay on the
+  machine of the person who runs the tools, or in the secret store of the CI.
+
+The layout of the repository, the OpenTofu state backend and the handling of secrets are decided
+in the first ADRs of this repository (see [Contributing](#contributing)).
+
+## Roadmap
+
+AWS first, because the STARTX lab runs there:
+
+1. **OpenShift on AWS (IPI)**, the single node of the lab, then **ROSA**.
+2. **OKD single node on AWS** and a **compact 3-node OpenShift cluster**, needed by `lsn-operator`
+   `v0.12` (March 2027).
+3. **EKS**, the first managed Kubernetes.
+4. The other clouds (Azure, Google Cloud, Scaleway, OVHcloud, Hetzner) and the on-premises
+   installers (ABI, IPI on bare metal, UPI).
+
+The suite prerequisites are written once and work on every target, starting with OpenShift.
+
+## Related projects
+
+| Repository | Role |
+|---|---|
+| [`lsn-operator`](https://github.com/startxfr/lsn-operator) | The Kubernetes operator that deploys La Suite numérique on the cluster |
+| [`lsn-startx-context`](https://github.com/startxfr/lsn-startx-context) | Coordination of the STARTX work on La Suite numérique: rules, roadmap, decisions ([ADR-0024](https://github.com/startxfr/lsn-startx-context/blob/main/docs/adr/ADR-0024-lsn-socle.md) records this project) |
+| [`suitenumerique`](https://github.com/suitenumerique) | The upstream projects of La Suite numérique |
+
+## Contributing
+
+- The work happens on the `devel` branch; `main` receives the reviewed releases.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)
+  (`feat(aws): …`, `docs(adr): …`), in English, signed.
+- Decisions are recorded as ADRs in `docs/adr/`, planned work as WPs in `docs/wp/`.
+- Never commit a credential, a pull secret or a kubeconfig. A secret-scanning pre-commit hook is
+  used by the STARTX team.
+
+## Licence
+
+[MIT](LICENSE), © 2026 STARTX.
