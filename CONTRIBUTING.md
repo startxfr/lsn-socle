@@ -17,8 +17,21 @@ Report a security flaw through [SECURITY.md](SECURITY.md), not in a public issue
 
 ## Set up
 
-- Python 3.13 or later and **ansible-core 2.22 or later**, `pip install -r requirements-dev.txt` for
-  ansible-lint, and **OpenTofu 1.10 or later**.
+Two kinds of checks, two setups ([ADR-0006](docs/adr/ADR-0006-execution-environment-and-ansible-navigator.md)):
+
+- **Tests of the roles and every playbook run in the execution environment (EE)**, a container image with all the
+  tools. The host needs only **podman**, **ansible-navigator** and **ansible-builder**. You build the image once, and
+  again after a change of a role (the tests use the collection of the image, not your tree):
+
+  ```sh
+  make ee-build    # about 1 GiB on the first build
+  make ee-check    # prints the versions of the tools in the image
+  make test        # the offline tests of the roles, in the EE
+  ```
+
+- **Lint and sanity stay on the host**, because they run no playbook: **ansible-core 2.22 or later** (Python 3.13 or
+  later), `pip install -r requirements-dev.txt` for ansible-lint, and **OpenTofu 1.10 or later** for `tofu fmt` and
+  `tofu validate`. Without a recent Python, run them in a `python:3.13` container.
 - Podman or Docker for `ansible-test sanity` (the Makefile uses `--docker`, which works with Podman).
 - [gitleaks](https://github.com/gitleaks/gitleaks), to scan before you push: `gitleaks git --config .gitleaks.toml`.
 
@@ -27,10 +40,13 @@ Report a security flaw through [SECURITY.md](SECURITY.md), not in a public issue
 ```sh
 make help     # the targets
 make check    # ansible-lint, ansible-test sanity, tofu fmt and validate: what the CI runs
+make test     # the offline tests of the roles, in the EE (after make ee-build)
 ```
 
-Every check is **offline**: none calls a cloud, a state backend or a cluster. Run `make check` before
-you open a pull request; the `Checks` workflow runs the same commands.
+Every check is **offline**: none calls a cloud, a state backend or a cluster. Run `make check` and
+`make test` before you open a pull request; the CI runs the same commands (the `Checks` workflow, and the
+workflow that builds the EE and runs the tests in it). `make run` is the only target that can call a cloud: a person
+starts it ([docs/environment-file.md](docs/environment-file.md#how-a-playbook-runs)); never put it in a test or in the CI.
 
 ## The rules that matter most
 
