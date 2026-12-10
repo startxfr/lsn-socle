@@ -177,6 +177,11 @@ test-gitops: ## Offline test of the role gitops in the EE (render, env-file pars
 	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_TEST) tests/gitops/test.yml
 
+.PHONY: test-gitops-chart
+test-gitops-chart: ## Render the role's two passes and root with the pinned cluster-argocd (pulls the public chart; no cluster)
+	mkdir -p "$(CACHE_ROOT)"
+	$(NAVIGATOR_TEST) tests/gitops/chart.yml
+
 .PHONY: test-check
 test-check: ## Offline test of the role check in the EE (the judgement of fake facts; no cluster)
 	mkdir -p "$(CACHE_ROOT)"

@@ -34,6 +34,10 @@ Chosen option 2.
   planned `prerequisites` role):
   1. install the chart `cluster-argocd`, pinned, in **two passes**, because Helm validates the
      `ArgoCD` kind before OLM has created its CRD (helm-hachley, 2026-12-10):
+     - both passes install `values-lasuite-gitops.yaml`, a values file shipped in the pinned chart,
+       with one more switch each (`operator.enabled`, then also `argocd.enabled`); the chart's own
+       defaults are never used, as they render another OperatorGroup, a `ConsolePlugin` and the
+       `Namespace` `openshift-gitops` that pass 2 would remove (found by rendering 21.3.438);
      - pass 1: the OpenShift GitOps operator, `Automatic`, channel `gitops-1.22`, `startingCSV`
        `openshift-gitops-operator.v1.22.6`, in its own namespace `openshift-gitops-operator`
        (created by the role: the chart does not; never `openshift-operators`, where it would share an
@@ -41,10 +45,11 @@ Chosen option 2.
        (`config.infra: false`, an environment setting; a cluster without infra nodes, SNO or compact,
        would leave the operator Pending); then wait for the CSV `Succeeded` and the CRD;
      - pass 2: the `ArgoCD` instance, which takes over the default `openshift-gitops` created by the
-       operator, from `values-lasuite-gitops.yaml`, a values file shipped in the pinned chart (the
-       operator pinned, tracking by annotation, the Lua health checks of `Application`,
-       `SuitePlatform` and `Suite`); the role pulls the chart to pass that file, as `helm -f` cannot
-       read a file inside a chart package;
+       operator (tracking by annotation, the Lua health checks of `Application`, `Subscription`,
+       `SuitePlatform` and `Suite`); Helm installs over an object only when it carries the ownership of
+       the release, so the role first sets the Helm label and annotations on that instance, and refuses
+       an instance that another release owns; the role pulls the chart to pass the values file, as
+       `helm -f` cannot read a file inside a chart package;
      - a cluster that already has a GitOps operator Subscription that this release did not create
        (the STARTX lab has one) keeps it: the role **adopts** it and pass 1 installs no second
        Subscription for the same package;
@@ -71,9 +76,11 @@ Chosen option 2.
   `CatalogSource` of `lsn-operator` is pinned by digest, which fixes its version.
 - **Licence:** the GPL charts are consumed at run time; their templates are never copied into
   lsn-socle, whose code stays MIT.
-- **Versions** (helm-hachley, 2026-12-10): `cluster-argocd`, `cluster-opensearch` and
-  `cluster-lasuite` 21.3.430 (planned, not released yet: the default of the role until then), the
-  other charts 21.3.418. The root renders 16 objects, all in `openshift-gitops`: the AppProject
+- **Versions** (published and signed with tag 21.3.438 of the helm-repository, 2026-12-10):
+  `cluster-argocd` 21.3.438, the default of the role (same content as the 21.3.430 that was planned,
+  never tagged); inside the root, `cluster-opensearch` and `cluster-lasuite` 21.3.430 (it installs
+  `lsn-operator` v0.7.0 until a later patch), the other charts 21.3.418. `make test-gitops-chart`
+  renders both passes and the root with the pinned chart. The root renders 16 objects, all in `openshift-gitops`: the AppProject
   `lasuite` and Applications only, so `lsn-socle-root` allows only those two kinds in that namespace.
   Optional `application.vars` `s3Endpoint`, `s3Region`, `bucketPrefix` (buckets `<prefix>-docs`,
   `-drive`, `-messages`) come from the `suite_s3` settings of the target, else from `socle_gitops`.

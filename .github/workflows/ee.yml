@@ -52,6 +52,10 @@ jobs:
       - name: Offline role tests with ansible-navigator
         run: make test EE_LOCAL="$EE_LOCAL"
 
+      # Pulls the public cluster-argocd chart pinned by the role and renders it as the role installs it.
+      - name: Render the pinned Argo CD chart as the role installs it
+        run: make test-gitops-chart EE_LOCAL="$EE_LOCAL"
+
       - name: Publish to Quay (devel only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/devel' && env.HAVE_QUAY == 'true'
         env:

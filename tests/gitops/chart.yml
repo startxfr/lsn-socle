@@ -1,0 +1,121 @@
+---
+# Test of the role gitops against the published chart (make test-gitops-chart): pulls the pinned
+# cluster-argocd from the helm-repository (network, read-only) and renders the two passes and the root
+# with helm template, as the role computes them. No cluster.
+- name: Render the pinned cluster-argocd as the role installs it
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    test_out: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test-gitops-chart', true) }}"
+    socle_cluster_name: lsnsocle-test
+    socle_output_dir: "{{ test_out }}/cluster"
+    socle_dns: {base_domain: socle.example.invalid}
+    socle_aws: {region: eu-north-1}
+    socle_suite_s3: {sets: {suite: {bucket_prefix: example-lsnsocle-test}}}
+    socle_gitops:
+      suiteplatform: {name: dev}
+    test_forbidden_names: [docs, drive, messages, filescanner]
+  tasks:
+    - name: Render the root with the defaults of the role
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+      vars:
+        gitops_action: render
+
+    - name: Compute the values of the two passes
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: values.yml
+      vars:
+        gitops_operator_adopted: false
+
+    - name: Read the root Application
+      ansible.builtin.set_fact:
+        test_root: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/gitops/root-application.yaml') | from_yaml }}"
+
+    - name: Set the chart under test
+      ansible.builtin.set_fact:
+        test_version: "{{ test_root.spec.source.targetRevision }}"
+        test_chart: "{{ test_out }}/pull/{{ test_root.spec.source.chart }}"
+
+    - name: Start from an empty pull directory
+      ansible.builtin.file:
+        path: "{{ test_out }}/pull"
+        state: absent
+
+    - name: Pull the pinned chart (read-only, public)
+      ansible.builtin.command:
+        argv: [helm, pull, "{{ test_root.spec.source.chart }}", --repo, "{{ test_root.spec.source.repoURL }}",
+               --version, "{{ test_version }}", --untar, --untardir, "{{ test_out }}/pull"]
+      changed_when: true
+
+    - name: Write the values the role passes
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/{{ item.key }}.yaml"
+        content: "{{ item.value | to_nice_yaml }}"
+        mode: "0600"
+      loop:
+        - {key: pass1, value: "{{ gitops_helm_pass1 }}"}
+        - {key: pass2, value: "{{ gitops_helm_pass2 }}"}
+        - {key: root, value: "{{ test_root.spec.source.helm.valuesObject }}"}
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Render the two passes and the root
+      ansible.builtin.command:
+        argv: "{{ ['helm', 'template', item.release, test_chart, '--namespace', 'openshift-gitops']
+                  + (item.files | map('regex_replace', '^', '--values=') | list) }}"
+      loop:
+        - {name: pass1, release: lsn-socle-argocd, files: ["{{ test_chart }}/values-lasuite-gitops.yaml", "{{ test_out }}/pass1.yaml"]}
+        - {name: pass2, release: lsn-socle-argocd, files: ["{{ test_chart }}/values-lasuite-gitops.yaml", "{{ test_out }}/pass2.yaml"]}
+        - name: root
+          release: lsn-socle-root
+          files: "{{ test_root.spec.source.helm.valueFiles | map('regex_replace', '^', test_chart ~ '/') | list + [test_out ~ '/root.yaml'] }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: test_render
+      changed_when: false
+
+    - name: Parse the rendered objects
+      ansible.builtin.set_fact:
+        test_objects: >-
+          {{ test_objects | default({}) | combine({item.item.name: (item.stdout | from_yaml_all | select | list)}) }}
+      loop: "{{ test_render.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Pass 1 is the operator only, and pass 2 adds the ArgoCD instance and changes nothing else
+      vars:
+        test_p1: "{{ test_objects.pass1 }}"
+        test_p2_kept: "{{ test_objects.pass2 | rejectattr('kind', 'equalto', 'ArgoCD') | list }}"
+        test_sub: "{{ test_objects.pass1 | selectattr('kind', 'equalto', 'Subscription') | first }}"
+        test_argocd: "{{ test_objects.pass2 | selectattr('kind', 'equalto', 'ArgoCD') | first }}"
+      ansible.builtin.assert:
+        that:
+          - test_p1 | map(attribute='kind') | sort == ['OperatorGroup', 'Subscription']
+          - test_objects.pass2 | map(attribute='kind') | sort == ['ArgoCD', 'OperatorGroup', 'Subscription']
+          - test_p2_kept == test_p1
+          - test_sub.metadata.namespace == 'openshift-gitops-operator'
+          - test_sub.spec.channel == 'gitops-1.22'
+          - test_sub.spec.startingCSV == 'openshift-gitops-operator.v1.22.6'
+          - test_sub.spec.installPlanApproval == 'Automatic'
+          - (test_objects.pass1 | selectattr('kind', 'equalto', 'OperatorGroup') | first).metadata.namespace == 'openshift-gitops-operator'
+          - test_argocd.metadata.name == 'openshift-gitops'
+          - test_argocd.metadata.namespace == 'openshift-gitops'
+          - test_argocd.spec.resourceTrackingMethod == 'annotation'
+          - test_argocd.spec.resourceHealthChecks | map(attribute='kind') | sort == ['Application', 'Subscription', 'Suite', 'SuitePlatform']
+        fail_msg: "{{ test_objects.pass1 | map(attribute='kind') | list }} / {{ test_objects.pass2 | map(attribute='kind') | list }}"
+
+    - name: The root renders the AppProject lasuite and Applications only, in openshift-gitops, none named after an app
+      vars:
+        test_names: "{{ test_objects.root | map(attribute='metadata.name') | list }}"
+      ansible.builtin.assert:
+        that:
+          - test_objects.root | length == 16
+          - test_objects.root | map(attribute='kind') | unique | sort == ['Application', 'AppProject']
+          - test_objects.root | map(attribute='metadata.namespace') | unique == ['openshift-gitops']
+          - (test_objects.root | selectattr('kind', 'equalto', 'AppProject') | first).metadata.name == 'lasuite'
+          - test_names | intersect(test_forbidden_names) | length == 0
+          - test_names | select('search', '-valkey-') | list | length == 0
+        fail_msg: "{{ test_objects.root | length }} objects: {{ test_names }}"

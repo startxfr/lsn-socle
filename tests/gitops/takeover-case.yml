@@ -1,0 +1,23 @@
+---
+- name: "Takeover: {{ test_case.name }}"
+  block:
+    - name: "Decide: {{ test_case.name }}"
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: argocd_takeover.yml
+      vars:
+        gitops_argocd_existing: {resources: "{{ test_case.argocd }}"}
+
+    - name: "Takeover is {{ test_case.takeover }}"
+      ansible.builtin.assert:
+        that:
+          - test_case.takeover != 'refused'
+          - gitops_argocd_takeover | bool == test_case.takeover
+        quiet: true
+  rescue:
+    - name: "Refused only when expected: {{ test_case.name }}"
+      ansible.builtin.assert:
+        that:
+          - test_case.takeover == 'refused'
+          - ansible_failed_result.msg | default('') is search('belongs to the Helm release')
+        quiet: true

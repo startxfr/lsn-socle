@@ -6,6 +6,10 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `gitops` on the published charts (tag 21.3.438): default `cluster-argocd` 21.3.438; both passes install
+  `values-lasuite-gitops.yaml` (the chart's defaults rendered another OperatorGroup, a ConsolePlugin and the Namespace
+  `openshift-gitops`); pass 2 takes over the operator's `ArgoCD` with the Helm ownership, never one of another release;
+  `make test-gitops-chart` renders both passes and the root with the pinned chart.
 - Founding decisions (ADR-0001 to ADR-0005), WP-0001 and WP-0002.
 - Collection metadata, offline checks (`make check`) and CI.
 - Role `tofu` and playbook `tofu.yml`: init, plan to a saved file, apply of that plan only (bound to its SHA-256), outputs; offline test `make test-tofu`

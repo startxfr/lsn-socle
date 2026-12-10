@@ -215,14 +215,14 @@ nodes, capacity, storage, router, catalogs). Read-only: it reads no Secret. Expe
 `WARN`. The report is in `~/.local/share/lsn-socle/clusters/lsnsocle-t1/check-report.txt`; **the next check
 overwrites it**, so copy it if you want to keep it.
 
-### B5. Day 2 (once the charts are released)
+### B5. Day 2
 
-The step needs `cluster-argocd` 21.3.430 and its values files, not released yet
+The step installs `cluster-argocd` 21.3.438 and its values files
 ([ADR-0007](../adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)). Add:
 
 ```yaml
 socle_gitops:
-  argocd_chart_version: "21.3.430"
+  argocd_chart_version: "21.3.438"
   platform_namespace: lasuite-dev
   suite_namespace: lasuite-dev-allinone
   suiteplatform: {name: dev}

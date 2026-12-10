@@ -1,0 +1,25 @@
+---
+# From gitops_argocd_existing (the ArgoCD instances named gitops_argocd_name), sets gitops_argocd_takeover:
+# true when the instance exists without the ownership of this Helm release. The OpenShift GitOps operator
+# creates it before pass 2, and Helm refuses to install over an object that carries no ownership of its
+# own, so the role marks it as this release's (label and annotations of Helm), then pass 2 applies the
+# chart. An instance that another Helm release owns is never taken.
+- name: Read the Helm ownership of the existing Argo CD instance
+  ansible.builtin.set_fact:
+    gitops_argocd_owner: >-
+      {{ ((gitops_argocd_existing.resources | default([]) | first | default({})).metadata | default({})).annotations
+         | default({}) | dict2items | selectattr('key', 'equalto', 'meta.helm.sh/release-name')
+         | map(attribute='value') | first | default('') }}
+    gitops_argocd_present: "{{ gitops_argocd_existing.resources | default([]) | length > 0 }}"
+
+- name: Refuse an Argo CD instance of another Helm release
+  ansible.builtin.assert:
+    that: gitops_argocd_owner in ['', gitops_argocd_release]
+    fail_msg: >-
+      ArgoCD {{ gitops_argocd_namespace }}/{{ gitops_argocd_name }} belongs to the Helm release {{ gitops_argocd_owner }}, not
+      {{ gitops_argocd_release }}: the role does not take it. Uninstall that release, or set socle_gitops so the two agree.
+    quiet: true
+
+- name: Set the takeover flag
+  ansible.builtin.set_fact:
+    gitops_argocd_takeover: "{{ gitops_argocd_present | bool and gitops_argocd_owner == '' }}"

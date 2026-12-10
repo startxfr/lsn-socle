@@ -16,7 +16,10 @@ argument_specs:
       gitops_kubeconfig: {type: path, description: "Kubeconfig path (C(socle_kubeconfig)); defaults to the installer's."}
       gitops_chart_repo_url: {type: str, description: "Helm repository of the STARTX charts (the release index on S3)."}
       gitops_argocd_chart: {type: str, default: cluster-argocd, description: Chart that installs Argo CD.}
-      gitops_argocd_chart_version: {type: str, description: "Exact version of that chart (the one with values-aoa-lasuite.yaml); required by C(apply)."}
+      gitops_argocd_chart_version:
+        type: str
+        description: >-
+          Exact version of that chart (default C(21.3.438), with values-lasuite-gitops.yaml and values-aoa-lasuite.yaml); required by C(apply).
       gitops_argocd_release: {type: str, default: lsn-socle-argocd, description: Helm release name.}
       gitops_argocd_release_namespace: {type: str, description: Namespace of the Helm release.}
       gitops_argocd_values: {type: dict, description: "More values for both passes, merged last (C(socle_gitops.argocd_values))."}
@@ -39,12 +42,12 @@ argument_specs:
       gitops_operator_channel: {type: str, description: "OLM channel (C(socle_gitops.operator_channel), default C(gitops-1.22))."}
       gitops_operator_version: {type: str, description: "Pinned version, startingCSV <package>.<version> (default C(v1.22.6))."}
       gitops_operator_infra_nodes: {type: bool, description: "Put the operator on infra nodes (C(socle_gitops.operator_infra_nodes), default false)."}
-      gitops_pass1_values: {type: dict, description: "Values of pass 1 of cluster-argocd: the operator, Automatic, pinned."}
-      gitops_pass2_values: {type: dict, description: "Values added by pass 2 over its values file: the ArgoCD instance."}
-      gitops_pass2_values_file:
+      gitops_pass1_values: {type: dict, description: "Values of pass 1 over the values file: the operator, Automatic, pinned; no project."}
+      gitops_pass2_values: {type: dict, description: "Values added by pass 2 over pass 1: the ArgoCD instance."}
+      gitops_argocd_values_file:
         type: str
         description: >-
-          Values file shipped in the pinned chart for pass 2 (default C(values-lasuite-gitops.yaml)); the chart is pulled to read it.
+          Values file shipped in the pinned chart, for both passes (default C(values-lasuite-gitops.yaml)); the chart is pulled to read it.
       gitops_platform_name: {type: str, description: "SuitePlatform name (C(socle_gitops.suiteplatform.name)), application.vars.platformName."}
       gitops_platform_namespace:
         type: str

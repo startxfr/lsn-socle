@@ -7,15 +7,17 @@ lsn-socle bootstraps Argo CD and one root Application; Argo CD installs the oper
 | `gitops_action` | What it does | Touches the cluster |
 |---|---|---|
 | `render` | Writes the AppProject and the root Application to `<output dir>/gitops/`. | no |
-| `apply` | `render`; then **pass 1** of `cluster-argocd`: the OpenShift GitOps operator in its own namespace (created by the role), Automatic, pinned (`gitops-1.22`, `v1.22.6`), no infra nodeSelector by default; wait for the CSV and the `ArgoCD` CRD; **pass 2**: the `ArgoCD` instance (takes over the default `openshift-gitops`) from `values-lasuite-gitops.yaml`, a values file shipped in the pinned chart (the role pulls the chart to read it): annotation tracking and the health checks of Application, SuitePlatform and Suite. A GitOps Subscription that this release did not create is **adopted**: pass 1 installs no second one. Then the Secrets Argo CD must not carry, the manifests, and the waits (Applications `Healthy` and `Synced`, `SuitePlatform` `Available`). | yes |
+| `apply` | `render`; then pull the pinned chart for `values-lasuite-gitops.yaml`, the values file of both passes; **pass 1** of `cluster-argocd` with `operator.enabled`: the OpenShift GitOps operator in its own namespace (created by the role), Automatic, pinned (`gitops-1.22`, `v1.22.6`), no infra nodeSelector by default; wait for the CSV and the `ArgoCD` CRD; **pass 2** adds `argocd.enabled`: the `ArgoCD` instance, annotation tracking and the health checks of Application, Subscription, SuitePlatform and Suite. It takes over the default `openshift-gitops` of the operator: the role sets the Helm ownership on it first, and refuses an instance that another release owns. A GitOps Subscription that this release did not create is **adopted**: pass 1 installs no second one. Then the Secrets Argo CD must not carry, the manifests, and the waits (Applications `Healthy` and `Synced`, `SuitePlatform` `Available`). | yes |
 
 - **Two passes:** Helm validates the `ArgoCD` kind before OLM has created its CRD, so the operator
   comes first (helm-hachley, 2026-12-10).
 - **Root Application:** `cluster-argocd` again, with `values-aoa-lasuite.yaml` and six
   `application.vars` (domain, platformNamespace, suiteNamespace, platformName, s3SecretName,
   cnpgSource). Its own AppProject `lsn-socle-root` scopes it alone: the chart defines `lasuite` for
-  the other Applications. Still `PLACEHOLDER` in [defaults/main.yml](defaults/main.yml): the chart
-  version that ships those files, and their names. `apply` refuses to run without a pinned chart version.
+  the other Applications. Default chart version `21.3.438`, as published; `apply` refuses to run
+  without a pinned chart version. `make test-gitops-chart` pulls that chart and renders both passes
+  and the root as the role does: pass 2 changes nothing of pass 1 but adds the `ArgoCD`, and the root
+  is the AppProject `lasuite` and 15 Applications, all in `openshift-gitops`.
 - **Namespaces:** the role creates those of the Secrets before the root; the platform one gets the
   label `lasuite.startx.fr/platform=<platformName>`, as the chart and `lsn-operator` set it.
 - **Tracking:** the values of `cluster-argocd` must make Argo CD track by annotation, and the root

@@ -51,7 +51,7 @@ socle_suite_s3:                      # the external S3 of the suite (optional)
       bucket_prefix: example-lsnsocle-t1   # buckets <prefix>-docs, -drive, -messages
   force_destroy: true                # a throwaway run: the teardown may delete non-empty buckets
 socle_gitops:                        # day 2 through Argo CD (optional)
-  # argocd_chart_version: "21.3.430" # the default: planned, not released yet
+  # argocd_chart_version: "21.3.438" # the default: cluster-argocd as published
   secrets:
     - name: lasuite-s3
       namespace: lasuite-dev
@@ -139,12 +139,12 @@ it in `~/.config/lsn/secrets/` ([ADR-0004](adr/ADR-0004-secrets-and-who-runs-wha
 Day 2 on OpenShift and OKD goes through the role `gitops`
 ([ADR-0007](adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)): `lsn-socle` installs Argo CD and one root
 `Application`, and Argo CD installs the operators and `lsn-operator` from the charts of the STARTX helm-repository.
-The block `socle_gitops` is optional for the other playbooks. **Values marked *to confirm* are not final**: they wait for the
-helm-repository session, and the chart version is not released yet.
+The block `socle_gitops` is optional for the other playbooks. The defaults follow the charts published with tag 21.3.438
+of the helm-repository.
 
 | Key | Required | Meaning |
 |---|---|---|
-| `socle_gitops.argocd_chart_version` | no | The version of the chart `cluster-argocd` that ships `values-aoa-lasuite.yaml`. Pinned, never a moving branch. Default `21.3.430`, which is **planned and not released yet**: the step `gitops` cannot work before it is. |
+| `socle_gitops.argocd_chart_version` | no | The version of the chart `cluster-argocd` that ships `values-lasuite-gitops.yaml` and `values-aoa-lasuite.yaml`. Pinned, never a moving branch. Default `21.3.438`. |
 | `socle_gitops.chart_repo_url` | no | The release index of the helm-repository. Default `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable`. |
 | `socle_gitops.operator_channel`, `operator_version` | no | The OpenShift GitOps operator, pinned. Defaults `gitops-1.22` and `v1.22.6` (starting CSV `openshift-gitops-operator.v1.22.6`, approval Automatic). It runs in the namespace `openshift-gitops-operator`, which the role creates. |
 | `socle_gitops.operator_infra_nodes` | no | Default `false`. `true` only on a cluster with infra nodes: on a single node or a compact cluster the operator would stay `Pending`. |
@@ -152,13 +152,13 @@ helm-repository session, and the chart version is not released yet.
 | `socle_gitops.root_chart` | no | The chart of the root `Application`. Default `cluster-argocd`, with the "app of apps" values of the suite. |
 | `socle_gitops.root_chart_version` | no | Default: `argocd_chart_version`. |
 | `socle_gitops.root_value_files` | no | Default `[values-aoa-lasuite.yaml]`. |
-| `socle_gitops.argocd_values_file` | no | The values file of pass 2, shipped in the pinned chart. Default `values-lasuite-gitops.yaml`: *a name from the draft, to confirm with the helm-repository session.* |
+| `socle_gitops.argocd_values_file` | no | The values file of both passes, shipped in the pinned chart. Default `values-lasuite-gitops.yaml`. |
 | `socle_gitops.platform_namespace`, `suite_namespace` | no | The namespaces of the `SuitePlatform` stack and of the `Suite`. Defaults `lasuite-dev` and `lasuite-dev-allinone`. |
 | `socle_gitops.s3_secret_name` | no | The name of the S3 Secret of the suite. Default `lasuite-s3`. |
 | `socle_gitops.domain` | no | The apps domain. Default `apps.<cluster>.<base domain>`. |
 | `socle_gitops.cnpg_source` | no | The catalog of CloudNativePG. Default `certified-operators`, `community-operators` on OKD. |
 | `socle_gitops.s3_region`, `s3_endpoint`, `bucket_prefix` | no | The object storage of the suite. Defaults: the region of `socle_aws`, `https://s3.<region>.amazonaws.com`, and the prefix of the first set of `socle_suite_s3`. An empty value is not passed. |
-| `socle_gitops.root_values` | no | More values for the root, merged over the parameters above (`application.vars` of the root chart). *The names of the chart's parameters are to confirm with the helm-repository session.* |
+| `socle_gitops.root_values` | no | More values for the root, merged over the parameters above (`application.vars` of the root chart). |
 | `socle_gitops.secrets` | no | The Secrets that Argo CD must never carry: a list of `{name, namespace, env_file}`. `env_file` is the **path** of a file of `KEY=VALUE` lines (blank lines and `#` comments are skipped, a value may contain `=`); its content is read on the controller and never logged. For example `lasuite-s3`, from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. |
 | `socle_gitops.suiteplatform.name` | no | The `SuitePlatform` to wait for at the end. It is **cluster-scoped, so it has no namespace**. Empty: no wait. |
 | `socle_kubeconfig` | no | The **path** of the admin kubeconfig. Default `<output dir>/installer/auth/kubeconfig`, which `aws_ipi` `install` wrote. For a cluster that `aws_ipi` did not install, do not set it by hand: give `KUBECONFIG_FILE=<path>` to `make run` ([below](#how-a-playbook-runs)). Read by `gitops`, `check` and the port 25 test. |

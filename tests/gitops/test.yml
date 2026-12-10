@@ -97,6 +97,21 @@
         loop_var: test_case
         label: "{{ test_case.name }}"
 
+    - name: Takeover of the Argo CD instance that the operator creates
+      ansible.builtin.include_tasks: takeover-case.yml
+      loop:
+        - {name: no instance yet, argocd: [], takeover: false}
+        - {name: the default instance of the operator, argocd: [{metadata: {name: openshift-gitops}}], takeover: true}
+        - name: an instance of this release
+          argocd: [{metadata: {name: openshift-gitops, annotations: {meta.helm.sh/release-name: lsn-socle-argocd}}}]
+          takeover: false
+        - name: an instance of another release
+          argocd: [{metadata: {name: openshift-gitops, annotations: {meta.helm.sh/release-name: other}}}]
+          takeover: refused
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
     - name: Values of the two passes, new operator
       ansible.builtin.include_role:
         name: startx.lasuite_socle.gitops
@@ -107,7 +122,9 @@
     - name: Pass 1 installs the pinned operator without infra nodes, pass 2 adds Argo CD
       ansible.builtin.assert:
         that:
+          - gitops_helm_pass1.project.enabled is false
           - gitops_helm_pass1.operator.enabled is true
+          - gitops_helm_pass1.operator.subscription.operator.csv == 'openshift-gitops-operator'
           - gitops_helm_pass1.operator.subscription.namespace == 'openshift-gitops-operator'
           - gitops_helm_pass1.operator.subscription.version == 'v1.22.6'
           - gitops_helm_pass1.operator.subscription.operator.channel == 'gitops-1.22'
@@ -134,6 +151,22 @@
           - gitops_helm_pass2.operator.enabled is false
           - gitops_helm_pass2.operator | length == 1
           - gitops_helm_pass2.argocd.enabled is true
+        quiet: true
+
+    - name: Render with the default chart version
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+      vars:
+        gitops_action: render
+        socle_output_dir: "{{ test_out }}/default"
+        socle_gitops: {suiteplatform: {name: dev}}
+
+    - name: The default is the published cluster-argocd and its values files
+      vars:
+        test_default_root: "{{ lookup('ansible.builtin.file', test_out ~ '/default/gitops/root-application.yaml') | from_yaml }}"
+      ansible.builtin.assert:
+        that:
+          - test_default_root.spec.source.targetRevision == '21.3.438'
         quiet: true
 
     - name: Refusals

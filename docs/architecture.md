@@ -68,8 +68,8 @@ flowchart TB
 ```
 
 Everything in the diagram exists as code, written and tested offline, **not run against a cloud yet**. The role
-`gitops` exists, but the helm-repository charts it installs are not all published yet, so its chart names and
-versions are still placeholders (see [the role](../roles/gitops/README.md)).
+`gitops` installs the helm-repository charts published with tag 21.3.438; `make test-gitops-chart` renders them as
+the role does (see [the role](../roles/gitops/README.md)).
 
 | Layer | What it holds | Status | Decided in |
 |---|---|---|---|
@@ -105,7 +105,7 @@ environment, on the files of the host. Every step except 8 exists (code done, **
 6. **Day 2 through Argo CD**: `gitops-render` writes the `AppProject` and the root `Application` for a person to read (no
    cluster call), then `gitops` installs Argo CD, creates the Secrets from local files, applies them and waits until every
    `Application` is `Healthy` and the `SuitePlatform` is `Available`. Argo CD installs the operators and `lsn-operator`
-   from helm-repository charts. Code done, not run; the `cluster-argocd` version and the stack parameters are still placeholders.
+   from helm-repository charts. Code done against `cluster-argocd` 21.3.438, not run on a cluster yet.
 7. **Check**, read only: `check-cluster` (the cluster) then `check` (also day 2): the cluster meets what `lsn-operator`
    needs. Each is `PASS`, `WARN` or `FAIL`, in `check-report.txt`.
 8. **Hand over** to `lsn-operator`: install it through OLM and create a `Suite` (not part of this

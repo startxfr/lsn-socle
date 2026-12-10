@@ -40,6 +40,25 @@
     state: present
   when: not gitops_operator_adopted | bool
 
+- name: Pull the pinned chart, for the values file it ships
+  kubernetes.core.helm_pull:
+    chart_ref: "{{ gitops_argocd_chart }}"
+    repo_url: "{{ gitops_chart_repo_url }}"
+    chart_version: "{{ gitops_argocd_chart_version }}"
+    destination: "{{ gitops_output_path }}/gitops/charts/{{ gitops_argocd_chart_version }}"
+    untar_chart: true
+
+- name: Require the values file of both passes in that chart
+  ansible.builtin.stat:
+    path: "{{ gitops_output_path }}/gitops/charts/{{ gitops_argocd_chart_version }}/{{ gitops_argocd_chart }}/{{ gitops_argocd_values_file }}"
+  register: gitops_values_file_stat
+
+- name: Fail without it
+  ansible.builtin.assert:
+    that: gitops_values_file_stat.stat.exists
+    fail_msg: "{{ gitops_argocd_chart }} {{ gitops_argocd_chart_version }} has no {{ gitops_argocd_values_file }}: pin a version that ships it."
+    quiet: true
+
 - name: Pass 1, the operator (Helm validates the ArgoCD kind, so its CRD must exist before pass 2)
   kubernetes.core.helm:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
@@ -49,6 +68,8 @@
     chart_repo_url: "{{ gitops_chart_repo_url }}"
     chart_ref: "{{ gitops_argocd_chart }}"
     chart_version: "{{ gitops_argocd_chart_version }}"
+    values_files:
+      - "{{ gitops_values_file_stat.stat.path }}"
     release_values: "{{ gitops_helm_pass1 }}"
     wait: true
 
@@ -76,24 +97,37 @@
   retries: "{{ gitops_wait_retries }}"
   delay: "{{ gitops_wait_delay }}"
 
-- name: Pull the pinned chart, for the values file it ships
-  kubernetes.core.helm_pull:
-    chart_ref: "{{ gitops_argocd_chart }}"
-    repo_url: "{{ gitops_chart_repo_url }}"
-    chart_version: "{{ gitops_argocd_chart_version }}"
-    destination: "{{ gitops_output_path }}/gitops/charts/{{ gitops_argocd_chart_version }}"
-    untar_chart: true
+- name: Wait for the default Argo CD instance that the operator creates
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: argoproj.io/v1beta1
+    kind: ArgoCD
+    name: "{{ gitops_argocd_name }}"
+    namespace: "{{ gitops_argocd_namespace }}"
+  register: gitops_argocd_existing
+  until: gitops_argocd_existing.resources | default([]) | length > 0
+  retries: "{{ gitops_wait_retries }}"
+  delay: "{{ gitops_wait_delay }}"
 
-- name: Require the values file of pass 2 in that chart
-  ansible.builtin.stat:
-    path: "{{ gitops_output_path }}/gitops/charts/{{ gitops_argocd_chart_version }}/{{ gitops_argocd_chart }}/{{ gitops_pass2_values_file }}"
-  register: gitops_pass2_file
+- name: Decide whether this release takes the instance over
+  ansible.builtin.include_tasks: argocd_takeover.yml
 
-- name: Fail without it
-  ansible.builtin.assert:
-    that: gitops_pass2_file.stat.exists
-    fail_msg: "{{ gitops_argocd_chart }} {{ gitops_argocd_chart_version }} has no {{ gitops_pass2_values_file }}: pin a version that ships it."
-    quiet: true
+- name: Mark the instance as this release's (Helm installs over it only then)
+  kubernetes.core.k8s:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    state: patched
+    api_version: argoproj.io/v1beta1
+    kind: ArgoCD
+    name: "{{ gitops_argocd_name }}"
+    namespace: "{{ gitops_argocd_namespace }}"
+    definition:
+      metadata:
+        labels:
+          app.kubernetes.io/managed-by: Helm
+        annotations:
+          meta.helm.sh/release-name: "{{ gitops_argocd_release }}"
+          meta.helm.sh/release-namespace: "{{ gitops_argocd_release_namespace }}"
+  when: gitops_argocd_takeover | bool
 
 - name: Pass 2, the Argo CD instance (takes over the default openshift-gitops one)
   kubernetes.core.helm:
@@ -104,7 +138,7 @@
     chart_ref: "{{ gitops_argocd_chart }}"
     chart_version: "{{ gitops_argocd_chart_version }}"
     values_files:
-      - "{{ gitops_pass2_file.stat.path }}"
+      - "{{ gitops_values_file_stat.stat.path }}"
     release_values: "{{ gitops_helm_pass2 }}"
     wait: true
 
