@@ -25,6 +25,14 @@
           Give -e socle_step=<plan|apply|output|state-list|unlock> and an environment file with socle_environment,
           socle_state, socle_aws.account_id and socle_dns.base_domain.
         quiet: true
+    - name: Check the AWS account ID (12 digits, as AWS prints it)
+      ansible.builtin.assert:
+        that:
+          - socle_aws.account_id | string is match('^[0-9]{12}$')
+        fail_msg: >-
+          socle_aws.account_id must be the 12 digits of the account, quoted and without dashes
+          (the console shows 1234-5678-9012: write "123456789012"). Got {{ socle_aws.account_id }}.
+        quiet: true
   roles:
     - role: startx.lasuite_socle.tofu
       vars:

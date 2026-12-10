@@ -136,11 +136,15 @@ run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|t
 	@# First line of ADR-0004: on the host, where the Git repositories are visible; the roles check again.
 	sh roles/tofu/files/refuse-git-path.sh "$(OUTPUT_ROOT)"
 	@# Fail early on missing or expired AWS credentials (an SSO token cannot be refreshed through a
-	@# read-only mount). A read-only call, on the host, skipped in check mode.
-	@if [ -n "$$AWS_PROFILE" ] && ! printf '%s' "$(EXTRA)" | grep -q -- '--check'; then \
-	  aws sts get-caller-identity --query Account --output text >/dev/null 2>&1 || { \
+	@# read-only mount). A read-only call, on the host, skipped in check mode. Without AWS_PROFILE the
+	@# default credentials would be used silently: say it, so the person sees which account runs.
+	@if [ -z "$$AWS_PROFILE" ]; then \
+	  echo "warning: AWS_PROFILE is not set: an AWS call of this step uses the default credentials of ~/.aws." >&2; \
+	elif ! printf '%s' "$(EXTRA)" | grep -q -- '--check'; then \
+	  acct=$$(aws sts get-caller-identity --query Account --output text 2>/dev/null) || { \
 	    echo "AWS profile '$$AWS_PROFILE' has no valid credentials on this host." >&2; \
-	    echo "For an SSO profile, run first: aws sso login --profile $$AWS_PROFILE" >&2; exit 2; }; fi
+	    echo "For an SSO profile, run first: aws sso login --profile $$AWS_PROFILE" >&2; exit 2; }; \
+	  echo "AWS profile $$AWS_PROFILE, account $$acct"; fi
 	mkdir -p "$(OUTPUT_ROOT)" "$(CACHE_ROOT)"
 	$(NAVIGATOR_BASE) $(COLLECTION_NS).$(COLLECTION_NAME).$(PLAYBOOK) \
 	  --eev "$(ENV_FILE):$(ENV_FILE):ro" \

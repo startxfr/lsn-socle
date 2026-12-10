@@ -60,7 +60,7 @@ needs them.
 ---
 socle_environment: lab
 socle_aws:
-  account_id: "<lab account id>"
+  account_id: "<lab account id>"            # 12 digits, without the dashes of the console
   region: eu-north-1
 socle_state:
   bucket: <globally unique bucket name>     # for example startx-lsn-socle-state-lab
@@ -78,7 +78,8 @@ aws sts get-caller-identity --query Account --output text  # must print <lab acc
 make run PLAYBOOK=state_bucket ENV=$E STEP=bootstrap-plan EXTRA=--check   # dry run, no AWS call
 ```
 
-`make run` checks the profile on the host first and stops if its credentials are missing or expired.
+`make run` checks the profile on the host first, prints `AWS profile <profile>, account <id>`, and stops if its
+credentials are missing or expired. Without `AWS_PROFILE` it warns that the default credentials are used: set it.
 The account in the environment file must be the account of the profile: the OpenTofu provider refuses any
 other, before it creates anything.
 

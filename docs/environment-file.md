@@ -76,7 +76,7 @@ See [How a playbook runs](#how-a-playbook-runs) and [The steps](#the-steps).
 | Key | Required | Meaning |
 |---|---|---|
 | `socle_environment` | yes | The name of the environment: an account, or a customer. A DNS label. It is given to the OpenTofu roots as the variable `environment`, and names the default output directory of the environment. |
-| `socle_aws.account_id` | yes, for every AWS root | The AWS account of the environment, as a quoted string. The OpenTofu provider **refuses any other account**, so a run with the wrong credentials stops before it creates anything. |
+| `socle_aws.account_id` | yes, for every AWS root | The AWS account of the environment: 12 digits, quoted, without dashes (the console shows `1234-5678-9012`; write `"123456789012"`). Every AWS playbook checks the format first, in check mode too. The OpenTofu provider **refuses any other account**, so a run with the wrong credentials stops before it creates anything. |
 | `socle_aws.region` | yes, for `aws_ipi` | The region of the clusters and of their suite buckets. For the DNS zone it defaults to `socle_state.region`. |
 | `socle_state.bucket` | yes, with the `s3` backend | The S3 bucket that holds the OpenTofu state of the environment ([ADR-0003](adr/ADR-0003-opentofu-state-on-s3.md)). |
 | `socle_state.region` | yes, with the `s3` backend | The region of that bucket. |
