@@ -35,7 +35,7 @@ additional_build_files:
 additional_build_steps:
   # Tools in the base stage, so a change of the collection does not download them again.
   prepend_base:
-    - RUN microdnf install -y --setopt=install_weak_deps=0 tar gzip unzip findutils git-core jq && microdnf clean all
+    - RUN microdnf install -y --setopt=install_weak_deps=0 tar gzip unzip findutils git-core jq gnupg2 && microdnf clean all
     - COPY _build/scripts/install-tools.sh /tmp/install-tools.sh
     - RUN sh /tmp/install-tools.sh && rm -f /tmp/install-tools.sh
   append_final:

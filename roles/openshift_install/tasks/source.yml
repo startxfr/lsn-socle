@@ -1,0 +1,11 @@
+---
+# Where the installer of the pinned version comes from, for this controller (Linux x86_64 or aarch64).
+# Pure computation from openshift_install_distribution, openshift_install_version and openshift_install_arch.
+- name: Name the installer archive and its checksum file
+  ansible.builtin.set_fact:
+    openshift_install_archive: >-
+      {{ 'openshift-install-linux-' ~ ('' if openshift_install_arch == 'x86_64' else 'arm64-')
+         ~ openshift_install_version ~ '.tar.gz' }}
+    openshift_install_base_url: >-
+      {{ (openshift_install_okd_releases if openshift_install_distribution == 'okd' else openshift_install_mirror)
+         ~ '/' ~ openshift_install_version }}

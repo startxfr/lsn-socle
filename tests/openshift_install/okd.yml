@@ -1,0 +1,140 @@
+---
+# Offline test of the OKD path of the role openshift_install (WP-0002 T1): the source of the installer,
+# the signature of the release checksums (a real signed sha256sum.txt of OKD 4.22.0-okd-scos.9, then a
+# tampered copy), and an install-config without a Red Hat pull secret. No network.
+- name: Test the OKD path of the role openshift_install
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    test_out: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test-okd', true) }}"
+    socle_cluster_name: lsnsocle-okd
+    socle_dns: {base_domain: socle.example.invalid}
+    socle_aws: {region: eu-north-1}
+    socle_openshift: {version: 4.22.0-okd-scos.9, distribution: okd}
+    socle_output_dir: "{{ test_out }}/cluster"
+    socle_secrets:
+      pull_secret: "{{ test_out }}/inputs/none.json"
+      ssh_public_key: "{{ test_out }}/inputs/ssh.pub"
+  tasks:
+    - name: Sources of the installer
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: source.yml
+      vars:
+        openshift_install_arch: "{{ item.arch }}"
+        openshift_install_distribution: "{{ item.distribution }}"
+        openshift_install_version: "{{ item.version }}"
+      loop:
+        - {arch: x86_64, distribution: okd, version: 4.22.0-okd-scos.9}
+      loop_control:
+        label: "{{ item.distribution }} {{ item.arch }}"
+
+    - name: The OKD source is the GitHub release
+      ansible.builtin.assert:
+        that:
+          - openshift_install_base_url == 'https://github.com/okd-project/okd/releases/download/4.22.0-okd-scos.9'
+          - openshift_install_archive == 'openshift-install-linux-4.22.0-okd-scos.9.tar.gz'
+        quiet: true
+
+    - name: Source of OCP on aarch64
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: source.yml
+      vars:
+        openshift_install_arch: aarch64
+        openshift_install_distribution: ocp
+        openshift_install_version: 4.22.24
+
+    - name: The OCP source is the mirror, arm64 archive
+      ansible.builtin.assert:
+        that:
+          - openshift_install_base_url == 'https://mirror.openshift.com/pub/openshift-v4/clients/ocp/4.22.24'
+          - openshift_install_archive == 'openshift-install-linux-arm64-4.22.24.tar.gz'
+        quiet: true
+
+    - name: Copy the signed checksums of the release
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/okd-4.22.0-okd-scos.9/"
+        dest: "{{ test_out }}/{{ item }}/"
+        mode: "0600"
+      loop: [good, tampered]
+
+    - name: Tamper with one copy
+      ansible.builtin.lineinfile:
+        path: "{{ test_out }}/tampered/sha256sum.txt"
+        regexp: 'openshift-install-linux-4\.22\.0-okd-scos\.9\.tar\.gz$'
+        line: "{{ '0' * 64 }}  openshift-install-linux-4.22.0-okd-scos.9.tar.gz"
+
+    - name: The real signature verifies
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: okd_signature.yml
+      vars:
+        openshift_install_cache_path: "{{ test_out }}/good"
+        openshift_install_version: 4.22.0-okd-scos.9
+
+    - name: A tampered checksum file is refused
+      block:
+        - name: Verify the tampered copy
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.openshift_install
+            tasks_from: okd_signature.yml
+          vars:
+            openshift_install_cache_path: "{{ test_out }}/tampered"
+            openshift_install_version: 4.22.0-okd-scos.9
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: a tampered sha256sum.txt was accepted
+      rescue:
+        - name: The refusal says why
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('cannot be trusted')
+            quiet: true
+
+    - name: Create the inputs directory
+      ansible.builtin.file:
+        path: "{{ test_out }}/inputs"
+        state: directory
+        mode: "0700"
+
+    - name: Write a key and no pull secret
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/inputs/ssh.pub"
+        content: "ssh-ed25519 AAAAfake lsn-socle-test\n"
+        mode: "0600"
+
+    - name: Write install-config.yaml for OKD
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+      vars:
+        openshift_install_action: install-config
+
+    - name: Parse it
+      ansible.builtin.set_fact:
+        test_config: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/installer/install-config.yaml') | from_yaml }}"
+      no_log: true
+
+    - name: OKD gets the placeholder pull secret
+      ansible.builtin.assert:
+        that:
+          - (test_config.pullSecret | from_json).auths.fake.auth == ('id:pass' | b64encode)
+          - test_config.metadata.name == 'lsnsocle-okd'
+        quiet: true
+
+    - name: An OCP version with the OKD distribution is refused
+      block:
+        - name: Run with a mismatched version
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.openshift_install
+          vars:
+            openshift_install_action: install-config
+            openshift_install_version: 4.22.24
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: a mismatched version was accepted
+      rescue:
+        - name: The refusal names the formats
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('okd-scos')
+            quiet: true

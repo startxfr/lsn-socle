@@ -60,16 +60,16 @@ through Argo CD (ADR-0007), and both passing `check` (scope `day2`).
 5. **Sizing defaults per shape** (lsn-socle, 0.25 d): the compact cluster needs other instance types
    than the single node (see the cost table).
 
-## Decisions needed (for the user, through lsn-main)
+## Decisions (taken on 2026-12-10)
 
-| Decision | Options | Recommended | Needed by |
-|---|---|---|---|
-| Where the compact cluster runs | **a)** AWS IPI, 3 nodes (code ready; no MetalLB L2, the NLB instead); **b)** cloud bare metal (Scaleway Elastic Metal, Hetzner) with the Agent-based Installer (a new target, about 5 to 10 days, MetalLB only if the provider gives a shared L2); **c)** a STARTX on-premises lab, if one exists (ABI, MetalLB possible) | a): it meets the `v0.12` date with code that exists; MetalLB moves to the bare-metal WP | January 2027 |
-| ODF on the compact cluster | with ODF (OBC tested, needs bigger nodes and an ODF entitlement) or without (the external S3 as on the single node) | without for `v0.12`; ODF when lsn-operator WP-0009 needs it | sizing of the compact run |
-| OKD version | `4.22.0-okd-scos.9` (same minor as the OCP lab, no release since 2026-09-01) or `5.0.0-okd-scos.*` (the current stable line) | 4.22: compare like with like with OCP 4.22; 5.0 when OCP moves | task 1 |
-| Day 2 on OKD | helm-hachley writes OKD variants (community GitOps, cert-manager, Keycloak) or lsn-socle installs them directly on OKD | the charts: one day-2 path (ADR-0007) | task 3 |
-| Community Keycloak operator on OKD | accept it as tested by lsn-operator's kind e2e, or test it on the OKD run first | test it on the OKD run, before the `v0.12` gate | the OKD run |
-| Run budget | keep both clusters up until the gate (24/7), or throwaway runs started for each test | throwaway runs, plus one cluster kept for the gate week | before the first run |
+| Decision | Options | Recommended | Needed by | Answer |
+|---|---|---|---|---|
+| Where the compact cluster runs | **a)** AWS IPI, 3 nodes (code ready; no MetalLB L2, the NLB instead); **b)** cloud bare metal (Scaleway Elastic Metal, Hetzner) with the Agent-based Installer (a new target, about 5 to 10 days, MetalLB only if the provider gives a shared L2); **c)** a STARTX on-premises lab, if one exists (ABI, MetalLB possible) | a): it meets the `v0.12` date with code that exists; MetalLB moves to the bare-metal WP | January 2027 | AWS IPI, 3 nodes, the NLB instead of MetalLB (user, 2026-12-10) |
+| ODF on the compact cluster | with ODF (OBC tested, needs bigger nodes and an ODF entitlement) or without (the external S3 as on the single node) | without for `v0.12`; ODF when lsn-operator WP-0009 needs it | sizing of the compact run | no ODF for `v0.12` (lsn-main, 2026-12-10) |
+| OKD version | `4.22.0-okd-scos.9` (same minor as the OCP lab, no release since 2026-09-01) or `5.0.0-okd-scos.*` (the current stable line) | 4.22: compare like with like with OCP 4.22; 5.0 when OCP moves | task 1 | `4.22.0-okd-scos.9` (user, 2026-12-10) |
+| Day 2 on OKD | helm-hachley writes OKD variants (community GitOps, cert-manager, Keycloak) or lsn-socle installs them directly on OKD | the charts: one day-2 path (ADR-0007) | task 3 | OKD variants of the helm-repository charts, then a distribution-aware pass 1 in `gitops` (user, 2026-12-10) |
+| Community Keycloak operator on OKD | accept it as tested by lsn-operator's kind e2e, or test it on the OKD run first | test it on the OKD run, before the `v0.12` gate | the OKD run | tested on the OKD run, before the gate (lsn-main, 2026-12-10) |
+| Run budget | keep both clusters up until the gate (24/7), or throwaway runs started for each test | throwaway runs, plus one cluster kept for the gate week | before the first run | throwaway runs, plus one cluster kept only for the `v0.12` gate week (user, 2026-12-10) |
 
 Rough cost on demand, before tax, to confirm with the AWS calculator (eu-north-1 or eu-west-3, from
 the WP-0003 figures of the single node):
@@ -82,8 +82,15 @@ the WP-0003 figures of the single node):
 
 ## Tasks
 
-- [ ] T1 OKD in `openshift_install` (new 1). *(lsn-socle, 0.5 d)*
-- [ ] T2 OKD in `check` (new 2). *(lsn-socle, 0.25 d)*
+- [x] T1 OKD in `openshift_install` (new 1). *(lsn-socle, 0.5 d)* Done 2026-12-10, offline:
+      `socle_openshift.distribution: okd`, the installer from the `okd-project/okd` release, its
+      `sha256sum.txt` verified with the OKD release key (from `https://www.okd.io/okd-maintainers.pub`
+      as the OKD docs give it, fingerprint `82E40BC298E7F5D2877586FDF23087F7B3AF7E5A`, shipped in the
+      role and checked) before the archive is checked against it; `gnupg2` in the EE; the
+      placeholder pull secret of the OKD docs when no file is given; offline test with the real
+      signed checksums of `4.22.0-okd-scos.9` and a tampered copy.
+- [x] T2 OKD in `check` (new 2). *(lsn-socle, 0.25 d)* Done 2026-12-10: on OKD only
+      `community-operators` is expected.
 - [ ] T3 Day 2 on OKD (new 3): charts by helm-hachley, then the `gitops` role. *(helm-hachley; lsn-socle 1 d)*
 - [ ] T4 OKD single-node run by the user: `aws_ipi.yml` with `distribution: okd`, `gitops`, `check`,
       lsn-operator installed and a `Suite` available, Keycloak and cert-manager tested; teardown.

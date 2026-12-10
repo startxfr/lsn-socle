@@ -15,7 +15,8 @@ socle_dns:                              # the public zone of the environment (pl
 # One cluster of the environment (playbook aws_ipi.yml):
 socle_cluster_name: lsnsocle-t1         # a DNS label; the cluster is <name>.<base_domain>
 socle_openshift:
-  version: 4.22.24                      # pinned (WP-0001)
+  version: 4.22.24                      # pinned (WP-0001); OKD: 4.22.0-okd-scos.9 (WP-0002)
+  # distribution: ocp                   # ocp, or okd (installer from okd-project, signature checked; no pull secret needed)
   # instance_type: m6i.4xlarge          # single node: 1 control plane node, 0 workers
   # control_plane_replicas: 1
   # compute_replicas: 0

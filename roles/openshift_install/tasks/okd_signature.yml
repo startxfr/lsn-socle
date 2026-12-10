@@ -1,0 +1,46 @@
+---
+# sha256sum.txt of an OKD release is signed by the OKD maintainers. The key shipped in files/ is
+# imported into a temporary keyring, its fingerprint checked, then the signature verified.
+- name: Create a temporary keyring
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: .gnupg
+  register: openshift_install_gnupg
+
+- name: Verify the signature, then drop the keyring
+  block:
+    - name: Import the OKD release key
+      ansible.builtin.command:
+        argv: [gpg, --batch, --homedir, "{{ openshift_install_gnupg.path }}", --import, "{{ role_path }}/files/okd-maintainers.pub"]
+      changed_when: false
+
+    - name: Verify sha256sum.txt.asc
+      ansible.builtin.command:
+        argv:
+          - gpg
+          - --batch
+          - --homedir
+          - "{{ openshift_install_gnupg.path }}"
+          - --status-fd
+          - "1"
+          - --verify
+          - "{{ openshift_install_cache_path }}/sha256sum.txt.asc"
+          - "{{ openshift_install_cache_path }}/sha256sum.txt"
+      register: openshift_install_gpg
+      changed_when: false
+      failed_when: false
+
+    - name: Require a good signature by the pinned key
+      ansible.builtin.assert:
+        that:
+          - openshift_install_gpg.rc == 0
+          - openshift_install_gpg.stdout is search('\\[GNUPG:\\] VALIDSIG ' ~ openshift_install_okd_key_fingerprint ~ ' ')
+        fail_msg: >-
+          sha256sum.txt of OKD {{ openshift_install_version }} is not signed by {{ openshift_install_okd_key_fingerprint }}:
+          stop, the download cannot be trusted.
+        quiet: true
+  always:
+    - name: Drop the temporary keyring
+      ansible.builtin.file:
+        path: "{{ openshift_install_gnupg.path }}"
+        state: absent

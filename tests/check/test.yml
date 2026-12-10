@@ -128,6 +128,21 @@
           - (check_results | selectattr('name', 'equalto', 'Argo CD Applications') | first).detail is search('none of the projects')
         quiet: true
 
+    - name: Judge an OKD cluster, which has the community catalog only
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: evaluate.yml
+      vars:
+        socle_openshift: {version: 4.22.0-okd-scos.9, distribution: okd}
+        check_facts: "{{ test_good | combine({'version': '4.22.0-okd-scos.9', 'catalogs': {'community-operators': 'READY'}}) }}"
+
+    - name: OKD expects community-operators only, and its version matches 4.22
+      ansible.builtin.assert:
+        that:
+          - (check_results | selectattr('name', 'equalto', 'Operator catalogs') | first).status == 'PASS'
+          - (check_results | selectattr('name', 'equalto', 'OpenShift version') | first).status == 'PASS'
+        quiet: true
+
     - name: The cluster scope skips the day-2 checks
       ansible.builtin.include_role:
         name: startx.lasuite_socle.check

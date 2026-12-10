@@ -27,9 +27,15 @@ argument_specs:
       openshift_install_aws_region:
         type: str
         description: AWS region (C(socle_aws.region)).
+      openshift_install_distribution:
+        type: str
+        choices: [ocp, okd]
+        description: "C(ocp) or C(okd) (C(socle_openshift.distribution), default C(ocp)); OKD comes from the okd-project releases, signature checked."
+      openshift_install_okd_releases: {type: str, description: Where OKD releases are downloaded from.}
+      openshift_install_okd_key_fingerprint: {type: str, description: Fingerprint of the OKD release key shipped in files/.}
       openshift_install_version:
         type: str
-        description: Pinned OpenShift version, for example C(4.22.24) (C(socle_openshift.version)).
+        description: Pinned version, for example C(4.22.24) or C(4.22.0-okd-scos.9) (C(socle_openshift.version)).
       openshift_install_output_dir:
         type: path
         description: Outputs of the cluster. Defaults to C(~/.local/share/lsn-socle/clusters/<cluster>).

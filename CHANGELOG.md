@@ -41,3 +41,6 @@ it is written by hand until git-cliff is configured, with the first release.
 - Role `gitops`: AppProject `lsn-socle-root` narrowed to Application and AppProject in
   `openshift-gitops`; optional root vars `s3Endpoint`, `s3Region`, `bucketPrefix`; chart version
   default 21.3.430 (planned).
+- OKD (WP-0002 T1, T2): `socle_openshift.distribution: okd` in `openshift_install`, the installer from
+  the okd-project release with its signed checksums verified against the pinned OKD release key,
+  `gnupg2` in the EE; `check` expects only `community-operators` on OKD.

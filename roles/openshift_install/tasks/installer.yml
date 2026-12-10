@@ -19,20 +19,23 @@
     - name: Check the controller architecture
       ansible.builtin.command:
         argv: [uname, -m]
-      register: openshift_install_arch
+      register: openshift_install_uname
       changed_when: false
-
-    - name: Name the installer archive
-      ansible.builtin.set_fact:
-        openshift_install_archive: >-
-          {{ 'openshift-install-linux-' ~ ('' if openshift_install_arch.stdout == 'x86_64' else 'arm64-') ~ openshift_install_version ~ '.tar.gz' }}
-        openshift_install_bin: "{{ openshift_install_cache_path }}/openshift-install"
 
     - name: Fail on an unsupported controller
       ansible.builtin.assert:
-        that: openshift_install_arch.stdout in ['x86_64', 'aarch64']
+        that: openshift_install_uname.stdout in ['x86_64', 'aarch64']
         fail_msg: "The installer is fetched for Linux x86_64 or aarch64 only."
         quiet: true
+
+    - name: Name the source
+      ansible.builtin.include_tasks: source.yml
+      vars:
+        openshift_install_arch: "{{ openshift_install_uname.stdout }}"
+
+    - name: Set the installer path
+      ansible.builtin.set_fact:
+        openshift_install_bin: "{{ openshift_install_cache_path }}/openshift-install"
 
     - name: Create the cache directory
       ansible.builtin.file:
@@ -40,11 +43,36 @@
         state: directory
         mode: "0700"
 
-    - name: Download the installer, checked against the mirror's sha256sum.txt
+    - name: Download the checksum file
       ansible.builtin.get_url:
-        url: "{{ openshift_install_mirror }}/{{ openshift_install_version }}/{{ openshift_install_archive }}"
+        url: "{{ openshift_install_base_url }}/{{ item }}"
+        dest: "{{ openshift_install_cache_path }}/{{ item }}"
+        mode: "0600"
+        force: true
+      loop: "{{ ['sha256sum.txt'] + (['sha256sum.txt.asc'] if openshift_install_distribution == 'okd' else []) }}"
+
+    - name: Verify the signature of the OKD checksum file
+      when: openshift_install_distribution == 'okd'
+      ansible.builtin.include_tasks: okd_signature.yml
+
+    - name: Read the checksum of the archive
+      ansible.builtin.set_fact:
+        openshift_install_sha256: >-
+          {{ lookup('ansible.builtin.file', openshift_install_cache_path ~ '/sha256sum.txt').splitlines()
+             | select('search', '\\s' ~ (openshift_install_archive | regex_escape) ~ '$')
+             | map('split') | map('first') | first | default('') }}
+
+    - name: Require it
+      ansible.builtin.assert:
+        that: openshift_install_sha256 is match('^[0-9a-f]{64}$')
+        fail_msg: "No checksum for {{ openshift_install_archive }} in {{ openshift_install_base_url }}/sha256sum.txt."
+        quiet: true
+
+    - name: Download the installer, checked against that checksum
+      ansible.builtin.get_url:
+        url: "{{ openshift_install_base_url }}/{{ openshift_install_archive }}"
         dest: "{{ openshift_install_cache_path }}/{{ openshift_install_archive }}"
-        checksum: "sha256:{{ openshift_install_mirror }}/{{ openshift_install_version }}/sha256sum.txt"
+        checksum: "sha256:{{ openshift_install_sha256 }}"
         mode: "0600"
 
     - name: Unpack the installer

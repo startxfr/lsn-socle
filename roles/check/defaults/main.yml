@@ -12,7 +12,10 @@ check_openshift_minor: "{{ (socle_openshift.version | default('4.22')).split('.'
 # Allocatable capacity of all the nodes, sized for the MVP on one node (lsn-startx-context WP-0003).
 check_min_cpu: 15
 check_min_memory_gib: 55
-check_catalogs: [redhat-operators, certified-operators, community-operators]
+# OKD has the community catalog only (WP-0002).
+check_catalogs: >-
+  {{ ['community-operators'] if (socle_openshift.distribution | default('ocp')) == 'okd'
+     else ['redhat-operators', 'certified-operators', 'community-operators'] }}
 
 # Day 2: the CRDs the suite needs, and the version each must serve (lsn-operator compatibility.md).
 check_crds:

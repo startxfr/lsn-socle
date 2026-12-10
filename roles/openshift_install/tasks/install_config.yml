@@ -22,9 +22,9 @@
     - "{{ openshift_install_ssh_public_key_path }}"
   register: openshift_install_inputs
 
-- name: Fail on a missing input file
+- name: Fail on a missing input file (OKD needs no Red Hat pull secret)
   ansible.builtin.assert:
-    that: item.stat.exists
+    that: item.stat.exists or (openshift_install_distribution == 'okd' and item.item == openshift_install_pull_secret_path)
     fail_msg: "Missing {{ item.item }}: see docs/environment-file.md (socle_secrets)."
     quiet: true
   loop: "{{ openshift_install_inputs.results }}"
@@ -40,7 +40,11 @@
     - "{{ openshift_install_dir }}/install-config.yaml"
     - "{{ openshift_install_output_path }}/install-config.yaml.kept"
   vars:
-    openshift_install_pull_secret: "{{ lookup('ansible.builtin.file', openshift_install_pull_secret_path) | from_json }}"
+    # OKD without a pull secret file: the placeholder the OKD documentation gives (the field is required).
+    openshift_install_pull_secret: >-
+      {{ (lookup('ansible.builtin.file', openshift_install_pull_secret_path) | from_json)
+         if (openshift_install_inputs.results[0].stat.exists)
+         else {'auths': {'fake': {'auth': 'id:pass' | b64encode}}} }}
     openshift_install_ssh_public_key: "{{ lookup('ansible.builtin.file', openshift_install_ssh_public_key_path) }}"
   no_log: true # the file holds the pull secret
 

@@ -6,7 +6,9 @@ openshift_install_action: install-config # install-config | install | destroy
 openshift_install_cluster: "{{ socle_cluster_name }}"
 openshift_install_base_domain: "{{ socle_dns.base_domain }}"
 openshift_install_aws_region: "{{ socle_aws.region }}"
-openshift_install_version: "{{ socle_openshift.version }}" # pinned, for example 4.22.24
+openshift_install_version: "{{ socle_openshift.version }}" # pinned, for example 4.22.24 or 4.22.0-okd-scos.9
+# ocp (Red Hat mirror) or okd (the okd-project GitHub release, signature checked); WP-0002.
+openshift_install_distribution: "{{ socle_openshift.distribution | default('ocp') }}"
 openshift_install_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ openshift_install_cluster) }}"
 openshift_install_dir: "{{ openshift_install_output_dir | regex_replace('^~(?=/|$)', openshift_install_home) }}/installer"
 
@@ -28,6 +30,10 @@ openshift_install_user_tags:
 
 # The installer: downloaded once per version and architecture, checked against the mirror's sha256sum.txt.
 openshift_install_mirror: https://mirror.openshift.com/pub/openshift-v4/clients/ocp
+openshift_install_okd_releases: https://github.com/okd-project/okd/releases/download
+# The OKD release key (https://www.okd.io/okd-maintainers.pub, as published in the OKD docs), shipped in
+# files/ and checked against this fingerprint before it verifies sha256sum.txt.asc.
+openshift_install_okd_key_fingerprint: 82E40BC298E7F5D2877586FDF23087F7B3AF7E5A # gitleaks:allow (a public key fingerprint)
 openshift_install_cache_dir: "~/.cache/lsn-socle/openshift-install/{{ openshift_install_version }}"
 openshift_install_timeout: 7200
 
