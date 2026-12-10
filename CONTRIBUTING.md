@@ -72,6 +72,12 @@ These come from [ADR-0004](docs/adr/ADR-0004-secrets-and-who-runs-what.md).
   `docs(adr): ...`, `ci: ...`. Sign your commits (`git commit -S`). No `Signed-off-by` line is required.
 - Do not rewrite shared history. Do not bypass a hook (`--no-verify`).
 
+## Ansible style
+
+- **No backslash in a Jinja regex inside a folded block (`>-`).** Write the class instead, such as `[.]` for a dot. A
+  backslash there reached Jinja doubled and never matched: that was the cause of the installer checksum bug fixed in
+  `2d4597b`, and nothing reported it.
+
 ## Documentation
 
 - English, short sentences, one idea per paragraph. Name a file, a command or a version rather than
