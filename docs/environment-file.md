@@ -35,7 +35,7 @@ socle_state:                         # the state bucket of the environment (ADR-
   # kms_key_arn: ""                  # empty: SSE-S3
 socle_dns:                           # the public zone of the environment
   base_domain: socle.example.org
-  # parent_zone_id: ""               # the parent zone, if it is in this account
+  # parent_zone: example.org         # the parent zone, by name, if it is in this account
 
 socle_cluster_name: lsnsocle-t1      # a DNS label: the cluster is lsnsocle-t1.socle.example.org
 socle_openshift:
@@ -83,7 +83,8 @@ See [How a playbook runs](#how-a-playbook-runs) and [The steps](#the-steps).
 | `socle_state.kms_key_arn` | no | The KMS key that encrypts the state bucket. Empty: SSE-S3. |
 | `socle_state.output_dir` | no | Where the bootstrap of the state bucket and the DNS zone keep their work directory and local state. Default `~/.local/share/lsn-socle/environments/<environment>/`. **Refused inside a Git repository.** |
 | `socle_dns.base_domain` | yes, for `dns_zone` and `aws_ipi` | The public Route 53 zone of the environment, the base domain of its clusters: a cluster is `<cluster>.<base_domain>` and its apps are under `apps.<cluster>.<base_domain>`. The playbook `dns_zone` creates the zone; `aws_ipi` fails at plan time if it does not exist. |
-| `socle_dns.parent_zone_id` | no | The Route 53 ID of the parent zone, **if it is in the same account**: OpenTofu then creates the NS delegation. Without it, a person adds the name servers (step `output` of `dns_zone`) as NS records in the parent zone. |
+| `socle_dns.parent_zone` | no | The **name** of the parent zone, such as `startx.fr`, **if it is in Route 53 in the same account**. OpenTofu looks it up at plan time (its ID is never written in a file) and creates the NS delegation: **exactly one NS record in the parent zone and nothing else**; it never takes over an existing record, and refuses a `base_domain` that is not inside the parent. The plan says `2 to add` with it, `1 to add` without. Without it, a person adds the name servers (step `output` of `dns_zone`) as NS records in the parent zone. |
+| `socle_dns.parent_zone_id` | no | The Route 53 **ID** of the parent zone instead of its name. Rarely needed, and the ID stays out of the repository. |
 
 ### The cluster
 
@@ -205,8 +206,9 @@ What `make run` does for you:
 - It **refuses an output directory inside a Git repository**, and the roles refuse one outside
   `~/.local/share/lsn-socle`, whose files would be lost with the container.
 
-The image comes from `make ee-build` (a change of a role needs a rebuild) or from `quay.io/startx_lsn/lsn-socle-ee`
-once published (Quay is not configured yet); `make ee-check` prints its tool versions and ends with
+The image is the one that `ansible-navigator.yml` pins by digest, `quay.io/startx_lsn/lsn-socle-ee` (`make ee-pull`;
+`make run` pulls it when it is missing). `make ee-build` builds `localhost/lsn-socle-ee:dev` from your tree, which the tests
+use and which `make run EE_IMAGE=localhost/lsn-socle-ee:dev` tries (a change of a role needs a rebuild); `make ee-check` prints its tool versions and ends with
 `AWS profile mounts: ok` when a profile is seen inside the image. The host needs only podman, ansible-navigator and
 ansible-builder.
 
@@ -243,7 +245,7 @@ The steps of `aws_ipi`, in the order of a run:
 | `destroy-plan`, `destroy-apply` | yes | Remove the OpenTofu resources of the run, after the cluster is gone: the plan, then `SHA=<sha256>` to apply it. |
 
 **Order of a first run:** the state bucket (once per environment) → `dns_zone` (once per environment; then the
-NS records in the parent zone, unless `parent_zone_id` was given) → `aws_ipi`: `plan`, `apply`, `install-config`, `install`, `check-cluster`, then `gitops-render`, `gitops` and `check`. The teardown
+NS delegation, made by OpenTofu with `parent_zone`, else a person adds the NS records in the parent zone) → `aws_ipi`: `plan`, `apply`, `install-config`, `install`, `check-cluster`, then `gitops-render`, `gitops` and `check`. The teardown
 runs in the reverse order. The whole run, command by command, is in the [first run](user-guide/first-run-aws-ipi.md). The state bucket and the DNS zone outlive the runs; they carry the tag
 `lsn-socle-environment=<environment>`, and everything else the tag `lsn-socle=<cluster>`.
 

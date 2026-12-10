@@ -20,13 +20,15 @@ Report a security flaw through [SECURITY.md](SECURITY.md), not in a public issue
 Two kinds of checks, two setups ([ADR-0006](docs/adr/ADR-0006-execution-environment-and-ansible-navigator.md)):
 
 - **Tests of the roles and every playbook run in the execution environment (EE)**, a container image with all the
-  tools. The host needs only **podman**, **ansible-navigator** and **ansible-builder**. You build the image once, and
-  again after a change of a role (the tests use the collection of the image, not your tree):
+  tools. The host needs only **podman**, **ansible-navigator** and **ansible-builder**. `make run` uses the published
+  image, pinned by digest in `ansible-navigator.yml` (`make ee-pull`). The tests use the image that **you build from
+  your tree**, `localhost/lsn-socle-ee:dev`: build it once, and again after a change of a role (the tests use the
+  collection of the image, not your tree):
 
   ```sh
   make ee-build    # about 1 GiB on the first build
-  make ee-check    # prints the versions of the tools in the image
-  make test        # the offline tests of the roles, in the EE
+  make ee-check EE_IMAGE=localhost/lsn-socle-ee:dev   # prints the versions of the tools in the image
+  make test        # the offline tests of the roles, in the EE you built
   ```
 
 - **Lint and sanity stay on the host**, because they run no playbook: **ansible-core 2.22 or later** (Python 3.13 or
@@ -39,7 +41,7 @@ Two kinds of checks, two setups ([ADR-0006](docs/adr/ADR-0006-execution-environm
 
 ```sh
 make help     # the targets
-make check    # ansible-lint, ansible-test sanity, tofu fmt and validate: what the CI runs
+make check    # ansible-lint, ansible-test sanity, tofu fmt, validate and test (mocked providers): what the CI runs
 make test     # the offline tests of the roles, in the EE (after make ee-build)
 ```
 

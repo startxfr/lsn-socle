@@ -82,7 +82,7 @@ versions are still placeholders (see [the role](../roles/gitops/README.md)).
 | Role `check` | Read-only checks of a cluster against the requirements of the `lsn-operator` compatibility matrix. | **exists** (WP-0001 T6), code done, not run: reads the cluster with `kubernetes.core.k8s_info` and never a Secret, judges each check `PASS`, `WARN` or `FAIL`, writes `check-report.txt`; the `cluster` scope (8 checks) and the `day2` scope ([the checks](environment-file.md#the-checks)); expects the OKD catalog only on OKD | ADR-0002, ADR-0005, ADR-0007 |
 | Role `lb_test` | A throwaway test of inbound TCP on port 25 through the AWS network load balancer (MetalLB cannot work in a VPC), open to one client address given on the command line. | **exists** (WP-0002 T6), code done, not run | WP-0002 |
 | Skeleton, `make check`, CI | `galaxy.yml`, `meta/runtime.yml`, ansible-lint, `ansible-test sanity`, `tofu fmt` and `tofu validate` without a backend, the secret scan. | **exists** (WP-0001 T1) | ADR-0002, ADR-0004 |
-| Execution environment | One image with ansible-core 2.22, the collection, `kubernetes.core`, OpenTofu, `oc`, `openshift-install` and the AWS CLI, pinned and checked; `ansible-navigator.yml`; `make ee-build`, `ee-check`, `run`, `test`. Every playbook runs through it, from a workstation, the Makefile and CI. Nothing secret is in the image. | **exists** (WP-0001 T2b), code done | ADR-0006 |
+| Execution environment | One image with ansible-core 2.22, the collection, `kubernetes.core`, OpenTofu, `oc`, `openshift-install` and the AWS CLI, pinned and checked; `ansible-navigator.yml` pins the published image by digest; `make ee-pull`, `ee-build` (a local build for the tests), `ee-check`, `run`, `test`. Every playbook runs through it, from a workstation, the Makefile and CI. Nothing secret is in the image. | **exists** (WP-0001 T2b), code done | ADR-0006 |
 
 ## A run, in order
 
@@ -92,8 +92,9 @@ environment, on the files of the host. Every step except 8 exists (code done, **
 
 1. **Bootstrap the state bucket**, once per environment: `bootstrap-plan`, then `bootstrap-apply`, then `migrate`, with
    `state_bucket`. The module creates the S3 bucket on a local state, then its own state moves into the bucket.
-2. **Create the DNS zone**, once per environment: `dns_zone` `plan`, `apply`, `output`. Its name servers go into the parent
-   zone as NS records, unless the environment file gave `parent_zone_id`.
+2. **Create the DNS zone**, once per environment: `dns_zone` `plan`, `apply`, `output`. With `socle_dns.parent_zone`, OpenTofu
+   also creates the delegation: one NS record in the parent zone, nothing else. Without it, a person adds the name servers
+   as NS records in the parent zone.
 3. **Plan and apply the cloud resources of the cluster** with `aws_ipi` `plan` and `apply` (the suite buckets; the zone is
    checked). `plan` writes a plan file, its text (`lsn-socle.tfplan.txt`) and its SHA-256. A person reads the text, then
    applies **that saved plan and nothing else**: the person gives its SHA-256 (`SHA=...`) and the role refuses any other plan.
@@ -125,7 +126,7 @@ environment, on the files of the host. Every step except 8 exists (code done, **
 | OpenTofu work directory | `<output dir>/tofu/`, a copy of `extensions/tofu` made by the role | the code never runs inside the collection; the output directory is refused inside a Git repository |
 | OpenTofu state | one S3 bucket per environment, key `<cluster>/<target>.tfstate` | versioned, encrypted, locked with the native lock file; access limited to the people who run the tools |
 | Secret values in a task | Ansible `no_log: true` | on every task that handles one |
-| Execution environment | the image `quay.io/startx_lsn/lsn-socle-ee` (or `make ee-build` locally) | holds tools only: no credential, pull secret, kubeconfig or state. `make run` mounts the secrets directory and `~/.aws/` read-only, at the same paths as on the host |
+| Execution environment | the image `quay.io/startx_lsn/lsn-socle-ee`, pinned by digest (`make ee-pull`), or `make ee-build` locally | holds tools only: no credential, pull secret, kubeconfig or state. `make run` mounts the secrets directory and `~/.aws/` read-only, at the same paths as on the host |
 
 ## What stays outside
 

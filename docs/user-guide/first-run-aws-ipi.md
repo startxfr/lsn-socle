@@ -110,7 +110,8 @@ bucket in the AWS console, then remove `~/.local/share/lsn-socle/environments/la
 
 The base domain of the clusters is a sub-zone delegated from your domain: a cluster is
 `<cluster>.<base domain>`, and its apps `apps.<cluster>.<base domain>`. The STARTX lab uses the
-sub-zone decided in the WP-0001 decision table. Add to the environment file:
+sub-zone `lsnsocle.startx.fr` of `startx.fr` (WP-0001 decision table); this page keeps `socle.example.org`
+and `example.org`. Add to the environment file:
 
 ```yaml
 socle_dns:

@@ -88,7 +88,8 @@ and reads every plan before it is applied.
 1. **Prepare the inputs, outside the repository:** an AWS account and a **profile** in `~/.aws` (select it with `AWS_PROFILE`; for
    an SSO profile run `aws sso login --profile <profile>` first), a Red Hat pull secret and an SSH public key in
    `~/.config/lsn/secrets/`.
-2. **Build the execution environment:** `make ee-build`.
+2. **Get the execution environment:** `make ee-pull` fetches the published image, pinned by digest (`make run` also pulls
+   it when it is missing). `make ee-build` builds one from your tree instead, for a change that is not published yet.
 3. **Write an environment file** from [examples/environment.yml.example](examples/environment.yml.example), outside the
    repository. Every key is in [docs/environment-file.md](docs/environment-file.md); it holds paths, never a secret.
 4. **Run the steps**, one at a time, with `make run PLAYBOOK=<playbook> ENV=<file> STEP=<step>`:
