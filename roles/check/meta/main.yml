@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  author: STARTX
+  description: Read-only checks of an OpenShift cluster against what lsn-operator needs.
+  license: MIT
+  min_ansible_version: "2.22"
+  platforms:
+    - name: GenericLinux
+      versions:
+        - all
+dependencies: []

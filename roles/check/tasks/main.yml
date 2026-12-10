@@ -1,0 +1,39 @@
+---
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - check_scope in ['cluster', 'day2']
+      - check_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - check_openshift_minor is match('^4\.[0-9]+$')
+    fail_msg: "Invalid input: the scope is cluster or day2, the cluster name a DNS label, the OpenShift minor 4.x."
+    quiet: true
+
+- name: Expand the paths (a leading ~ is the host home, ADR-0006)
+  ansible.builtin.set_fact:
+    check_output_path: "{{ check_output_dir | regex_replace('^~(?=/|$)', check_home) }}"
+    check_kubeconfig_path: "{{ check_kubeconfig | regex_replace('^~(?=/|$)', check_home) }}"
+
+- name: Refuse an output directory inside a Git repository (ADR-0004)
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/../tofu/files/refuse-git-path.sh {{ check_output_path | quote }}"
+  changed_when: false
+  check_mode: false
+
+- name: Stop here in check mode
+  when: ansible_check_mode
+  block:
+    - name: Say what check mode covered
+      ansible.builtin.debug:
+        msg: "Check mode: inputs of the {{ check_scope }} checks of {{ check_cluster }} are valid; nothing was read."
+
+    - name: End the role
+      ansible.builtin.meta: end_role
+
+- name: Read the cluster (read-only, never a Secret)
+  ansible.builtin.import_tasks: gather.yml
+
+- name: Judge each check
+  ansible.builtin.import_tasks: evaluate.yml
+
+- name: Report
+  ansible.builtin.import_tasks: report.yml

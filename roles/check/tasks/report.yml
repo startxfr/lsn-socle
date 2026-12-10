@@ -1,0 +1,23 @@
+---
+- name: Write the report next to the outputs of the cluster
+  ansible.builtin.copy:
+    dest: "{{ check_output_path }}/check-report.txt"
+    content: |
+      lsn-socle checks of {{ check_cluster }} ({{ check_scope }})
+      {% for r in check_results %}
+      {{ '%-5s' | format(r.status) }} {{ r.name }}: {{ r.detail }}
+      {% endfor %}
+    mode: "0600"
+  when: check_write_report | default(true) | bool
+
+- name: Show the report
+  ansible.builtin.debug:
+    msg: >-
+      {{ check_results | map(attribute='status')
+         | zip(check_results | map(attribute='name'), check_results | map(attribute='detail')) | map('join', '  ') | list }}
+
+- name: Fail on any FAIL
+  ansible.builtin.assert:
+    that: check_results | selectattr('status', 'equalto', 'FAIL') | list | length == 0
+    fail_msg: "Failed checks: {{ check_results | selectattr('status', 'equalto', 'FAIL') | map(attribute='name') | join(', ') }}"
+    success_msg: "No failed check ({{ check_results | selectattr('status', 'equalto', 'WARN') | list | length }} warning(s))."

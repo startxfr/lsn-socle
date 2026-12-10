@@ -1,0 +1,26 @@
+---
+# Read-only checks of a cluster for lsn-operator (WP-0001 T6, from lsn-startx-context preflight.sh;
+# ADR-0005 move 4, ADR-0007). Never reads a Secret.
+check_scope: day2 # cluster: the cluster only | day2: also the prerequisites, Argo CD and the SuitePlatform
+check_home: "{{ lookup('ansible.builtin.env', 'LSN_SOCLE_HOME') | default(lookup('ansible.builtin.env', 'HOME'), true) }}"
+check_cluster: "{{ socle_cluster_name }}"
+check_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ check_cluster) }}"
+check_kubeconfig: "{{ socle_kubeconfig | default(check_output_dir ~ '/installer/auth/kubeconfig') }}"
+
+# The cluster.
+check_openshift_minor: "{{ (socle_openshift.version | default('4.22')).split('.')[:2] | join('.') }}"
+# Allocatable capacity of all the nodes, sized for the MVP on one node (lsn-startx-context WP-0003).
+check_min_cpu: 15
+check_min_memory_gib: 55
+check_catalogs: [redhat-operators, certified-operators, community-operators]
+
+# Day 2: the CRDs the suite needs, and the version each must serve (lsn-operator compatibility.md).
+check_crds:
+  certificates.cert-manager.io: v1
+  clusters.postgresql.cnpg.io: v1
+  keycloaks.k8s.keycloak.org: v2beta1
+  opensearchclusters.opensearch.org: v1
+  suiteplatforms.lasuite.startx.fr: v1alpha1
+check_scc: lsn-opensearch # lsn-startx-context ADR-0020
+check_argocd_namespace: openshift-gitops
+check_suiteplatform_name: "{{ socle_gitops.suiteplatform.name | default('') }}"

@@ -36,7 +36,10 @@ ENV      ?=
 STEP     ?=
 SHA      ?=
 EXTRA    ?=
+# The kubeconfig of a cluster that aws_ipi did not install (gitops, check): mounted read-only, passed as socle_kubeconfig.
+KUBECONFIG_FILE ?=
 ENV_FILE  = $(abspath $(patsubst ~%,$(HOME)%,$(ENV)))
+KUBECONFIG_ABS = $(abspath $(patsubst ~%,$(HOME)%,$(KUBECONFIG_FILE)))
 
 .DEFAULT_GOAL := help
 
@@ -124,6 +127,7 @@ run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|t
 	  --eev "$(CACHE_ROOT):$(CACHE_ROOT):rw" \
 	  $(if $(wildcard $(SECRETS_DIR)),--eev "$(SECRETS_DIR):$(SECRETS_DIR):ro") \
 	  $(AWS_MOUNTS) \
+	  $(if $(KUBECONFIG_FILE),--eev "$(KUBECONFIG_ABS):$(KUBECONFIG_ABS):ro" -e "socle_kubeconfig=$(KUBECONFIG_ABS)") \
 	  --senv "LSN_SOCLE_HOME=$(HOME)" \
 	  --senv "LSN_SOCLE_OUTPUT_ROOT=$(OUTPUT_ROOT)" \
 	  -e "@$(ENV_FILE)" -e "socle_step=$(STEP)" \
@@ -146,8 +150,13 @@ test-gitops: ## Offline test of the role gitops in the EE (render, env-file pars
 	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_BASE) tests/gitops/test.yml
 
+.PHONY: test-check
+test-check: ## Offline test of the role check in the EE (the judgement of fake facts; no cluster)
+	mkdir -p "$(CACHE_ROOT)"
+	$(NAVIGATOR_BASE) tests/check/test.yml
+
 .PHONY: test
-test: test-tofu test-openshift-install test-gitops ## Every offline role test, in the EE
+test: test-tofu test-openshift-install test-gitops test-check ## Every offline role test, in the EE
 
 .PHONY: clean
 clean: ## Remove build/, .ansible/ and the .terraform folders of extensions/tofu

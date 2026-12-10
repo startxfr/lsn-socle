@@ -31,3 +31,8 @@ it is written by hand until git-cliff is configured, with the first release.
 - Role `gitops`: pass 2 from `values-lasuite-gitops.yaml` of the pulled chart, the six `application.vars`
   of the root, the AppProject `lsn-socle-root` for the root only, the platform namespace labelled
   `lasuite.startx.fr/platform`.
+- Role `check` (WP-0001 T6): read-only checks of the cluster (version, cluster operators, nodes,
+  capacity, default StorageClass, router domain, catalogs) and of day 2 (user workload monitoring, the
+  SCC `lsn-opensearch`, the CRDs and the version each serves, the Argo CD Applications, the
+  SuitePlatform); steps `check-cluster` and `check` of `aws_ipi.yml`, playbook `check.yml`,
+  `make run KUBECONFIG_FILE=`, offline test `make test-check`.

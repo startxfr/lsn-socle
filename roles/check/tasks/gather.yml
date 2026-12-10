@@ -1,0 +1,138 @@
+---
+# Read-only: k8s_info only, never a Secret. Builds check_facts for evaluate.yml.
+- name: Require the kubeconfig
+  ansible.builtin.stat:
+    path: "{{ check_kubeconfig_path }}"
+  register: check_kubeconfig_stat
+
+- name: Fail without a kubeconfig
+  ansible.builtin.assert:
+    that: check_kubeconfig_stat.stat.exists
+    fail_msg: "No kubeconfig at {{ check_kubeconfig_path }}: install the cluster first, or set socle_kubeconfig."
+    quiet: true
+
+- name: Read the cluster-wide resources
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ check_kubeconfig_path }}"
+    api_version: "{{ item.api }}"
+    kind: "{{ item.kind }}"
+    name: "{{ item.name | default(omit) }}"
+    namespace: "{{ item.namespace | default(omit) }}"
+  loop:
+    - {key: cv, api: config.openshift.io/v1, kind: ClusterVersion, name: version}
+    - {key: co, api: config.openshift.io/v1, kind: ClusterOperator}
+    - {key: nodes, api: v1, kind: Node}
+    - {key: sc, api: storage.k8s.io/v1, kind: StorageClass}
+    - {key: ic, api: operator.openshift.io/v1, kind: IngressController, name: default, namespace: openshift-ingress-operator}
+    - {key: cat, api: operators.coreos.com/v1alpha1, kind: CatalogSource, namespace: openshift-marketplace}
+    - {key: mon, api: v1, kind: ConfigMap, name: cluster-monitoring-config, namespace: openshift-monitoring}
+  loop_control:
+    label: "{{ item.kind }}"
+  register: check_read
+
+- name: Read the day-2 resources
+  when: check_scope == 'day2'
+  block:
+    - name: Read the CRDs the suite needs
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ check_kubeconfig_path }}"
+        api_version: apiextensions.k8s.io/v1
+        kind: CustomResourceDefinition
+        name: "{{ item }}"
+      loop: "{{ check_crds.keys() | list }}"
+      register: check_read_crds
+
+    - name: Read the SCC, the Argo CD Applications and the SuitePlatform
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ check_kubeconfig_path }}"
+        api_version: "{{ item.api }}"
+        kind: "{{ item.kind }}"
+        name: "{{ item.name | default(omit) }}"
+        namespace: "{{ item.namespace | default(omit) }}"
+      loop: >-
+        {{ [{'key': 'scc', 'api': 'security.openshift.io/v1', 'kind': 'SecurityContextConstraints', 'name': check_scc},
+            {'key': 'apps', 'api': 'argoproj.io/v1alpha1', 'kind': 'Application', 'namespace': check_argocd_namespace}]
+           + ([{'key': 'sp', 'api': 'lasuite.startx.fr/v1alpha1', 'kind': 'SuitePlatform', 'name': check_suiteplatform_name}]
+              if check_suiteplatform_name | length > 0 else []) }}
+      loop_control:
+        label: "{{ item.kind }}"
+      register: check_read_day2
+
+- name: Index what was read
+  ansible.builtin.set_fact:
+    check_r: "{{ dict(check_read.results | map(attribute='item.key') | zip(check_read.results | map(attribute='resources', default=[]))) }}"
+    check_d: "{{ dict((check_read_day2.results | default([])) | map(attribute='item.key') | zip(check_read_day2.results | default([]))) }}"
+
+- name: Keep the simple facts
+  ansible.builtin.set_fact:
+    check_cv_conditions: "{{ (check_r.cv + [{}])[0].status.conditions | default([]) }}"
+    check_sp_conditions: "{{ ((check_d.sp.resources | default([])) + [{}])[0].status.conditions | default([]) }}"
+    check_facts:
+      version: "{{ (check_r.cv + [{}])[0].status.desired.version | default('') }}"
+      default_storageclasses: >-
+        {{ check_r.sc | selectattr('metadata.annotations', 'defined')
+           | selectattr('metadata.annotations', 'contains', 'storageclass.kubernetes.io/is-default-class')
+           | map(attribute='metadata.name') | list }}
+      apps_domain: "{{ (check_r.ic + [{}])[0].status.domain | default('') }}"
+      catalogs: >-
+        {{ dict(check_r.cat | map(attribute='metadata.name')
+           | zip(check_r.cat | map(attribute='status.connectionState.lastObservedState', default=''))) }}
+      uwm: "{{ ((check_r.mon + [{}])[0].data | default({})).get('config.yaml', '') is search('enableUserWorkload:\\s*true') }}"
+      scc: "{{ (check_d.scc.resources | default([])) | length > 0 }}"
+      apps_api: "{{ check_d.apps.api_found | default(false) }}"
+      operators_bad: []
+      nodes: []
+      crds: {}
+      applications: []
+
+- name: Add the conditions of the cluster version and of the SuitePlatform
+  ansible.builtin.set_fact:
+    check_facts: >-
+      {{ check_facts | combine({
+           'cv_available': check_cv_conditions | selectattr('type', 'equalto', 'Available') | selectattr('status', 'equalto', 'True') | list | length > 0,
+           'cv_failing': check_cv_conditions | selectattr('type', 'equalto', 'Failing') | selectattr('status', 'equalto', 'True') | list | length > 0,
+           'suiteplatform_available': check_sp_conditions | selectattr('type', 'equalto', 'Available')
+                                      | selectattr('status', 'equalto', 'True') | list | length > 0}) }}
+
+- name: Add the cluster operators that are not Available or are Degraded
+  ansible.builtin.set_fact:
+    check_facts: "{{ check_facts | combine({'operators_bad': check_facts.operators_bad + [item.metadata.name]}) }}"
+  loop: "{{ check_r.co }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+  when: >-
+    item.status.conditions | default([]) | selectattr('type', 'equalto', 'Available') | selectattr('status', 'equalto', 'True') | list | length == 0
+    or item.status.conditions | default([]) | selectattr('type', 'equalto', 'Degraded') | selectattr('status', 'equalto', 'True') | list | length > 0
+
+- name: Add the nodes
+  ansible.builtin.set_fact:
+    check_facts: >-
+      {{ check_facts | combine({'nodes': check_facts.nodes + [{
+           'name': item.metadata.name,
+           'ready': item.status.conditions | default([]) | selectattr('type', 'equalto', 'Ready') | selectattr('status', 'equalto', 'True') | list | length > 0,
+           'cpu': item.status.allocatable.cpu | default('0'),
+           'memory': item.status.allocatable.memory | default('0')}]}) }}
+  loop: "{{ check_r.nodes }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+
+- name: Add the versions each CRD serves
+  ansible.builtin.set_fact:
+    check_facts: >-
+      {{ check_facts | combine({'crds': check_facts.crds | combine({item.item:
+           (item.resources | default([]) | map(attribute='spec.versions') | flatten
+            | selectattr('served') | map(attribute='name') | list)})}) }}
+  loop: "{{ check_read_crds.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Add the Argo CD Applications
+  ansible.builtin.set_fact:
+    check_facts: >-
+      {{ check_facts | combine({'applications': check_facts.applications + [{
+           'name': item.metadata.name,
+           'health': item.status.health.status | default('Unknown'),
+           'sync': item.status.sync.status | default('Unknown')}]}) }}
+  loop: "{{ check_d.apps.resources | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"

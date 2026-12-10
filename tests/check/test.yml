@@ -1,0 +1,124 @@
+---
+# Offline test of the role check (make test-check): the judgement of fake facts, no cluster.
+- name: Test the role check
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    socle_cluster_name: lsnsocle-test
+    socle_gitops: {suiteplatform: {name: dev}}
+    test_good:
+      version: 4.22.24
+      cv_available: true
+      cv_failing: false
+      operators_bad: []
+      nodes: [{name: n1, ready: true, cpu: 15500m, memory: 62914560Ki}]
+      default_storageclasses: [gp3-csi]
+      apps_domain: apps.lsnsocle-test.socle.example.invalid
+      catalogs: {redhat-operators: READY, certified-operators: READY, community-operators: READY}
+      uwm: true
+      scc: true
+      apps_api: true
+      applications: [{name: lsn-socle-root, health: Healthy, sync: Synced}, {name: lasuite-operator, health: Healthy, sync: Synced}]
+      suiteplatform_available: true
+      crds:
+        certificates.cert-manager.io: [v1]
+        clusters.postgresql.cnpg.io: [v1]
+        keycloaks.k8s.keycloak.org: [v2alpha1, v2beta1]
+        opensearchclusters.opensearch.org: [v1]
+        suiteplatforms.lasuite.startx.fr: [v1alpha1]
+    test_bad:
+      version: 4.21.44
+      cv_available: true
+      cv_failing: true
+      operators_bad: [ingress]
+      nodes: [{name: n1, ready: false, cpu: "8", memory: 32Gi}]
+      default_storageclasses: []
+      apps_domain: ""
+      catalogs: {redhat-operators: READY, certified-operators: CONNECTING}
+      uwm: false
+      scc: false
+      apps_api: true
+      applications: [{name: lsn-socle-root, health: Progressing, sync: Synced}]
+      suiteplatform_available: false
+      crds:
+        certificates.cert-manager.io: [v1]
+        clusters.postgresql.cnpg.io: []
+        keycloaks.k8s.keycloak.org: [v2alpha1]
+        opensearchclusters.opensearch.org: [v1]
+        suiteplatforms.lasuite.startx.fr: [v1alpha1]
+  tasks:
+    - name: Judge a healthy cluster
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: evaluate.yml
+      vars:
+        check_facts: "{{ test_good }}"
+
+    - name: Everything passes, 4 vCPU and memory sums are right
+      ansible.builtin.assert:
+        that:
+          - check_results | rejectattr('status', 'equalto', 'PASS') | list | length == 0
+          - check_results | length == 17
+          - check_cpu | float == 15.5
+          - check_memory_gib | float == 60.0
+        fail_msg: "{{ check_results | rejectattr('status', 'equalto', 'PASS') | list | to_json }}"
+
+    - name: Judge a broken cluster
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: evaluate.yml
+      vars:
+        check_facts: "{{ test_bad }}"
+
+    - name: Each problem has the expected status
+      ansible.builtin.assert:
+        that:
+          - test_status['OpenShift version'] == 'FAIL'
+          - test_status['Cluster version'] == 'FAIL'
+          - test_status['Cluster operators'] == 'WARN'
+          - test_status['Nodes Ready'] == 'FAIL'
+          - test_status['Allocatable capacity'] == 'WARN'
+          - test_status['Default StorageClass'] == 'FAIL'
+          - test_status['Router domain'] == 'FAIL'
+          - test_status['Operator catalogs'] == 'WARN'
+          - test_status['User workload monitoring'] == 'WARN'
+          - test_status['SCC lsn-opensearch'] == 'FAIL'
+          - test_status['CRD clusters.postgresql.cnpg.io'] == 'FAIL'
+          - test_status['CRD keycloaks.k8s.keycloak.org'] == 'FAIL'
+          - test_status['CRD certificates.cert-manager.io'] == 'PASS'
+          - test_status['Argo CD Applications'] == 'FAIL'
+          - test_status['SuitePlatform dev'] == 'FAIL'
+        fail_msg: "{{ check_results | to_json }}"
+      vars:
+        test_status: "{{ dict(check_results | map(attribute='name') | zip(check_results | map(attribute='status'))) }}"
+
+    - name: The report fails on a FAIL
+      block:
+        - name: Report the broken cluster
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.check
+            tasks_from: report.yml
+          vars:
+            check_write_report: false
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: the report did not fail
+      rescue:
+        - name: The failure names the failed checks
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('Failed checks:.*Nodes Ready')
+            quiet: true
+
+    - name: The cluster scope skips the day-2 checks
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: evaluate.yml
+      vars:
+        check_facts: "{{ test_good }}"
+        check_scope: cluster
+
+    - name: Only the 8 cluster checks
+      ansible.builtin.assert:
+        that: check_results | length == 8
+        quiet: true

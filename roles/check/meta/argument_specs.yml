@@ -1,0 +1,26 @@
+---
+argument_specs:
+  main:
+    short_description: Read-only checks of an OpenShift cluster for lsn-operator
+    description:
+      - Reads the cluster with C(k8s_info) only (never a Secret), judges each check PASS, WARN or FAIL, prints
+        the report and writes it to C(<output dir>/check-report.txt). Fails when a check is FAIL.
+      - Runs on the controller in the execution environment (ADR-0006). In check mode it validates its inputs and reads nothing.
+    options:
+      check_scope:
+        type: str
+        choices: [cluster, day2]
+        default: day2
+        description: "C(cluster): the cluster only; C(day2): also the prerequisites, Argo CD and the SuitePlatform."
+      check_home: {type: path, description: "Home that replaces a leading C(~). Defaults to C(LSN_SOCLE_HOME), else C(HOME)."}
+      check_cluster: {type: str, description: Name of the cluster. Defaults to C(socle_cluster_name).}
+      check_output_dir: {type: path, description: "Outputs of the cluster, where the report is written."}
+      check_kubeconfig: {type: path, description: "Kubeconfig path (C(socle_kubeconfig)); defaults to the installer's."}
+      check_openshift_minor: {type: str, description: "Expected OpenShift minor, for example C(4.22) (from C(socle_openshift.version))."}
+      check_min_cpu: {type: int, default: 15, description: Minimum allocatable vCPU of all the nodes.}
+      check_min_memory_gib: {type: int, default: 55, description: "Minimum allocatable memory of all the nodes, in GiB."}
+      check_catalogs: {type: list, elements: str, description: CatalogSources of openshift-marketplace that must be READY.}
+      check_crds: {type: dict, description: "CRD name: the version it must serve (day2)."}
+      check_scc: {type: str, default: lsn-opensearch, description: SecurityContextConstraints that must exist (day2).}
+      check_argocd_namespace: {type: str, default: openshift-gitops, description: Namespace of the Argo CD Applications (day2).}
+      check_suiteplatform_name: {type: str, description: "SuitePlatform that must be Available (day2); empty skips it."}

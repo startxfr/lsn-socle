@@ -87,7 +87,11 @@ installs and a `Suite` becomes available.
       `openshift-gitops-operator` (created by the role), `config.infra: false`, adoption of an existing
       GitOps Subscription, root = `cluster-argocd` with `values-aoa-lasuite.yaml`.
 - [ ] **T6 `check` role.** The read-only checks of `preflight.sh`, plus the cluster
-      requirements of lsn-operator `compatibility.md` and the health of the Argo CD `Application`s; tried read-only on the lab `lsnsno`
+      requirements of lsn-operator `compatibility.md` and the health of the Argo CD `Application`s;
+      code done 2026-12-10, not run: role `check` (scopes `cluster` and `day2`, reads with `k8s_info`
+      only, never a Secret, report in `<output dir>/check-report.txt`, fails on a FAIL), steps
+      `check-cluster` and `check` of `aws_ipi.yml`, playbook `check.yml` with `make run …
+      KUBECONFIG_FILE=<path>` for another cluster, offline test `make test-check`; tried read-only on the lab `lsnsno`
       with the lab kubeconfig rules. *(lsn-socle, 2 d)*
 - [ ] **T7 First real run.** The user runs `aws_ipi.yml` for a throwaway cluster (name and
       region to agree), then the steps `gitops` and `check`; lsn-operator's latest

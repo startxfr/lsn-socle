@@ -1,0 +1,107 @@
+---
+# Judges check_facts (from gather.yml, or fake facts in the tests) into check_results: a list of
+# {status: PASS|WARN|FAIL, name, detail}. Pure logic, no cluster.
+- name: Start the capacity sums
+  ansible.builtin.set_fact:
+    check_cpu: 0.0
+    check_memory_gib: 0.0
+
+- name: Add the allocatable capacity of each node
+  ansible.builtin.set_fact:
+    check_cpu: "{{ check_cpu | float + ((item.cpu[:-1] | float / 1000) if item.cpu.endswith('m') else (item.cpu | float)) }}"
+    check_memory_gib: >-
+      {{ check_memory_gib | float
+         + (item.memory | regex_replace('[KMGT]i?$', '') | float)
+         * check_memory_units[item.memory | regex_search('[KMGT]i?$') | default('', true)] }}
+  loop: "{{ check_facts.nodes }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    check_memory_units: {"": 9.313225746154785e-10, "K": 9.313225746154785e-07, "Ki": 9.5367431640625e-07,
+                         "M": 0.0009313225746154785, "Mi": 0.0009765625, "G": 0.9313225746154785, "Gi": 1.0, "T": 931.3225746154785, "Ti": 1024.0}
+
+- name: Judge the cluster
+  ansible.builtin.set_fact:
+    check_results:
+      - name: OpenShift version
+        status: "{{ 'PASS' if check_facts.version.startswith(check_openshift_minor ~ '.') else 'FAIL' }}"
+        detail: "{{ check_facts.version | default('unknown', true) }}, expected {{ check_openshift_minor }}.z"
+      - name: Cluster version
+        status: "{{ 'PASS' if (check_facts.cv_available and not check_facts.cv_failing) else 'FAIL' }}"
+        detail: "Available {{ check_facts.cv_available }}, Failing {{ check_facts.cv_failing }}"
+      - name: Cluster operators
+        status: "{{ 'PASS' if check_facts.operators_bad | length == 0 else 'WARN' }}"
+        detail: >-
+          {{ 'all Available, none Degraded' if check_facts.operators_bad | length == 0
+             else 'not Available or Degraded: ' ~ check_facts.operators_bad | join(', ') }}
+      - name: Nodes Ready
+        status: "{{ 'PASS' if (check_facts.nodes | length > 0 and check_facts.nodes | rejectattr('ready') | list | length == 0) else 'FAIL' }}"
+        detail: "{{ check_facts.nodes | selectattr('ready') | list | length }} of {{ check_facts.nodes | length }} Ready"
+      - name: Allocatable capacity
+        status: "{{ 'PASS' if (check_cpu | float >= check_min_cpu and check_memory_gib | float >= check_min_memory_gib) else 'WARN' }}"
+        detail: >-
+          {{ '%.1f' | format(check_cpu | float) }} vCPU and {{ '%.1f' | format(check_memory_gib | float) }} GiB,
+          sized for {{ check_min_cpu }} and {{ check_min_memory_gib }}
+      - name: Default StorageClass
+        status: >-
+          {{ 'PASS' if check_facts.default_storageclasses | length == 1
+             else ('FAIL' if check_facts.default_storageclasses | length == 0 else 'WARN') }}
+        detail: "{{ check_facts.default_storageclasses | join(', ') | default('none', true) }}"
+      - name: Router domain
+        status: "{{ 'PASS' if check_facts.apps_domain | length > 0 else 'FAIL' }}"
+        detail: "{{ check_facts.apps_domain | default('none', true) }}"
+      - name: Operator catalogs
+        status: "{{ 'PASS' if check_catalogs_not_ready | length == 0 else 'WARN' }}"
+        detail: "{{ 'all READY' if check_catalogs_not_ready | length == 0 else 'not READY: ' ~ check_catalogs_not_ready | join(', ') }}"
+  vars:
+    check_catalogs_not_ready: >-
+      {{ check_catalogs | reject('in', check_facts.catalogs | dict2items | selectattr('value', 'equalto', 'READY')
+         | map(attribute='key') | list) | list }}
+
+- name: Judge the day-2 prerequisites
+  when: check_scope == 'day2'
+  block:
+    - name: User workload monitoring and the SCC
+      ansible.builtin.set_fact:
+        check_results: >-
+          {{ check_results
+             + [{'name': 'User workload monitoring', 'status': 'PASS' if check_facts.uwm else 'WARN',
+                 'detail': 'enabled' if check_facts.uwm else 'not enabled in openshift-monitoring/cluster-monitoring-config'},
+                {'name': 'SCC ' ~ check_scc, 'status': 'PASS' if check_facts.scc else 'FAIL',
+                 'detail': 'present' if check_facts.scc else 'missing (lsn-startx-context ADR-0020)'}] }}
+
+    - name: Each CRD serves the version the suite needs
+      ansible.builtin.set_fact:
+        check_results: >-
+          {{ check_results + [{'name': 'CRD ' ~ item.key,
+             'status': 'PASS' if item.value in (check_facts.crds[item.key] | default([])) else 'FAIL',
+             'detail': ('serves ' ~ (check_facts.crds[item.key] | join(', ')) ~ ', needs ' ~ item.value)
+                       if (check_facts.crds[item.key] | default([])) | length > 0 else 'missing'}] }}
+      loop: "{{ check_crds | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: The Argo CD Applications
+      ansible.builtin.set_fact:
+        check_results: >-
+          {{ check_results + [{'name': 'Argo CD Applications',
+             'status': 'FAIL' if not check_facts.apps_api
+                       else ('WARN' if check_facts.applications | length == 0
+                       else ('PASS' if check_apps_bad | length == 0 else 'FAIL')),
+             'detail': 'Argo CD is not installed' if not check_facts.apps_api
+                       else ('none in ' ~ check_argocd_namespace if check_facts.applications | length == 0
+                       else (check_facts.applications | length ~ ' Healthy and Synced' if check_apps_bad | length == 0
+                       else 'not Healthy or not Synced: ' ~ check_apps_bad | join(', ')))}] }}
+      vars:
+        check_apps_bad: >-
+          {{ check_facts.applications | rejectattr('health', 'equalto', 'Healthy') | map(attribute='name') | list
+             + check_facts.applications | selectattr('health', 'equalto', 'Healthy') | rejectattr('sync', 'equalto', 'Synced')
+             | map(attribute='name') | list }}
+
+    - name: The SuitePlatform
+      ansible.builtin.set_fact:
+        check_results: >-
+          {{ check_results + [{'name': 'SuitePlatform ' ~ check_suiteplatform_name,
+             'status': 'PASS' if check_facts.suiteplatform_available else 'FAIL',
+             'detail': 'Available' if check_facts.suiteplatform_available else 'not Available (or missing)'}] }}
+      when: check_suiteplatform_name | length > 0
