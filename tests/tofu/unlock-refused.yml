@@ -1,5 +1,5 @@
 ---
-- name: "Refused: unlock id={{ test_case.id }} confirm={{ test_case.confirm }}"
+- name: "Refused, unlock with id and confirmation {{ test_case.id ~ ' / ' ~ test_case.confirm }}"
   block:
     - name: Unlock
       ansible.builtin.include_role:
