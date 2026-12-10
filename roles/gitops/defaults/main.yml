@@ -12,7 +12,7 @@ gitops_kubeconfig: "{{ socle_kubeconfig | default(gitops_output_dir ~ '/installe
 gitops_chart_repo_url: "{{ socle_gitops.chart_repo_url | default('https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable') }}"
 gitops_argocd_chart: cluster-argocd
 # The version that ships values-aoa-lasuite.yaml (also the root chart below).
-gitops_argocd_chart_version: "{{ socle_gitops.argocd_chart_version | default('') }}" # PLACEHOLDER, required by apply
+gitops_argocd_chart_version: "{{ socle_gitops.argocd_chart_version | default('21.3.430') }}" # PLACEHOLDER: planned, not released yet
 gitops_argocd_release: lsn-socle-argocd
 gitops_argocd_release_namespace: openshift-gitops
 # The Argo CD instance: the operator creates openshift-gitops in openshift-gitops; pass 2 takes it over.
@@ -73,13 +73,19 @@ gitops_apps_domain: "{{ socle_gitops.domain | default('apps.' ~ gitops_cluster ~
 gitops_cnpg_source: >-
   {{ socle_gitops.cnpg_source | default('community-operators'
      if (socle_openshift.distribution | default('ocp')) == 'okd' else 'certified-operators') }}
-gitops_root_vars:
-  domain: "{{ gitops_apps_domain }}"
-  platformNamespace: "{{ gitops_platform_namespace }}"
-  suiteNamespace: "{{ gitops_suite_namespace }}"
-  platformName: "{{ gitops_platform_name }}"
-  s3SecretName: "{{ gitops_s3_secret_name }}"
-  cnpgSource: "{{ gitops_cnpg_source }}"
+# Optional: the object storage of the Suite (buckets <prefix>-docs, -drive, -messages), from the
+# suite_s3 settings of the aws_ipi target, else from socle_gitops. Empty values are not passed.
+gitops_s3_region: "{{ socle_gitops.s3_region | default(socle_aws.region | default('')) }}"
+gitops_s3_endpoint: "{{ socle_gitops.s3_endpoint | default(('https://s3.' ~ gitops_s3_region ~ '.amazonaws.com') if gitops_s3_region else '') }}"
+gitops_bucket_prefix: >-
+  {{ socle_gitops.bucket_prefix | default((socle_suite_s3.sets | default({})).values()
+     | map(attribute='bucket_prefix') | first | default('')) }}
+gitops_root_vars: >-
+  {{ {'domain': gitops_apps_domain, 'platformNamespace': gitops_platform_namespace,
+      'suiteNamespace': gitops_suite_namespace, 'platformName': gitops_platform_name,
+      's3SecretName': gitops_s3_secret_name, 'cnpgSource': gitops_cnpg_source,
+      's3Endpoint': gitops_s3_endpoint, 's3Region': gitops_s3_region, 'bucketPrefix': gitops_bucket_prefix}
+     | dict2items | rejectattr('value', 'equalto', '') | items2dict }}
 # More root values, merged over application.vars.
 gitops_root_values: "{{ socle_gitops.root_values | default({}) }}"
 gitops_root_prune: true

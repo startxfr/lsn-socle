@@ -29,7 +29,7 @@ socle_suite_s3:                         # the external S3 of the suite (optional
       # cors_origins: []                # default https://*.apps.<cluster>.<base_domain>
   force_destroy: true                   # throwaway run: the teardown may delete non-empty buckets
 socle_gitops:                           # day 2 on OpenShift through Argo CD (ADR-0007)
-  argocd_chart_version: ""              # cluster-argocd version with values-aoa-lasuite.yaml: required by the step gitops
+  # argocd_chart_version: "21.3.430"    # cluster-argocd with values-aoa-lasuite.yaml (planned, not released yet)
   # chart_repo_url: https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable
   # operator_channel: gitops-1.22       # the GitOps operator, pinned, Automatic, in openshift-gitops-operator
   # operator_version: v1.22.6
@@ -41,6 +41,7 @@ socle_gitops:                           # day 2 on OpenShift through Argo CD (AD
   s3_secret_name: lasuite-s3
   # domain: apps.<cluster>.<base_domain>
   # cnpg_source: certified-operators    # community-operators on OKD (socle_openshift.distribution: okd)
+  # s3_region, s3_endpoint, bucket_prefix: default from socle_aws.region and socle_suite_s3 above
   root_values: {}                       # more root values, merged over application.vars
   secrets:                              # paths only; the files hold KEY=VALUE lines
     - name: lasuite-s3

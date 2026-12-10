@@ -8,9 +8,12 @@ spec:
   description: The root Application of lsn-socle only; the chart defines the AppProject lasuite of the others
   sourceRepos:
     - {{ gitops_chart_repo_url }}
+  # The root chart renders only Applications and the AppProject lasuite, in the Argo CD namespace.
   destinations:
     - server: https://kubernetes.default.svc
-      namespace: "*"
-  clusterResourceWhitelist:
-    - group: "*"
-      kind: "*"
+      namespace: {{ gitops_argocd_namespace }}
+  namespaceResourceWhitelist:
+    - group: argoproj.io
+      kind: Application
+    - group: argoproj.io
+      kind: AppProject

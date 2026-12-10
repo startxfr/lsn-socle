@@ -36,3 +36,8 @@ it is written by hand until git-cliff is configured, with the first release.
   SCC `lsn-opensearch`, the CRDs and the version each serves, the Argo CD Applications, the
   SuitePlatform); steps `check-cluster` and `check` of `aws_ipi.yml`, playbook `check.yml`,
   `make run KUBECONFIG_FILE=`, offline test `make test-check`.
+- Role `check`: creates the report directory; counts only the Applications of the projects `lasuite`
+  and `lsn-socle-root`. First read-only run against the STARTX lab.
+- Role `gitops`: AppProject `lsn-socle-root` narrowed to Application and AppProject in
+  `openshift-gitops`; optional root vars `s3Endpoint`, `s3Region`, `bucketPrefix`; chart version
+  default 21.3.430 (planned).

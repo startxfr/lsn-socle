@@ -71,9 +71,12 @@ Chosen option 2.
   `CatalogSource` of `lsn-operator` is pinned by digest, which fixes its version.
 - **Licence:** the GPL charts are consumed at run time; their templates are never copied into
   lsn-socle, whose code stays MIT.
-- **Still placeholders** (2026-12-10), until the drafts of the helm-repository session: the version
-  of `cluster-argocd` that ships `values-aoa-lasuite.yaml` and `values-lasuite-gitops.yaml`, and the
-  exact names of those files and of the `application.vars`.
+- **Versions** (helm-hachley, 2026-12-10): `cluster-argocd`, `cluster-opensearch` and
+  `cluster-lasuite` 21.3.430 (planned, not released yet: the default of the role until then), the
+  other charts 21.3.418. The root renders 16 objects, all in `openshift-gitops`: the AppProject
+  `lasuite` and Applications only, so `lsn-socle-root` allows only those two kinds in that namespace.
+  Optional `application.vars` `s3Endpoint`, `s3Region`, `bucketPrefix` (buckets `<prefix>-docs`,
+  `-drive`, `-messages`) come from the `suite_s3` settings of the target, else from `socle_gitops`.
 - **The `check` role stays:** read-only checks of the cluster against `lsn-operator`'s
   compatibility matrix, after the bootstrap.
 

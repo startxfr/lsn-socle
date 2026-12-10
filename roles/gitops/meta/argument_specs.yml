@@ -54,7 +54,13 @@ argument_specs:
       gitops_s3_secret_name: {type: str, description: "Name of the S3 Secret (C(socle_gitops.s3_secret_name), default C(lasuite-s3))."}
       gitops_apps_domain: {type: str, description: "Apps domain (C(socle_gitops.domain), default apps.<cluster>.<base domain>)."}
       gitops_cnpg_source: {type: str, description: "CatalogSource of CloudNativePG: certified-operators, community-operators on OKD."}
-      gitops_root_vars: {type: dict, description: "application.vars of the root chart, from the six settings above."}
+      gitops_s3_region: {type: str, description: "Region of the Suite buckets (C(socle_gitops.s3_region), else C(socle_aws.region))."}
+      gitops_s3_endpoint: {type: str, description: "S3 endpoint (C(socle_gitops.s3_endpoint), else the AWS one of the region)."}
+      gitops_bucket_prefix:
+        type: str
+        description: >-
+          Prefix of the Suite buckets (C(socle_gitops.bucket_prefix), else the first set of C(socle_suite_s3)).
+      gitops_root_vars: {type: dict, description: "application.vars of the root chart, from the settings above; empty values are left out."}
       gitops_wait_retries: {type: int, default: 120, description: Retries of each wait.}
       gitops_wait_delay: {type: int, default: 15, description: Seconds between retries.}
       gitops_reserved_names: {type: list, elements: str, description: Application names that are refused.}

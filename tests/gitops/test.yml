@@ -10,6 +10,8 @@
     socle_cluster_name: lsnsocle-test
     socle_output_dir: "{{ test_out }}/cluster"
     socle_dns: {base_domain: socle.example.invalid}
+    socle_aws: {region: eu-north-1}
+    socle_suite_s3: {sets: {suite: {bucket_prefix: example-lsnsocle-test}}}
     socle_gitops:
       argocd_chart_version: 0.0.0-test
       suiteplatform: {name: dev}
@@ -32,6 +34,10 @@
           - test_project.kind == 'AppProject'
           - test_project.metadata.name == 'lsn-socle-root'
           - test_project.spec.sourceRepos == [test_root.spec.source.repoURL]
+          - test_project.spec.destinations | length == 1
+          - test_project.spec.destinations[0].namespace == 'openshift-gitops'
+          - test_project.spec.namespaceResourceWhitelist | map(attribute='kind') | sort == ['Application', 'AppProject']
+          - test_project.spec.clusterResourceWhitelist is not defined
           - test_root.kind == 'Application'
           - test_root.metadata.name == 'lsn-socle-root'
           - test_root.spec.project == 'lsn-socle-root'
@@ -40,6 +46,9 @@
           - test_root.spec.source.helm.valuesObject.application.vars.platformName == 'dev'
           - test_root.spec.source.helm.valuesObject.application.vars.s3SecretName == 'lasuite-s3'
           - test_root.spec.source.helm.valuesObject.application.vars.cnpgSource == 'certified-operators'
+          - test_root.spec.source.helm.valuesObject.application.vars.s3Region == 'eu-north-1'
+          - test_root.spec.source.helm.valuesObject.application.vars.s3Endpoint == 'https://s3.eu-north-1.amazonaws.com'
+          - test_root.spec.source.helm.valuesObject.application.vars.bucketPrefix == 'example-lsnsocle-test'
           - test_root.spec.source.chart == 'cluster-argocd'
           - test_root.spec.source.targetRevision == '0.0.0-test'
           - test_root.spec.source.helm.valueFiles == ['values-aoa-lasuite.yaml']
