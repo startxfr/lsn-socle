@@ -166,7 +166,7 @@
         test_default_root: "{{ lookup('ansible.builtin.file', test_out ~ '/default/gitops/root-application.yaml') | from_yaml }}"
       ansible.builtin.assert:
         that:
-          - test_default_root.spec.source.targetRevision == '21.3.438'
+          - test_default_root.spec.source.targetRevision == '21.3.440'
         quiet: true
 
     - name: Refusals

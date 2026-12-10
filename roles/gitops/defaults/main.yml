@@ -11,8 +11,9 @@ gitops_kubeconfig: "{{ socle_kubeconfig | default(gitops_output_dir ~ '/installe
 gitops_chart_repo_url: "{{ socle_gitops.chart_repo_url | default('https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable') }}"
 gitops_argocd_chart: cluster-argocd
 # The version that ships values-lasuite-gitops.yaml and values-aoa-lasuite.yaml (also the root chart below):
-# published and signed with tag 21.3.438 of the helm-repository (2026-12-10).
-gitops_argocd_chart_version: "{{ socle_gitops.argocd_chart_version | default('21.3.438') }}"
+# published and signed with tag 21.3.440 of the helm-repository (2026-12-11); its root installs
+# lsn-operator v0.8.0. Never override the version of one Application of the root: move this default.
+gitops_argocd_chart_version: "{{ socle_gitops.argocd_chart_version | default('21.3.440') }}"
 gitops_argocd_release: lsn-socle-argocd
 gitops_argocd_release_namespace: openshift-gitops
 # The Argo CD instance: the operator creates openshift-gitops in openshift-gitops; pass 2 takes it over.
@@ -66,7 +67,7 @@ gitops_root_name: lsn-socle-root
 gitops_root_chart: "{{ socle_gitops.root_chart | default(gitops_argocd_chart) }}"
 gitops_root_chart_version: "{{ socle_gitops.root_chart_version | default(gitops_argocd_chart_version) }}" # required by apply
 gitops_root_value_files: "{{ socle_gitops.root_value_files | default(['values-aoa-lasuite.yaml']) }}"
-# The six required parameters of the stack, application.vars of values-aoa-lasuite.yaml (21.3.438).
+# The six required parameters of the stack, application.vars of values-aoa-lasuite.yaml (21.3.440).
 gitops_platform_name: "{{ socle_gitops.suiteplatform.name | default('') }}"
 gitops_platform_namespace: "{{ socle_gitops.platform_namespace | default('lasuite-dev') }}"
 gitops_suite_namespace: "{{ socle_gitops.suite_namespace | default('lasuite-dev-allinone') }}"
