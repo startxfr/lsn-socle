@@ -1,0 +1,89 @@
+---
+# Offline test of the role openshift_install (make test-openshift-install): only the steps that call
+# no cloud and download nothing - install-config and the refusals. Fake inputs in a temporary directory.
+- name: Test the role openshift_install
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    test_out: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test-oi', true) }}"
+    socle_cluster_name: lsnsocle-test
+    socle_dns: {base_domain: socle.example.invalid}
+    socle_aws: {region: eu-north-1}
+    socle_openshift: {version: 4.22.24}
+    socle_output_dir: "{{ test_out }}/cluster"
+    socle_secrets:
+      pull_secret: "{{ test_out }}/inputs/pull-secret.json"
+      ssh_public_key: "{{ test_out }}/inputs/ssh.pub"
+  tasks:
+    - name: Create the inputs directory
+      ansible.builtin.file:
+        path: "{{ test_out }}/inputs"
+        state: directory
+        mode: "0700"
+
+    - name: Create the fake inputs
+      ansible.builtin.copy:
+        dest: "{{ item.dest }}"
+        content: "{{ item.content }}"
+        mode: "0600"
+      loop:
+        - {dest: "{{ test_out }}/inputs/pull-secret.json", content: '{"auths": {"registry.example.invalid": {"auth": "ZmFrZTpmYWtl"}}}'}
+        - {dest: "{{ test_out }}/inputs/ssh.pub", content: "ssh-ed25519 AAAAfake lsn-socle-test\n"}
+      loop_control:
+        label: "{{ item.dest | basename }}"
+
+    - name: Write install-config.yaml
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+      vars:
+        openshift_install_action: install-config
+
+    - name: Read the written file
+      ansible.builtin.stat:
+        path: "{{ test_out }}/cluster/installer/install-config.yaml"
+      register: test_config_stat
+
+    - name: Parse it
+      ansible.builtin.set_fact:
+        test_config: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/installer/install-config.yaml') | from_yaml }}"
+      no_log: true
+
+    - name: The configuration is a single node, tagged, with the pull secret and the key
+      ansible.builtin.assert:
+        that:
+          - test_config_stat.stat.mode == '0600'
+          - test_config.metadata.name == 'lsnsocle-test'
+          - test_config.baseDomain == 'socle.example.invalid'
+          - test_config.controlPlane.replicas == 1
+          - test_config.compute[0].replicas == 0
+          - test_config.controlPlane.platform.aws.type == 'm6i.4xlarge'
+          - test_config.controlPlane.platform.aws.rootVolume.size == 250
+          - test_config.controlPlane.platform.aws.rootVolume.iops == 6000
+          - test_config.platform.aws.region == 'eu-north-1'
+          - test_config.platform.aws.userTags['lsn-socle'] == 'lsnsocle-test'
+          - (test_config.pullSecret | from_json).auths['registry.example.invalid'].auth == 'ZmFrZTpmYWtl'
+          - test_config.sshKey == 'ssh-ed25519 AAAAfake lsn-socle-test'
+        quiet: true
+
+    - name: Pretend the cluster exists
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/cluster/installer/metadata.json"
+        content: '{"clusterName": "lsnsocle-test", "infraID": "lsnsocle-test-abcde"}'
+        mode: "0600"
+
+    - name: Refusals
+      ansible.builtin.include_tasks: refused.yml
+      loop:
+        - {name: install-config over an existing cluster, vars: {openshift_install_action: install-config}, msg: already holds a cluster}
+        - {name: install over an existing cluster, vars: {openshift_install_action: install}, msg: already holds a cluster}
+        - {name: destroy without the confirmation, vars: {openshift_install_action: destroy}, msg: openshift_install_confirm_destroy}
+        - name: destroy with another name
+          vars: {openshift_install_action: destroy, openshift_install_confirm_destroy: other}
+          msg: openshift_install_confirm_destroy
+        - name: outputs inside a Git repository
+          vars: {openshift_install_action: install-config, socle_output_dir: "{{ playbook_dir }}/out"}
+          msg: inside the Git work tree
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"

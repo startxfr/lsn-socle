@@ -1,0 +1,42 @@
+---
+- name: Refuse to install over an existing cluster
+  ansible.builtin.assert:
+    that: not openshift_install_metadata.stat.exists
+    fail_msg: "{{ openshift_install_dir }} already holds a cluster (metadata.json)."
+    quiet: true
+
+- name: Read install-config.yaml
+  ansible.builtin.stat:
+    path: "{{ openshift_install_dir }}/install-config.yaml"
+  register: openshift_install_config
+
+- name: Require the step install-config first
+  ansible.builtin.assert:
+    that: openshift_install_config.stat.exists
+    fail_msg: "No {{ openshift_install_dir }}/install-config.yaml: run the step install-config and read the file first."
+    quiet: true
+
+- name: Get the pinned installer
+  ansible.builtin.include_tasks: installer.yml
+
+# About 40 to 60 minutes; the progress is in <installer dir>/.openshift_install.log.
+- name: Create the cluster, logs in the installer directory
+  ansible.builtin.command:
+    argv: ["{{ openshift_install_bin }}", create, cluster, --dir, "{{ openshift_install_dir }}", --log-level, info]
+  async: "{{ openshift_install_timeout | int }}"
+  poll: 60
+  changed_when: true
+  no_log: true # the installer prints the kubeadmin password
+
+- name: Keep the cluster metadata (infraID for the teardown check) next to the outputs
+  ansible.builtin.copy:
+    src: "{{ openshift_install_dir }}/metadata.json"
+    dest: "{{ openshift_install_output_dir | expanduser }}/metadata.json"
+    mode: "0600"
+
+- name: Tell the person where the access is
+  ansible.builtin.debug:
+    msg:
+      - "Cluster {{ openshift_install_cluster }}.{{ openshift_install_base_domain }} is installed."
+      - "export KUBECONFIG={{ openshift_install_dir }}/auth/kubeconfig"
+      - "kubeadmin password: {{ openshift_install_dir }}/auth/kubeadmin-password (never in a chat or a repository)."

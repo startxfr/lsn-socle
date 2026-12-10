@@ -57,6 +57,16 @@ installs and a `Suite` becomes available.
       `openshift_install`: pinned 4.22.z installer, `install-config.yaml` from the environment
       file (`controlPlane.replicas: 1`, `compute.replicas: 0`, `m6i.4xlarge`, region),
       `create cluster`, outputs outside every repository. Playbook `aws_ipi.yml`. *(lsn-socle, 3 d)*
+      Code done 2026-12-10, not run: module `dns_zone` and root `targets/dns-zone` (the zone
+      outlives the clusters, `prevent_destroy`, playbook `dns_zone.yml`; NS delegation by the user,
+      or by OpenTofu when the parent zone is in the account), module `suite_s3` (sets of three
+      buckets, CORS PUT on drive and messages, TLS 1.2 only, one IAM user per set, **no access key
+      in OpenTofu**: the user creates it), root `targets/aws-ipi` (checks the zone at plan time),
+      role `openshift_install` (`install-config` offline, `install` and `destroy` with the
+      installer checked against the mirror's `sha256sum.txt`, `destroy` only with
+      `openshift_install_confirm_destroy=<cluster>`, `no_log` on the pull secret and the installer
+      output), playbook `aws_ipi.yml` (steps plan, apply, install-config, install, destroy-cluster,
+      destroy-plan, destroy-apply), offline test `make test-openshift-install`.
 - [ ] **T5 `prerequisites` role.** Subscriptions pinned with `installPlanApproval: Manual` and
       `startingCSV` (cert-manager, CloudNativePG, RHBK), the OpenSearch operator with Helm, its
       SCC, RBAC and Tuned profile, user workload monitoring, default StorageClass check; on

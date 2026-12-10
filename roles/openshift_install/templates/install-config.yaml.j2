@@ -1,0 +1,38 @@
+# Written by the role openshift_install of startx.lasuite_socle. Holds the pull secret: mode 600,
+# outside every Git repository (ADR-0004). openshift-install consumes this file.
+apiVersion: v1
+baseDomain: {{ openshift_install_base_domain }}
+metadata:
+  name: {{ openshift_install_cluster }}
+controlPlane:
+  name: master
+  architecture: amd64
+  hyperthreading: Enabled
+  replicas: {{ openshift_install_control_plane_replicas | int }}
+  platform:
+    aws:
+      type: {{ openshift_install_instance_type }}
+      rootVolume:
+        {{ openshift_install_root_volume | to_nice_yaml(indent=2) | indent(8) | trim }}
+compute:
+  - name: worker
+    architecture: amd64
+    hyperthreading: Enabled
+    replicas: {{ openshift_install_compute_replicas | int }}
+    platform:
+      aws:
+        type: {{ openshift_install_compute_instance_type }}
+        rootVolume:
+          {{ openshift_install_root_volume | to_nice_yaml(indent=2) | indent(10) | trim }}
+networking:
+  networkType: {{ openshift_install_network_type }}
+  machineNetwork:
+    - cidr: {{ openshift_install_machine_network }}
+platform:
+  aws:
+    region: {{ openshift_install_aws_region }}
+    userTags:
+      {{ openshift_install_user_tags | to_nice_yaml(indent=2) | indent(6) | trim }}
+publish: External
+pullSecret: '{{ openshift_install_pull_secret | to_json }}'
+sshKey: '{{ openshift_install_ssh_public_key | trim }}'

@@ -55,7 +55,7 @@ jobs:
           ansible-test sanity --docker -v --color
 
   tofu:
-    name: tofu fmt, validate and the role tofu
+    name: tofu fmt and validate, offline role tests
     runs-on: ubuntu-latest
     steps:
       - name: Clone the code
@@ -80,3 +80,7 @@ jobs:
         run: |
           pip install "ansible-core~=2.22.0"
           make test-tofu
+
+      # install-config and the refusals only: no cloud call, no download (ADR-0004).
+      - name: Offline test of the role openshift_install
+        run: make test-openshift-install

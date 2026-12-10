@@ -3,9 +3,28 @@
 socle_environment: lab                  # a DNS label: an account or a customer
 socle_aws:
   account_id: "123456789012"            # the AWS account of the environment; the provider refuses any other
+  region: eu-north-1                    # region of the clusters
 socle_state:                            # the state bucket of the environment (ADR-0003)
   bucket: example-lsn-socle-state-lab   # globally unique S3 name
   region: eu-north-1
   # kms_key_arn: ""                     # empty: SSE-S3
-# One cluster of the environment:
-socle_cluster_name: lsnsocle-t1
+socle_dns:                              # the public zone of the environment (playbook dns_zone.yml)
+  base_domain: socle.example.org
+  # parent_zone_id: ""                  # the parent zone, if in this account: OpenTofu creates the NS delegation
+
+# One cluster of the environment (playbook aws_ipi.yml):
+socle_cluster_name: lsnsocle-t1         # a DNS label; the cluster is <name>.<base_domain>
+socle_openshift:
+  version: 4.22.24                      # pinned (WP-0001)
+  # instance_type: m6i.4xlarge          # single node: 1 control plane node, 0 workers
+  # control_plane_replicas: 1
+  # compute_replicas: 0
+socle_secrets:                          # paths only, never the content (ADR-0004)
+  pull_secret: ~/.config/lsn/secrets/pull-secret.json
+  ssh_public_key: ~/.config/lsn/secrets/lsn-socle-ssh.pub
+socle_suite_s3:                         # the external S3 of the suite (optional)
+  sets:
+    suite:
+      bucket_prefix: example-lsnsocle-t1  # buckets <prefix>-docs, -drive, -messages
+      # cors_origins: []                # default https://*.apps.<cluster>.<base_domain>
+  force_destroy: true                   # throwaway run: the teardown may delete non-empty buckets

@@ -13,3 +13,6 @@ it is written by hand until git-cliff is configured, with the first release.
 - The role `tofu` writes the backend block; roots declare none.
 - Module `state_bucket`, root `targets/state-bucket` and playbook `state_bucket.yml`: the
   OpenTofu state bucket of an environment, bootstrapped on a local state then migrated into itself.
+- Target `aws-ipi` (WP-0001 T4, not run yet): modules `dns_zone` and `suite_s3`, roots `dns-zone` and
+  `aws-ipi`, role `openshift_install`, playbooks `dns_zone.yml` and `aws_ipi.yml`, offline test
+  `make test-openshift-install`.

@@ -1,0 +1,41 @@
+---
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - openshift_install_action in ['install-config', 'install', 'destroy']
+      - openshift_install_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - openshift_install_base_domain | length > 0
+      - openshift_install_aws_region | length > 0
+      - openshift_install_version is match('^4\.[0-9]+\.[0-9]+$')
+      - openshift_install_control_plane_replicas | int in [1, 3]
+      - openshift_install_compute_replicas | int >= 0
+      - openshift_install_action != 'destroy' or openshift_install_confirm_destroy == openshift_install_cluster
+    fail_msg: >-
+      Invalid input: the cluster name must be a DNS label, base domain, region and a pinned 4.x.y version
+      are required, the control plane has 1 or 3 nodes, and destroy needs
+      -e openshift_install_confirm_destroy=<the cluster name>.
+    quiet: true
+
+- name: Refuse an output directory inside a Git repository (ADR-0004)
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/../tofu/files/refuse-git-path.sh {{ openshift_install_output_dir | expanduser | quote }}"
+  changed_when: false
+  check_mode: false
+
+- name: Stop here in check mode
+  when: ansible_check_mode
+  block:
+    - name: Say what check mode covered
+      ansible.builtin.debug:
+        msg: "Check mode: inputs of {{ openshift_install_action }} for {{ openshift_install_cluster }} are valid; nothing was run."
+
+    - name: End the role
+      ansible.builtin.meta: end_role
+
+- name: Read the state of the installer directory
+  ansible.builtin.stat:
+    path: "{{ openshift_install_dir }}/metadata.json"
+  register: openshift_install_metadata
+
+- name: Run the action
+  ansible.builtin.include_tasks: "{{ openshift_install_action | replace('-', '_') }}.yml"

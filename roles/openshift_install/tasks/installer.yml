@@ -1,0 +1,51 @@
+---
+- name: Check the controller architecture
+  ansible.builtin.command:
+    argv: [uname, -m]
+  register: openshift_install_arch
+  changed_when: false
+
+- name: Name the installer archive
+  ansible.builtin.set_fact:
+    openshift_install_archive: >-
+      {{ 'openshift-install-linux-' ~ ('' if openshift_install_arch.stdout == 'x86_64' else 'arm64-') ~ openshift_install_version ~ '.tar.gz' }}
+    openshift_install_bin: "{{ openshift_install_cache_dir | expanduser }}/openshift-install"
+
+- name: Fail on an unsupported controller
+  ansible.builtin.assert:
+    that: openshift_install_arch.stdout in ['x86_64', 'aarch64']
+    fail_msg: "The installer is fetched for Linux x86_64 or aarch64 only."
+    quiet: true
+
+- name: Create the cache directory
+  ansible.builtin.file:
+    path: "{{ openshift_install_cache_dir | expanduser }}"
+    state: directory
+    mode: "0700"
+
+- name: Download the installer, checked against the mirror's sha256sum.txt
+  ansible.builtin.get_url:
+    url: "{{ openshift_install_mirror }}/{{ openshift_install_version }}/{{ openshift_install_archive }}"
+    dest: "{{ openshift_install_cache_dir | expanduser }}/{{ openshift_install_archive }}"
+    checksum: "sha256:{{ openshift_install_mirror }}/{{ openshift_install_version }}/sha256sum.txt"
+    mode: "0600"
+
+- name: Unpack the installer
+  ansible.builtin.unarchive:
+    src: "{{ openshift_install_cache_dir | expanduser }}/{{ openshift_install_archive }}"
+    dest: "{{ openshift_install_cache_dir | expanduser }}"
+    include: [openshift-install]
+    creates: "{{ openshift_install_bin }}"
+    mode: "0700"
+
+- name: Read the installer version
+  ansible.builtin.command:
+    argv: ["{{ openshift_install_bin }}", version]
+  register: openshift_install_bin_version
+  changed_when: false
+
+- name: Check the installer is the pinned version
+  ansible.builtin.assert:
+    that: openshift_install_bin_version.stdout is search('openshift-install ' ~ openshift_install_version ~ '(\s|$)')
+    fail_msg: "{{ openshift_install_bin }} is not {{ openshift_install_version }}."
+    quiet: true

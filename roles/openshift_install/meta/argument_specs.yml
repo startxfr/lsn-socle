@@ -1,0 +1,80 @@
+---
+argument_specs:
+  main:
+    short_description: Install or destroy an OpenShift IPI cluster
+    description:
+      - C(install-config) writes C(install-config.yaml) in the installer directory, from local files only (no cloud call).
+      - C(install) runs C(openshift-install create cluster) on that file; C(destroy) runs C(openshift-install destroy cluster)
+        when O(openshift_install_confirm_destroy) is the cluster name.
+      - The installer directory, kubeconfig and kubeadmin password stay outside every Git repository (ADR-0004).
+        Tasks that handle the pull secret or the installer output run with C(no_log).
+      - Runs on the controller (localhost), Linux amd64 or arm64. In check mode it validates its inputs and runs nothing.
+    options:
+      openshift_install_action:
+        type: str
+        choices: [install-config, install, destroy]
+        default: install-config
+        description: Step to run.
+      openshift_install_cluster:
+        type: str
+        description: Name of the cluster, a DNS label. Defaults to C(socle_cluster_name).
+      openshift_install_base_domain:
+        type: str
+        description: Public Route 53 zone (C(socle_dns.base_domain)).
+      openshift_install_aws_region:
+        type: str
+        description: AWS region (C(socle_aws.region)).
+      openshift_install_version:
+        type: str
+        description: Pinned OpenShift version, for example C(4.22.24) (C(socle_openshift.version)).
+      openshift_install_output_dir:
+        type: path
+        description: Outputs of the cluster. Defaults to C(~/.local/share/lsn-socle/clusters/<cluster>).
+      openshift_install_dir:
+        type: path
+        description: Installer directory. Defaults to C(<output dir>/installer).
+      openshift_install_pull_secret_file:
+        type: path
+        description: Path of the pull secret (C(socle_secrets.pull_secret)). Never its content.
+      openshift_install_ssh_public_key_file:
+        type: path
+        description: Path of the SSH public key of the nodes (C(socle_secrets.ssh_public_key)).
+      openshift_install_control_plane_replicas:
+        type: int
+        description: Control plane nodes, 1 (single node) or 3.
+      openshift_install_compute_replicas:
+        type: int
+        description: Worker nodes, 0 for a single node or a compact cluster.
+      openshift_install_instance_type:
+        type: str
+        description: EC2 type of the control plane nodes. Default C(m6i.4xlarge).
+      openshift_install_compute_instance_type:
+        type: str
+        description: EC2 type of the workers. Defaults to O(openshift_install_instance_type).
+      openshift_install_root_volume:
+        type: dict
+        description: Root volume of the nodes (size, type, iops). Default 250 GiB gp3, 6000 IOPS.
+      openshift_install_network_type:
+        type: str
+        default: OVNKubernetes
+        description: Cluster network type.
+      openshift_install_machine_network:
+        type: str
+        description: CIDR of the VPC the installer creates. Default C(10.0.0.0/16).
+      openshift_install_user_tags:
+        type: dict
+        description: Tags of every AWS resource the installer creates. Default the run tag C(lsn-socle=<cluster>).
+      openshift_install_mirror:
+        type: str
+        description: Where the installer is downloaded from, with C(sha256sum.txt) next to it.
+      openshift_install_cache_dir:
+        type: path
+        description: Where the installer of a version is kept.
+      openshift_install_timeout:
+        type: int
+        default: 7200
+        description: Seconds allowed to C(create cluster) and C(destroy cluster).
+      openshift_install_confirm_destroy:
+        type: str
+        default: ""
+        description: Must be the cluster name for C(destroy) to run.

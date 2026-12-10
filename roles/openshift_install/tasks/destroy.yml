@@ -1,0 +1,23 @@
+---
+- name: Require a cluster to destroy
+  ansible.builtin.assert:
+    that: openshift_install_metadata.stat.exists
+    fail_msg: "No cluster in {{ openshift_install_dir }} (no metadata.json)."
+    quiet: true
+
+- name: Get the pinned installer
+  ansible.builtin.include_tasks: installer.yml
+
+- name: Destroy the cluster, logs in the installer directory
+  ansible.builtin.command:
+    argv: ["{{ openshift_install_bin }}", destroy, cluster, --dir, "{{ openshift_install_dir }}", --log-level, info]
+  async: "{{ openshift_install_timeout | int }}"
+  poll: 60
+  changed_when: true
+
+- name: Tell the person what remains
+  ansible.builtin.debug:
+    msg:
+      - "Cluster {{ openshift_install_cluster }} is destroyed."
+      - "{{ openshift_install_output_dir }}/metadata.json keeps the infraID for the teardown check (WP-0001 T7)."
+      - "Then destroy the OpenTofu resources: socle_step=destroy-plan, then destroy-apply."

@@ -1,0 +1,19 @@
+---
+- name: "Refused: {{ test_case.name }}"
+  block:
+    - name: "Run: {{ test_case.name }}"
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+      vars:
+        openshift_install_action: "{{ test_case.vars.openshift_install_action }}"
+        openshift_install_confirm_destroy: "{{ test_case.vars.openshift_install_confirm_destroy | default('') }}"
+        openshift_install_output_dir: "{{ test_case.vars.socle_output_dir | default(socle_output_dir) }}"
+
+    - name: Not reached
+      ansible.builtin.fail:
+        msg: "{{ test_case.name }} was accepted"
+  rescue:
+    - name: "The refusal says why: {{ test_case.msg }}"
+      ansible.builtin.assert:
+        that: (ansible_failed_result.msg | default('') ~ ansible_failed_result.stderr | default('')) is search(test_case.msg)
+        quiet: true

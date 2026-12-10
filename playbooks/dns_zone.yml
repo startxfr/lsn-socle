@@ -1,0 +1,41 @@
+---
+# The public DNS zone of one environment, base domain of its clusters (WP-0001 T4). Run once per
+# environment by a person (ADR-0004), after the state bucket:
+#   -e socle_step=plan     then read the plan text it names
+#   -e socle_step=apply    -e tofu_apply_sha256=<printed by the plan>
+#   -e socle_step=output   the name servers: add them as NS records of the zone in its parent
+#                          (unless socle_dns.parent_zone_id let OpenTofu create the delegation)
+#
+#   ansible-playbook startx.lasuite_socle.dns_zone -e @<environment>.yml -e socle_step=plan
+- name: DNS zone of the environment
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  pre_tasks:
+    - name: Check the step and the environment file
+      ansible.builtin.assert:
+        that:
+          - socle_step | default('') in ['plan', 'apply', 'output']
+          - socle_environment is defined
+          - socle_state.bucket is defined and socle_state.region is defined
+          - socle_aws.account_id is defined
+          - socle_dns.base_domain is defined
+        fail_msg: >-
+          Give -e socle_step=<plan|apply|output> and an environment file with socle_environment,
+          socle_state, socle_aws.account_id and socle_dns.base_domain.
+        quiet: true
+  roles:
+    - role: startx.lasuite_socle.tofu
+      vars:
+        tofu_cluster: "{{ socle_environment }}"
+        tofu_target: targets/dns-zone
+        tofu_action: "{{ socle_step }}"
+        tofu_output_dir: "{{ socle_state.output_dir | default('~/.local/share/lsn-socle/environments/' ~ socle_environment) }}"
+        tofu_state_key: environment/dns-zone.tfstate
+        tofu_tags:
+          lsn-socle-environment: "{{ socle_environment }}"
+        tofu_variables:
+          region: "{{ socle_aws.region | default(socle_state.region) }}"
+          aws_account_id: "{{ socle_aws.account_id | string }}"
+          zone_name: "{{ socle_dns.base_domain }}"
+          parent_zone_id: "{{ socle_dns.parent_zone_id | default('') }}"

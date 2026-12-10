@@ -1,0 +1,33 @@
+---
+# Inputs of the role. The socle_* keys come from the environment file (docs/environment-file.md).
+openshift_install_action: install-config # install-config | install | destroy
+openshift_install_cluster: "{{ socle_cluster_name }}"
+openshift_install_base_domain: "{{ socle_dns.base_domain }}"
+openshift_install_aws_region: "{{ socle_aws.region }}"
+openshift_install_version: "{{ socle_openshift.version }}" # pinned, for example 4.22.24
+openshift_install_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ openshift_install_cluster) }}"
+openshift_install_dir: "{{ openshift_install_output_dir | expanduser }}/installer"
+
+# Inputs passed by path, outside every repository (ADR-0004).
+openshift_install_pull_secret_file: "{{ socle_secrets.pull_secret | default('~/.config/lsn/secrets/pull-secret.json') }}"
+openshift_install_ssh_public_key_file: "{{ socle_secrets.ssh_public_key | default('~/.config/lsn/secrets/lsn-socle-ssh.pub') }}"
+
+# Shape: single node by default (WP-0001); 3 and 0 give a compact cluster (WP-0002).
+openshift_install_control_plane_replicas: "{{ socle_openshift.control_plane_replicas | default(1) }}"
+openshift_install_compute_replicas: "{{ socle_openshift.compute_replicas | default(0) }}"
+openshift_install_instance_type: "{{ socle_openshift.instance_type | default('m6i.4xlarge') }}"
+openshift_install_compute_instance_type: "{{ socle_openshift.compute_instance_type | default(openshift_install_instance_type) }}"
+openshift_install_root_volume: "{{ socle_openshift.root_volume | default({'size': 250, 'type': 'gp3', 'iops': 6000}) }}"
+openshift_install_network_type: OVNKubernetes
+openshift_install_machine_network: "{{ socle_openshift.machine_network | default('10.0.0.0/16') }}"
+# Run tag on everything the installer creates (WP-0001, validated by lsn-main 2026-12-10).
+openshift_install_user_tags:
+  lsn-socle: "{{ openshift_install_cluster }}"
+
+# The installer: downloaded once per version and architecture, checked against the mirror's sha256sum.txt.
+openshift_install_mirror: https://mirror.openshift.com/pub/openshift-v4/clients/ocp
+openshift_install_cache_dir: "~/.cache/lsn-socle/openshift-install/{{ openshift_install_version }}"
+openshift_install_timeout: 7200
+
+# destroy runs only when this equals the cluster name, typed by the person.
+openshift_install_confirm_destroy: ""

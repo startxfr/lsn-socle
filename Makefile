@@ -54,6 +54,17 @@ test-tofu: ## Offline test of the role tofu (plan and apply of a root without pr
 	ANSIBLE_COLLECTIONS_PATH=$(abspath $(BUILD_DIR)) LSN_SOCLE_TEST_OUT=$$(mktemp -d) \
 	  ansible-playbook $(SANITY_ROOT)/tests/tofu/test.yml -e tofu_binary=$(TOFU)
 
+.PHONY: test-openshift-install
+test-openshift-install: ## Offline test of the role openshift_install (install-config and refusals; no cloud, no download)
+	rm -rf $(SANITY_ROOT)
+	mkdir -p $(SANITY_ROOT)
+	git ls-files -co --exclude-standard -z | xargs -0 cp --parents -t $(SANITY_ROOT)
+	ANSIBLE_COLLECTIONS_PATH=$(abspath $(BUILD_DIR)) LSN_SOCLE_TEST_OUT=$$(mktemp -d) \
+	  ansible-playbook $(SANITY_ROOT)/tests/openshift_install/test.yml
+
+.PHONY: test
+test: test-tofu test-openshift-install ## Every offline role test
+
 .PHONY: build
 build: ## Build the collection tarball into build/
 	ansible-galaxy collection build --force --output-path $(BUILD_DIR)

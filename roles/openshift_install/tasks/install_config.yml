@@ -1,0 +1,51 @@
+---
+- name: Refuse to rewrite the configuration of an existing cluster
+  ansible.builtin.assert:
+    that: not openshift_install_metadata.stat.exists
+    fail_msg: "{{ openshift_install_dir }} already holds a cluster (metadata.json): destroy it first, or use another cluster name."
+    quiet: true
+
+- name: Create the output and installer directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - "{{ openshift_install_output_dir | expanduser }}"
+    - "{{ openshift_install_dir }}"
+
+- name: Check the input files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ openshift_install_pull_secret_file | expanduser }}"
+    - "{{ openshift_install_ssh_public_key_file | expanduser }}"
+  register: openshift_install_inputs
+
+- name: Fail on a missing input file
+  ansible.builtin.assert:
+    that: item.stat.exists
+    fail_msg: "Missing {{ item.item }}: see docs/environment-file.md (socle_secrets)."
+    quiet: true
+  loop: "{{ openshift_install_inputs.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Write install-config.yaml, and a copy kept after the installer consumes it
+  ansible.builtin.template:
+    src: install-config.yaml.j2
+    dest: "{{ item }}"
+    mode: "0600"
+  loop:
+    - "{{ openshift_install_dir }}/install-config.yaml"
+    - "{{ openshift_install_output_dir | expanduser }}/install-config.yaml.kept"
+  vars:
+    openshift_install_pull_secret: "{{ lookup('ansible.builtin.file', openshift_install_pull_secret_file | expanduser) | from_json }}"
+    openshift_install_ssh_public_key: "{{ lookup('ansible.builtin.file', openshift_install_ssh_public_key_file | expanduser) }}"
+  no_log: true # the file holds the pull secret
+
+- name: Tell the person what to read
+  ansible.builtin.debug:
+    msg:
+      - "Written: {{ openshift_install_dir }}/install-config.yaml (it holds the pull secret: never share it)."
+      - "Read it, then run the step install. A copy stays in {{ openshift_install_output_dir }}/install-config.yaml.kept."

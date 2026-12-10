@@ -1,0 +1,68 @@
+---
+# OpenShift IPI on AWS (WP-0001 T4): one step per run, chosen with -e socle_step=<step> (ADR-0002).
+# A person runs every step that calls AWS (ADR-0004). In order:
+#   plan, apply           OpenTofu root targets/aws-ipi: checks the DNS zone, creates the suite buckets
+#                         (apply needs -e tofu_apply_sha256=<printed by plan>)
+#   install-config        writes install-config.yaml from local files only; read it
+#   install               openshift-install create cluster (about 40 to 60 minutes)
+#   prerequisites, check  the suite prerequisites and the read-only checks (WP-0001 T5, T6: planned)
+#   destroy-cluster       openshift-install destroy cluster (-e openshift_install_confirm_destroy=<cluster>)
+#   destroy-plan, destroy-apply   remove the OpenTofu resources of the run
+#
+#   ansible-playbook startx.lasuite_socle.aws_ipi -e @<environment>.yml -e socle_step=plan
+- name: OpenShift IPI on AWS
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    aws_ipi_steps:
+      plan: {role: tofu, action: plan}
+      apply: {role: tofu, action: apply}
+      output: {role: tofu, action: output}
+      install-config: {role: openshift_install, action: install-config}
+      install: {role: openshift_install, action: install}
+      destroy-cluster: {role: openshift_install, action: destroy}
+      destroy-plan: {role: tofu, action: plan, destroy: true}
+      destroy-apply: {role: tofu, action: apply}
+  tasks:
+    - name: Check the step and the environment file
+      ansible.builtin.assert:
+        that:
+          - socle_step | default('') in aws_ipi_steps or socle_step | default('') in ['prerequisites', 'check']
+          - socle_cluster_name is defined and socle_environment is defined
+          - socle_aws.account_id is defined and socle_aws.region is defined
+          - socle_dns.base_domain is defined
+          - socle_openshift.version is defined
+          - socle_state.bucket is defined and socle_state.region is defined
+        fail_msg: >-
+          Give -e socle_step=<{{ (aws_ipi_steps.keys() | list + ['prerequisites', 'check']) | join('|') }}> and an
+          environment file with socle_cluster_name, socle_environment, socle_aws (account_id, region),
+          socle_dns.base_domain, socle_openshift.version and socle_state (docs/environment-file.md).
+        quiet: true
+
+    - name: Prerequisites and checks are not written yet
+      ansible.builtin.fail:
+        msg: "The step {{ socle_step }} comes with WP-0001 T5 and T6."
+      when: socle_step in ['prerequisites', 'check']
+
+    - name: OpenTofu step
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.tofu
+      vars:
+        tofu_target: targets/aws-ipi
+        tofu_action: "{{ aws_ipi_steps[socle_step].action }}"
+        tofu_destroy: "{{ aws_ipi_steps[socle_step].destroy | default(false) }}"
+        tofu_variables:
+          region: "{{ socle_aws.region }}"
+          aws_account_id: "{{ socle_aws.account_id | string }}"
+          base_domain: "{{ socle_dns.base_domain }}"
+          suite_s3_sets: "{{ socle_suite_s3.sets | default({}) }}"
+          suite_s3_force_destroy: "{{ socle_suite_s3.force_destroy | default(false) }}"
+      when: aws_ipi_steps[socle_step].role == 'tofu'
+
+    - name: Installer step
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+      vars:
+        openshift_install_action: "{{ aws_ipi_steps[socle_step].action }}"
+      when: aws_ipi_steps[socle_step].role == 'openshift_install'
