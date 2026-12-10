@@ -33,7 +33,8 @@ with podman, and ansible-navigator handles the mounts, the environment and the o
   - ansible-core 2.22 and ansible-runner;
   - `kubernetes.core` (pinned) with its Python dependencies;
   - the collection `startx.lasuite_socle` itself, from the tarball built from the tree;
-  - OpenTofu 1.13.11, `oc` and `openshift-install` 4.22.24, and AWS CLI 2.35.6, installed by
+  - OpenTofu 1.13.11, `oc` and `openshift-install` 4.22.24, helm 3.22.2 (for `kubernetes.core.helm`,
+    [ADR-0007](ADR-0007-day-2-through-argo-cd-and-helm-repository.md)) and AWS CLI 2.35.6, installed by
     [ee/install-tools.sh](../../ee/install-tools.sh), each checked against a SHA-256 written in that
     script (the mirrors' checksum files for OpenTofu and OpenShift; for the AWS CLI, which publishes
     only a PGP signature, a SHA-256 computed when the version was chosen);

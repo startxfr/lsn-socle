@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  author: STARTX
+  description: Day 2 on OpenShift - bootstrap Argo CD and a root Application on the STARTX helm-repository charts.
+  license: MIT
+  min_ansible_version: "2.22"
+  platforms:
+    - name: GenericLinux
+      versions:
+        - all
+dependencies: []

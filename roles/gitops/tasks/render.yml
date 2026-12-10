@@ -1,0 +1,17 @@
+---
+- name: Create the manifests directory
+  ansible.builtin.file:
+    path: "{{ gitops_output_path }}/gitops"
+    state: directory
+    mode: "0700"
+
+- name: Write the AppProject and the root Application
+  ansible.builtin.template:
+    src: "{{ item }}.yaml.j2"
+    dest: "{{ gitops_output_path }}/gitops/{{ item }}.yaml"
+    mode: "0600"
+  loop: [appproject, root-application]
+
+- name: Tell the person what to read
+  ansible.builtin.debug:
+    msg: "Manifests written in {{ gitops_output_path }}/gitops/: read them before the step that applies them."

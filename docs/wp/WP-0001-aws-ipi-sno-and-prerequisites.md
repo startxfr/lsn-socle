@@ -80,6 +80,9 @@ installs and a `Suite` becomes available.
       `Application`s `Healthy` and the `SuitePlatform` `Available`. Written against placeholders
       until the helm-repository session gives chart names, versions and root values; step
       `gitops` of `aws_ipi.yml`. *(lsn-socle, 2 d; the charts are not ours)*
+      Code done 2026-12-10 against placeholders, not run: role `gitops` (`render` offline,
+      `apply`), steps `gitops-render` and `gitops` of `aws_ipi.yml`, playbook `gitops.yml` for an
+      existing cluster, helm 3.22.2 in the EE, offline test `make test-gitops`.
 - [ ] **T6 `check` role.** The read-only checks of `preflight.sh`, plus the cluster
       requirements of lsn-operator `compatibility.md` and the health of the Argo CD `Application`s; tried read-only on the lab `lsnsno`
       with the lab kubeconfig rules. *(lsn-socle, 2 d)*

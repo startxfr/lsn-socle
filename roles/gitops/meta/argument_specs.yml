@@ -1,0 +1,39 @@
+---
+argument_specs:
+  main:
+    short_description: Day 2 on OpenShift through Argo CD and the STARTX helm-repository
+    description:
+      - C(render) writes the AppProject and the root Application to C(<output dir>/gitops/), offline.
+      - C(apply) installs the chart C(cluster-argocd), waits for Argo CD, creates the Secrets Argo CD must not carry
+        from local files, applies the AppProject and the root Application, and waits for every Application
+        Healthy and Synced, then for the SuitePlatform Available (ADR-0007).
+      - Runs on the controller in the execution environment (ADR-0006). In check mode it validates its inputs and runs nothing.
+    options:
+      gitops_action: {type: str, choices: [render, apply], default: render, description: Step to run.}
+      gitops_home: {type: path, description: "Home that replaces a leading C(~). Defaults to C(LSN_SOCLE_HOME), else C(HOME)."}
+      gitops_cluster: {type: str, description: Name of the cluster. Defaults to C(socle_cluster_name).}
+      gitops_output_dir: {type: path, description: Outputs of the cluster. Defaults to C(~/.local/share/lsn-socle/clusters/<cluster>).}
+      gitops_kubeconfig: {type: path, description: "Kubeconfig path (C(socle_kubeconfig)); defaults to the installer's."}
+      gitops_chart_repo_url: {type: str, description: Helm repository of the STARTX charts (placeholder until confirmed).}
+      gitops_argocd_chart: {type: str, default: cluster-argocd, description: Chart that installs Argo CD.}
+      gitops_argocd_chart_version: {type: str, description: Exact version of that chart.}
+      gitops_argocd_release: {type: str, default: lsn-socle-argocd, description: Helm release name.}
+      gitops_argocd_release_namespace: {type: str, description: Namespace of the Helm release.}
+      gitops_argocd_values: {type: dict, description: Values of the Argo CD chart; they must set tracking by annotation.}
+      gitops_argocd_namespace: {type: str, description: Namespace of the Argo CD instance.}
+      gitops_argocd_name: {type: str, description: Name of the ArgoCD resource.}
+      gitops_project: {type: str, default: lasuite, description: AppProject of the root Application.}
+      gitops_root_name: {type: str, default: lsn-socle-root, description: Name of the root Application; never an app name nor <suite>-valkey-*.}
+      gitops_root_chart: {type: str, description: Chart of the whole stack (placeholder C(example-lasuite)).}
+      gitops_root_chart_version: {type: str, description: Exact version of the root chart; required by C(apply).}
+      gitops_root_values: {type: dict, description: Values of the root chart.}
+      gitops_root_prune: {type: bool, default: true, description: "Let Argo CD prune (safe with annotation tracking, ADR-0007)."}
+      gitops_secrets:
+        type: list
+        elements: dict
+        description: "Secrets to create, C({name, namespace, env_file}): the KEY=VALUE file is read locally, never logged."
+      gitops_suiteplatform_name: {type: str, description: SuitePlatform to wait for; empty skips the wait.}
+      gitops_suiteplatform_namespace: {type: str, description: Namespace of that SuitePlatform.}
+      gitops_wait_retries: {type: int, default: 120, description: Retries of each wait.}
+      gitops_wait_delay: {type: int, default: 15, description: Seconds between retries.}
+      gitops_reserved_names: {type: list, elements: str, description: Application names that are refused.}

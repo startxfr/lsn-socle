@@ -1,0 +1,16 @@
+# Written by the role gitops of startx.lasuite_socle (ADR-0007).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ gitops_project }}
+  namespace: {{ gitops_argocd_namespace }}
+spec:
+  description: La Suite numérique and its prerequisites, from the STARTX helm-repository
+  sourceRepos:
+    - {{ gitops_chart_repo_url }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"

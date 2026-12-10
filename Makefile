@@ -91,7 +91,7 @@ ee-build: ## Build the execution environment, with the collection built from the
 .PHONY: ee-check
 ee-check: ## Print the versions of the tools inside the execution environment
 	$(ENGINE) run --rm $(EE_IMAGE) sh -c 'ansible --version | head -3; ansible-galaxy collection list 2>/dev/null | grep -E "startx|kubernetes"; \
-	  tofu version | head -1; oc version --client | head -1; openshift-install version | head -1; aws --version; python3.14 --version'
+	  tofu version | head -1; oc version --client | head -1; openshift-install version | head -1; helm version --short; aws --version; python3.14 --version'
 	@# Offline proof that an AWS profile mounted as make run does is seen inside the EE (no network, no credential).
 	@tmp=$$(mktemp -d) && printf '[profile lsn-socle-fake]\nregion = eu-west-3\n' > "$$tmp/config" && chmod -R a+rX "$$tmp" && \
 	  $(MAKE) --no-print-directory ee-aws-profile AWS_DIR="$$tmp"; rc=$$?; rm -f "$$tmp/config"; rmdir "$$tmp"; exit $$rc
@@ -141,8 +141,13 @@ test-openshift-install: ## Offline test of the role openshift_install in the EE 
 	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_BASE) tests/openshift_install/test.yml
 
+.PHONY: test-gitops
+test-gitops: ## Offline test of the role gitops in the EE (render, env-file parsing, refusals; no cluster)
+	mkdir -p "$(CACHE_ROOT)"
+	$(NAVIGATOR_BASE) tests/gitops/test.yml
+
 .PHONY: test
-test: test-tofu test-openshift-install ## Every offline role test, in the EE
+test: test-tofu test-openshift-install test-gitops ## Every offline role test, in the EE
 
 .PHONY: clean
 clean: ## Remove build/, .ansible/ and the .terraform folders of extensions/tofu

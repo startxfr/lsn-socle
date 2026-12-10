@@ -1,0 +1,20 @@
+---
+- name: "Refused: {{ test_case.name }}"
+  block:
+    - name: "Run: {{ test_case.name }}"
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+      vars:
+        gitops_action: "{{ test_case.vars.gitops_action | default('render') }}"
+        gitops_root_name: "{{ test_case.vars.gitops_root_name | default('lsn-socle-root') }}"
+        gitops_root_chart_version: "{{ test_case.vars.gitops_root_chart_version | default('0.0.0-test') }}"
+        gitops_output_dir: "{{ test_case.vars.gitops_output_dir | default(socle_output_dir) }}"
+
+    - name: Not reached
+      ansible.builtin.fail:
+        msg: "{{ test_case.name }} was accepted"
+  rescue:
+    - name: "The refusal says why: {{ test_case.msg }}"
+      ansible.builtin.assert:
+        that: (ansible_failed_result.msg | default('') ~ ansible_failed_result.stderr | default('')) is search(test_case.msg)
+        quiet: true

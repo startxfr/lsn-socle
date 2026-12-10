@@ -43,4 +43,6 @@ additional_build_steps:
       LABEL org.opencontainers.image.title="lsn-socle-ee"
       org.opencontainers.image.source="https://github.com/startxfr/lsn-socle"
       org.opencontainers.image.licenses="MIT"
-    - RUN tofu version && oc version --client && openshift-install version && aws --version && ansible-galaxy collection list startx.lasuite_socle
+    - >-
+      RUN tofu version && oc version --client && openshift-install version && helm version --short
+      && aws --version && ansible-galaxy collection list startx.lasuite_socle

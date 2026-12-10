@@ -1,0 +1,54 @@
+---
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - gitops_action in ['render', 'apply']
+      - gitops_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - gitops_root_name not in gitops_reserved_names
+      - gitops_root_name is not search('-valkey-')
+      - gitops_action != 'apply' or gitops_root_chart_version | length > 0
+      - gitops_action != 'apply' or gitops_argocd_chart_version | length > 0
+      - gitops_secrets | rejectattr('name', 'defined') | list | length == 0
+      - gitops_secrets | rejectattr('namespace', 'defined') | list | length == 0
+      - gitops_secrets | rejectattr('env_file', 'defined') | list | length == 0
+    fail_msg: >-
+      Invalid input: the root Application must not take an app name ({{ gitops_reserved_names | join(', ') }})
+      nor <suite>-valkey-* (ADR-0007), apply needs pinned chart versions (socle_gitops.root_chart_version),
+      and each secret needs name, namespace and env_file.
+    quiet: true
+
+- name: Expand the paths (a leading ~ is the host home, ADR-0006)
+  ansible.builtin.set_fact:
+    gitops_output_path: "{{ gitops_output_dir | regex_replace('^~(?=/|$)', gitops_home) }}"
+    gitops_kubeconfig_path: "{{ gitops_kubeconfig | regex_replace('^~(?=/|$)', gitops_home) }}"
+
+- name: Refuse an output directory inside a Git repository (ADR-0004)
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/../tofu/files/refuse-git-path.sh {{ gitops_output_path | quote }}"
+  changed_when: false
+  check_mode: false
+
+- name: Refuse an output directory outside the mounted output root (execution environment, ADR-0006)
+  ansible.builtin.assert:
+    that: >-
+      lookup('ansible.builtin.env', 'LSN_SOCLE_OUTPUT_ROOT') == ''
+      or (gitops_output_path | ansible.builtin.realpath ~ '/').startswith(lookup('ansible.builtin.env', 'LSN_SOCLE_OUTPUT_ROOT') ~ '/')
+    fail_msg: "{{ gitops_output_path }} is outside the output root mounted from the host: its files would be lost."
+    quiet: true
+
+- name: Stop here in check mode
+  when: ansible_check_mode
+  block:
+    - name: Say what check mode covered
+      ansible.builtin.debug:
+        msg: "Check mode: inputs of gitops {{ gitops_action }} for {{ gitops_cluster }} are valid; nothing was run."
+
+    - name: End the role
+      ansible.builtin.meta: end_role
+
+- name: Write the manifests
+  ansible.builtin.import_tasks: render.yml
+
+- name: Apply on the cluster
+  ansible.builtin.include_tasks: apply.yml
+  when: gitops_action == 'apply'

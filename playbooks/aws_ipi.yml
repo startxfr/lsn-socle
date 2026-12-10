@@ -5,7 +5,8 @@
 #                         (apply needs -e tofu_apply_sha256=<printed by plan>)
 #   install-config        writes install-config.yaml from local files only; read it
 #   install               openshift-install create cluster (about 40 to 60 minutes)
-#   prerequisites, check  the suite prerequisites and the read-only checks (WP-0001 T5, T6: planned)
+#   gitops-render, gitops Argo CD and the root Application on helm-repository charts (ADR-0007, WP-0001 T5)
+#   check                 the read-only checks (WP-0001 T6: planned)
 #   destroy-cluster       openshift-install destroy cluster (-e openshift_install_confirm_destroy=<cluster>)
 #   destroy-plan, destroy-apply   remove the OpenTofu resources of the run
 #
@@ -21,6 +22,8 @@
       output: {role: tofu, action: output}
       install-config: {role: openshift_install, action: install-config}
       install: {role: openshift_install, action: install}
+      gitops-render: {role: gitops, action: render}
+      gitops: {role: gitops, action: apply}
       destroy-cluster: {role: openshift_install, action: destroy}
       destroy-plan: {role: tofu, action: plan, destroy: true}
       destroy-apply: {role: tofu, action: apply}
@@ -28,22 +31,22 @@
     - name: Check the step and the environment file
       ansible.builtin.assert:
         that:
-          - socle_step | default('') in aws_ipi_steps or socle_step | default('') in ['prerequisites', 'check']
+          - socle_step | default('') in aws_ipi_steps or socle_step | default('') == 'check'
           - socle_cluster_name is defined and socle_environment is defined
           - socle_aws.account_id is defined and socle_aws.region is defined
           - socle_dns.base_domain is defined
           - socle_openshift.version is defined
           - socle_state.bucket is defined and socle_state.region is defined
         fail_msg: >-
-          Give -e socle_step=<{{ (aws_ipi_steps.keys() | list + ['prerequisites', 'check']) | join('|') }}> and an
+          Give -e socle_step=<{{ (aws_ipi_steps.keys() | list + ['check']) | join('|') }}> and an
           environment file with socle_cluster_name, socle_environment, socle_aws (account_id, region),
           socle_dns.base_domain, socle_openshift.version and socle_state (docs/environment-file.md).
         quiet: true
 
-    - name: Prerequisites and checks are not written yet
+    - name: Checks are not written yet
       ansible.builtin.fail:
-        msg: "The step {{ socle_step }} comes with WP-0001 T5 and T6."
-      when: socle_step in ['prerequisites', 'check']
+        msg: "The step check comes with WP-0001 T6."
+      when: socle_step == 'check'
 
     - name: OpenTofu step
       ansible.builtin.include_role:
@@ -66,3 +69,10 @@
       vars:
         openshift_install_action: "{{ aws_ipi_steps[socle_step].action }}"
       when: aws_ipi_steps[socle_step].role == 'openshift_install'
+
+    - name: Day 2 step
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+      vars:
+        gitops_action: "{{ aws_ipi_steps[socle_step].action }}"
+      when: aws_ipi_steps[socle_step].role == 'gitops'

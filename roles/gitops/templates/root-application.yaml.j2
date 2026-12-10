@@ -1,0 +1,24 @@
+# Written by the role gitops of startx.lasuite_socle (ADR-0007).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ gitops_root_name }}
+  namespace: {{ gitops_argocd_namespace }}
+spec:
+  project: {{ gitops_project }}
+  source:
+    repoURL: {{ gitops_chart_repo_url }}
+    chart: {{ gitops_root_chart }}
+    targetRevision: "{{ gitops_root_chart_version }}"
+    helm:
+      valuesObject:
+        {{ gitops_root_values | to_nice_yaml(indent=2) | indent(8) | trim }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ gitops_argocd_namespace }}
+  syncPolicy:
+    automated:
+      prune: {{ gitops_root_prune | bool | lower }}
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

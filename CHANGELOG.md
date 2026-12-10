@@ -20,3 +20,7 @@ it is written by hand until git-cliff is configured, with the first release.
   ansible-core 2.22, the collection, `kubernetes.core`, pinned OpenTofu, `oc`, `openshift-install`,
   AWS CLI), `ansible-navigator.yml`, `make ee-build`, `ee-check`, `run`; the role tests run in the EE;
   workflow `Execution environment` (build, tests, publication from `devel` to Quay).
+- Role `gitops` (ADR-0007, against placeholders): Argo CD from `cluster-argocd`, the Secrets it must not
+  carry from local `KEY=VALUE` files, an AppProject and a root Application on a pinned helm-repository
+  chart, waits for the Applications and the SuitePlatform; steps `gitops-render` and `gitops` of
+  `aws_ipi.yml`, playbook `gitops.yml`; helm 3.22.2 in the EE; offline test `make test-gitops`.

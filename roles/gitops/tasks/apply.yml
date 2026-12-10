@@ -1,0 +1,95 @@
+---
+- name: Require the kubeconfig
+  ansible.builtin.stat:
+    path: "{{ gitops_kubeconfig_path }}"
+  register: gitops_kubeconfig_stat
+
+- name: Fail without a kubeconfig
+  ansible.builtin.assert:
+    that: gitops_kubeconfig_stat.stat.exists
+    fail_msg: "No kubeconfig at {{ gitops_kubeconfig_path }}: install the cluster first, or set socle_kubeconfig."
+    quiet: true
+
+- name: Install Argo CD with the chart {{ gitops_argocd_chart }}
+  kubernetes.core.helm:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    release_name: "{{ gitops_argocd_release }}"
+    release_namespace: "{{ gitops_argocd_release_namespace }}"
+    create_namespace: true
+    chart_repo_url: "{{ gitops_chart_repo_url }}"
+    chart_ref: "{{ gitops_argocd_chart }}"
+    chart_version: "{{ gitops_argocd_chart_version }}"
+    release_values: "{{ gitops_argocd_values }}"
+    wait: true
+
+- name: Wait for the Argo CD instance
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: argoproj.io/v1beta1
+    kind: ArgoCD
+    name: "{{ gitops_argocd_name }}"
+    namespace: "{{ gitops_argocd_namespace }}"
+  register: gitops_argocd
+  until: (gitops_argocd.resources | default([]) | length > 0) and (gitops_argocd.resources[0].status.phase | default('')) == 'Available'
+  retries: "{{ gitops_wait_retries }}"
+  delay: "{{ gitops_wait_delay }}"
+
+- name: Create the namespaces of the Secrets
+  kubernetes.core.k8s:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: v1
+    kind: Namespace
+    name: "{{ item }}"
+    state: present
+  loop: "{{ gitops_secrets | map(attribute='namespace') | unique | list }}"
+
+- name: Create the Secrets that Argo CD must not carry, from local files
+  ansible.builtin.include_tasks: secret.yml
+  loop: "{{ gitops_secrets }}"
+  loop_control:
+    loop_var: gitops_secret
+    label: "{{ gitops_secret.namespace }}/{{ gitops_secret.name }}"
+
+- name: Apply the AppProject and the root Application
+  kubernetes.core.k8s:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    state: present
+    src: "{{ gitops_output_path }}/gitops/{{ item }}.yaml"
+  loop: [appproject, root-application]
+
+- name: Wait for every Application Healthy and Synced
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: argoproj.io/v1alpha1
+    kind: Application
+    namespace: "{{ gitops_argocd_namespace }}"
+  register: gitops_apps
+  until: >-
+    gitops_apps.resources | length > 0
+    and gitops_apps.resources | rejectattr('status.health.status', 'defined') | list | length == 0
+    and gitops_apps.resources | map(attribute='status.health.status') | reject('equalto', 'Healthy') | list | length == 0
+    and gitops_apps.resources | map(attribute='status.sync.status') | reject('equalto', 'Synced') | list | length == 0
+  retries: "{{ gitops_wait_retries }}"
+  delay: "{{ gitops_wait_delay }}"
+
+- name: Wait for the SuitePlatform
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: lasuite.startx.fr/v1alpha1
+    kind: SuitePlatform
+    name: "{{ gitops_suiteplatform_name }}"
+    namespace: "{{ gitops_suiteplatform_namespace }}"
+  register: gitops_platform
+  until: >-
+    gitops_platform.resources | length > 0
+    and gitops_platform.resources[0].status.conditions | default([])
+        | selectattr('type', 'equalto', 'Available') | selectattr('status', 'equalto', 'True') | list | length > 0
+  retries: "{{ gitops_wait_retries }}"
+  delay: "{{ gitops_wait_delay }}"
+  when: gitops_suiteplatform_name | length > 0
+
+- name: Report
+  ansible.builtin.debug:
+    msg:
+      - "Argo CD and the root Application {{ gitops_root_name }} are healthy on {{ gitops_cluster }}."
+      - "{{ ('SuitePlatform ' ~ gitops_suiteplatform_name ~ ' is Available.') if gitops_suiteplatform_name else 'No SuitePlatform waited for.' }}"

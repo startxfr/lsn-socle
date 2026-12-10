@@ -1,0 +1,42 @@
+---
+# Day 2 on OpenShift and OKD through Argo CD and the STARTX helm-repository (ADR-0007).
+# PLACEHOLDER marks a value to confirm with the helm-repository session (through lsn-main).
+gitops_action: render # render (offline: writes the manifests) | apply
+gitops_home: "{{ lookup('ansible.builtin.env', 'LSN_SOCLE_HOME') | default(lookup('ansible.builtin.env', 'HOME'), true) }}"
+gitops_cluster: "{{ socle_cluster_name }}"
+gitops_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ gitops_cluster) }}"
+# The admin kubeconfig written by the installer, or the one of an existing cluster (path only, ADR-0004).
+gitops_kubeconfig: "{{ socle_kubeconfig | default(gitops_output_dir ~ '/installer/auth/kubeconfig') }}"
+
+# The STARTX helm-repository, its charts pinned at exact versions (never a moving branch).
+gitops_chart_repo_url: "{{ socle_gitops.chart_repo_url | default('https://helm-repository.readthedocs.io/en/latest/repos/21') }}" # PLACEHOLDER
+gitops_argocd_chart: cluster-argocd
+gitops_argocd_chart_version: "{{ socle_gitops.argocd_chart_version | default('21.3.425') }}" # PLACEHOLDER
+gitops_argocd_release: lsn-socle-argocd
+gitops_argocd_release_namespace: "{{ socle_gitops.argocd_release_namespace | default('openshift-gitops') }}" # PLACEHOLDER
+# Values of cluster-argocd. They must make Argo CD track resources by annotation (ADR-0007).
+gitops_argocd_values: "{{ socle_gitops.argocd_values | default({}) }}" # PLACEHOLDER
+# The Argo CD instance that the chart creates, where the AppProject and the Applications live.
+gitops_argocd_namespace: "{{ socle_gitops.argocd_namespace | default('openshift-gitops') }}" # PLACEHOLDER
+gitops_argocd_name: "{{ socle_gitops.argocd_name | default('openshift-gitops') }}" # PLACEHOLDER
+
+# The root Application: one pinned chart that deploys the whole stack (operators, lsn-operator, optional CRs).
+gitops_project: lasuite
+gitops_root_name: lsn-socle-root
+gitops_root_chart: "{{ socle_gitops.root_chart | default('example-lasuite') }}" # PLACEHOLDER
+gitops_root_chart_version: "{{ socle_gitops.root_chart_version | default('') }}" # required by apply
+gitops_root_values: "{{ socle_gitops.root_values | default({}) }}" # PLACEHOLDER
+gitops_root_prune: true
+
+# Secrets Argo CD must not carry, created from local KEY=VALUE files (paths only, ADR-0004), for example
+# [{name: lasuite-s3, namespace: lasuite-dev, env_file: ~/.config/lsn/secrets/lsnsocle-t1-s3.env}].
+gitops_secrets: "{{ socle_gitops.secrets | default([]) }}"
+
+# What to wait for at the end: every Application Healthy and Synced, then this SuitePlatform Available.
+gitops_suiteplatform_name: "{{ socle_gitops.suiteplatform.name | default('') }}"
+gitops_suiteplatform_namespace: "{{ socle_gitops.suiteplatform.namespace | default('') }}"
+gitops_wait_retries: 120
+gitops_wait_delay: 15
+
+# Names an Application must not take: the app resources (tracking collisions, ADR-0007).
+gitops_reserved_names: [docs, drive, messages, filescanner]

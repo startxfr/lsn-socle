@@ -1,0 +1,72 @@
+---
+# Offline test of the role gitops (make test-gitops): render, the env-file parsing, and the refusals.
+# No cluster, no network.
+- name: Test the role gitops
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    test_out: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test-gitops', true) }}"
+    socle_cluster_name: lsnsocle-test
+    socle_output_dir: "{{ test_out }}/cluster"
+    socle_gitops:
+      root_chart_version: 0.0.0-test
+      root_values: {suite: {name: allinone}}
+  tasks:
+    - name: Render
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+      vars:
+        gitops_action: render
+
+    - name: Parse the manifests
+      ansible.builtin.set_fact:
+        test_project: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/gitops/appproject.yaml') | from_yaml }}"
+        test_root: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/gitops/root-application.yaml') | from_yaml }}"
+
+    - name: The root Application is pinned, in its project, and prunes
+      ansible.builtin.assert:
+        that:
+          - test_project.kind == 'AppProject'
+          - test_project.metadata.name == 'lasuite'
+          - test_project.spec.sourceRepos == [test_root.spec.source.repoURL]
+          - test_root.kind == 'Application'
+          - test_root.metadata.name == 'lsn-socle-root'
+          - test_root.spec.project == 'lasuite'
+          - test_root.spec.source.chart == 'example-lasuite'
+          - test_root.spec.source.targetRevision == '0.0.0-test'
+          - test_root.spec.source.helm.valuesObject.suite.name == 'allinone'
+          - test_root.spec.syncPolicy.automated.prune is true
+        quiet: true
+
+    - name: Write a fake KEY=VALUE file
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/fake.env"
+        content: "# comment\nAWS_ACCESS_KEY_ID=FAKEID\n\n AWS_SECRET_ACCESS_KEY = a/b+c=d==\n"
+        mode: "0600"
+
+    - name: Parse it as the role does
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: secret_data.yml
+      vars:
+        gitops_secret: {name: lasuite-s3, namespace: test, env_file: "{{ test_out }}/fake.env"}
+
+    - name: The values are read, a value may hold =
+      ansible.builtin.assert:
+        that:
+          - gitops_secret_data['AWS_ACCESS_KEY_ID'] == 'FAKEID'
+          - gitops_secret_data['AWS_SECRET_ACCESS_KEY'] == 'a/b+c=d=='
+          - gitops_secret_data | length == 2
+        quiet: true
+
+    - name: Refusals
+      ansible.builtin.include_tasks: refused.yml
+      loop:
+        - {name: a root named after an app, vars: {gitops_root_name: drive}, msg: must not take an app name}
+        - {name: a root named like a Valkey, vars: {gitops_root_name: allinone-valkey-yhub}, msg: must not take an app name}
+        - {name: apply without a pinned root chart, vars: {gitops_action: apply, gitops_root_chart_version: ""}, msg: pinned chart versions}
+        - {name: outputs inside a Git repository, vars: {gitops_output_dir: "{{ playbook_dir }}/out"}, msg: inside the Git work tree}
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"

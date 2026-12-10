@@ -1,0 +1,12 @@
+---
+# Day 2 on an existing OpenShift or OKD cluster (ADR-0007): -e socle_step=render|apply, with
+# socle_kubeconfig (a path) in the environment file when the cluster was not installed by aws_ipi.
+#   make run PLAYBOOK=gitops ENV=<environment file> STEP=render
+- name: Day 2 through Argo CD
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  roles:
+    - role: startx.lasuite_socle.gitops
+      vars:
+        gitops_action: "{{ socle_step | default('render') }}"
