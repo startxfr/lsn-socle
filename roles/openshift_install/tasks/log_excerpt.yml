@@ -1,0 +1,16 @@
+---
+# The end of the installer log, safe to print: every line that could carry a secret is dropped
+# (the installer prints the kubeadmin password on success), then at most 30 lines are kept.
+- name: Read the end of the installer log
+  ansible.builtin.command:
+    argv: [tail, -n, "400", "{{ openshift_install_log_path }}"]
+  register: openshift_install_log_tail
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Keep the lines that carry no secret, at most 30
+  ansible.builtin.set_fact:
+    openshift_install_log_excerpt: >-
+      {{ (openshift_install_log_tail.stdout_lines | default([])
+          | reject('search', openshift_install_log_secret_pattern) | list)[-30:] }}

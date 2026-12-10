@@ -162,6 +162,7 @@ test-openshift-install: ## Offline test of the role openshift_install in the EE 
 	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_TEST) tests/openshift_install/test.yml
 	$(NAVIGATOR_TEST) tests/openshift_install/okd.yml
+	$(NAVIGATOR_TEST) tests/openshift_install/log.yml
 
 .PHONY: test-gitops
 test-gitops: ## Offline test of the role gitops in the EE (render, env-file parsing, refusals; no cluster)

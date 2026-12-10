@@ -88,6 +88,9 @@ argument_specs:
         type: int
         default: 7200
         description: Seconds allowed to C(create cluster) and C(destroy cluster).
+      openshift_install_log_secret_pattern:
+        type: str
+        description: Lines of the installer log never printed after a failure (case-insensitive regex).
       openshift_install_confirm_destroy:
         type: str
         default: ""

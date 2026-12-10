@@ -49,5 +49,8 @@ openshift_install_okd_key_fingerprint: 82E40BC298E7F5D2877586FDF23087F7B3AF7E5A 
 openshift_install_cache_dir: "~/.cache/lsn-socle/openshift-install/{{ openshift_install_version }}"
 openshift_install_timeout: 7200
 
+# Lines of the installer log never printed after a failure (lsn-main, 2026-12-10).
+openshift_install_log_secret_pattern: '(?i)(password|passwd|pull.?secret|auths|token|bearer|kubeadmin)'
+
 # destroy runs only when this equals the cluster name, typed by the person.
 openshift_install_confirm_destroy: ""

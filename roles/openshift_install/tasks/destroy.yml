@@ -8,12 +8,26 @@
 - name: Get the pinned installer
   ansible.builtin.include_tasks: installer.yml
 
-- name: Destroy the cluster, logs in the installer directory
-  ansible.builtin.command:
-    argv: ["{{ openshift_install_bin }}", destroy, cluster, --dir, "{{ openshift_install_dir }}", --log-level, info]
-  async: "{{ openshift_install_timeout | int }}"
-  poll: 60
-  changed_when: true
+- name: Destroy the cluster
+  block:
+    - name: Destroy the cluster, logs in the installer directory
+      ansible.builtin.command:
+        argv: ["{{ openshift_install_bin }}", destroy, cluster, --dir, "{{ openshift_install_dir }}", --log-level, info]
+      async: "{{ openshift_install_timeout | int }}"
+      poll: 60
+      changed_when: true
+  rescue:
+    - name: Read the end of the log, without the lines that could hold a secret
+      ansible.builtin.include_tasks: log_excerpt.yml
+      vars:
+        openshift_install_log_path: "{{ openshift_install_dir }}/.openshift_install.log"
+
+    - name: Fail with what the log says
+      ansible.builtin.fail:
+        msg:
+          - "openshift-install destroy cluster failed: run the step again (it resumes). Full log: {{ openshift_install_dir }}/.openshift_install.log"
+          - "Last lines (lines that could hold a secret are left out):"
+          - "{{ openshift_install_log_excerpt }}"
 
 - name: Tell the person what remains
   ansible.builtin.debug:

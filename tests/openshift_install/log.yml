@@ -1,0 +1,62 @@
+---
+# Offline test of the log excerpt printed when an install or a destroy fails: no line that could hold a
+# secret, at most 30 lines, the last lines kept. No network.
+- name: Test the log excerpt of the role openshift_install
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    test_out: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test-log', true) }}"
+    test_secrets: [fake-pw-1, fake-pw-2, fake-pull, fake-auths, fake-token, fake-bearer, fake-kubeadmin, fake-passwd]
+    test_lines: >-
+      {{ range(1, 41) | map('string') | map('regex_replace', '^', 'level=info msg="step ') | map('regex_replace', '$', '"') | list
+         + ['level=info msg="Login to the console with user: \"kubeadmin\", and password: \"fake-pw-1\""',
+            'level=debug msg="PASSWORD=fake-pw-2"',
+            'level=debug msg="using pull-secret fake-pull"',
+            'level=debug msg="{\"auths\": {\"fake-auths\": {}}}"',
+            'level=debug msg="Token: fake-token"',
+            'level=debug msg="Authorization: Bearer fake-bearer"',
+            'level=info msg="KUBEADMIN fake-kubeadmin"',
+            'level=debug msg="htpasswd fake-passwd"',
+            'level=error msg="last error line"'] }}
+  tasks:
+    - name: Create the test directory
+      ansible.builtin.file:
+        path: "{{ test_out }}"
+        state: directory
+        mode: "0700"
+
+    - name: Write a fake installer log
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/.openshift_install.log"
+        content: "{{ test_lines | join('\n') }}\n"
+        mode: "0600"
+
+    - name: Read the excerpt as the role does
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: log_excerpt.yml
+      vars:
+        openshift_install_log_path: "{{ test_out }}/.openshift_install.log"
+
+    - name: No secret, at most 30 lines, the last line kept
+      ansible.builtin.assert:
+        that:
+          - openshift_install_log_excerpt | length <= 30
+          - openshift_install_log_excerpt | length > 0
+          - openshift_install_log_excerpt[-1] is search('last error line')
+          - openshift_install_log_excerpt | select('search', '(?i)(password|passwd|pull.?secret|auths|token|bearer|kubeadmin)') | list | length == 0
+          - test_secrets | select('in', openshift_install_log_excerpt | join('\n')) | list | length == 0
+        quiet: true
+
+    - name: A missing log gives an empty excerpt, not an error
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: log_excerpt.yml
+      vars:
+        openshift_install_log_path: "{{ test_out }}/missing.log"
+
+    - name: Empty excerpt
+      ansible.builtin.assert:
+        that: openshift_install_log_excerpt | length == 0
+        quiet: true

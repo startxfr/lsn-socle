@@ -51,3 +51,5 @@ it is written by hand until git-cliff is configured, with the first release.
 - DNS zone: the delegation in a parent zone of the same account, found by name (`socle_dns.parent_zone`),
   one NS record and nothing else there; offline `tofu test` with a mocked provider (`make tofu-test`, in CI).
 - The lab sub-zone is `lsnsocle.startx.fr` (user decision, WP-0001).
+- `openshift_install`: when `install` or `destroy` fails, the end of the installer log is printed without
+  any line that could hold a secret (at most 30 lines); offline test with a fake log.
