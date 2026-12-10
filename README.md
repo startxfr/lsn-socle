@@ -93,17 +93,20 @@ The suite prerequisites are written once and work on every target, starting with
 | [`lsn-startx-context`](https://github.com/startxfr/lsn-startx-context) | Coordination of the STARTX work on La Suite numérique: rules, roadmap, decisions ([ADR-0024](https://github.com/startxfr/lsn-startx-context/blob/main/docs/adr/ADR-0024-lsn-socle.md) records this project) |
 | [`suitenumerique`](https://github.com/suitenumerique) | The upstream projects of La Suite numérique |
 
+## Documentation
+
+| Page | What it says |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | How the parts fit: environment file, playbooks, roles, state, outputs |
+| [docs/compatibility.md](docs/compatibility.md) | Targets, versions and status of each (all planned for now) |
+| [docs/glossary.md](docs/glossary.md) | The terms used here (SNO, IPI, ABI, SCC, CNPG, …) |
+| [docs/adr](docs/adr/README.md), [docs/wp](docs/wp/README.md) | Decisions and planned work |
+
 ## Contributing
 
-- Offline checks: `make check` (ansible-lint, `ansible-test sanity`, `tofu fmt` and
-  `tofu validate` without a backend), the same as the `Checks` workflow; `make help` lists the
-  targets. Nothing in it calls a cloud or a cluster.
-- The work happens on the `devel` branch; `main` receives the reviewed releases.
-- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)
-  (`feat(aws): …`, `docs(adr): …`), in English, signed.
-- Decisions are recorded as ADRs in `docs/adr/`, planned work as WPs in `docs/wp/`.
-- Never commit a credential, a pull secret or a kubeconfig. A secret-scanning pre-commit hook is
-  used by the STARTX team.
+See [CONTRIBUTING.md](CONTRIBUTING.md): `devel` branch, `make check` (offline checks, the same as
+CI), signed Conventional Commits, no secret in the repository. Report a security flaw as
+[SECURITY.md](SECURITY.md) says, never in a public issue.
 
 ## Licence
 
