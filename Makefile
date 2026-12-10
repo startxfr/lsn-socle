@@ -108,6 +108,10 @@ ee-build: ## Build the execution environment, with the collection built from the
 ee-pull: ## Pull the published execution environment, pinned by digest (make run pulls it too when missing)
 	$(ENGINE) pull $(EE_PUBLISHED)
 
+.PHONY: ee-pin
+ee-pin: ## Propose the digest of the published devel image as the pin of ansible-navigator.yml (prints the diff, never commits)
+	sh ee/pin.sh $(PIN_ARGS)
+
 .PHONY: ee-check
 ee-check: ## Print the versions of the tools inside the execution environment (EE_IMAGE=$(EE_LOCAL) for a local build)
 	$(ENGINE) run --rm $(EE_IMAGE) sh -c 'ansible --version | head -3; ansible-galaxy collection list 2>/dev/null | grep -E "startx|kubernetes"; \

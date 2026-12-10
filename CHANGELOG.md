@@ -64,3 +64,5 @@ it is written by hand until git-cliff is configured, with the first release.
   next to the outputs after a failed install and a destroy, for `teardown-check`.
 - Role `tofu`: actions `state-list` (read-only) and `unlock` (a stale lock, only with its ID typed twice); steps
   `tofu-state-list` and `tofu-unlock` of `aws_ipi.yml`, `state-list` and `unlock` of `state_bucket.yml` and `dns_zone.yml`.
+- `make ee-pin` (`ee/pin.sh`): proposes the digest of the published `devel` image as the pin, names its
+  `devel-<sha12>` tag, prints the diff; never commits.
