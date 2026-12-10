@@ -25,6 +25,10 @@ SECRETS_DIR     ?= $(HOME)/.config/lsn/secrets
 AWS_DIR         ?= $(HOME)/.aws
 NAVIGATOR_LOG   ?= $(CACHE_ROOT)/ansible-navigator.log
 NAVIGATOR_BASE   = $(NAVIGATOR) run --eei $(EE_IMAGE) --lf $(NAVIGATOR_LOG)
+# AWS profiles inside the EE, where HOME is /root (ADR-0006): the files by environment variable at the
+# host path, and the whole directory at /root/.aws too, for the SSO token cache (no variable for it).
+AWS_MOUNTS       = $(if $(wildcard $(AWS_DIR)),--eev "$(AWS_DIR):$(AWS_DIR):ro" --eev "$(AWS_DIR):/root/.aws:ro" \
+                     --senv "AWS_CONFIG_FILE=$(AWS_DIR)/config" --senv "AWS_SHARED_CREDENTIALS_FILE=$(AWS_DIR)/credentials")
 
 # make run arguments
 PLAYBOOK ?=
@@ -88,6 +92,17 @@ ee-build: ## Build the execution environment, with the collection built from the
 ee-check: ## Print the versions of the tools inside the execution environment
 	$(ENGINE) run --rm $(EE_IMAGE) sh -c 'ansible --version | head -3; ansible-galaxy collection list 2>/dev/null | grep -E "startx|kubernetes"; \
 	  tofu version | head -1; oc version --client | head -1; openshift-install version | head -1; aws --version; python3.14 --version'
+	@# Offline proof that an AWS profile mounted as make run does is seen inside the EE (no network, no credential).
+	@tmp=$$(mktemp -d) && printf '[profile lsn-socle-fake]\nregion = eu-west-3\n' > "$$tmp/config" && chmod -R a+rX "$$tmp" && \
+	  $(MAKE) --no-print-directory ee-aws-profile AWS_DIR="$$tmp"; rc=$$?; rm -f "$$tmp/config"; rmdir "$$tmp"; exit $$rc
+
+.PHONY: ee-aws-profile
+ee-aws-profile: # used by ee-check: the fake profile must be found by its file variable and under /root/.aws
+	@$(NAVIGATOR) exec --eei $(EE_IMAGE) --lf $(NAVIGATOR_LOG) $(AWS_MOUNTS) -- \
+	  'aws configure list --profile lsn-socle-fake | grep -q "eu-west-3" && \
+	   env -u AWS_CONFIG_FILE -u AWS_SHARED_CREDENTIALS_FILE aws configure list --profile lsn-socle-fake | grep -q "eu-west-3" && \
+	   echo "AWS profile mounts: ok (by AWS_CONFIG_FILE and by /root/.aws)"' \
+	  || { echo "AWS profile mounts: the fake profile is not seen inside the EE" >&2; exit 1; }
 
 .PHONY: run
 run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|tofu> ENV=<file> STEP=<step> [SHA=<sha256>]
@@ -96,13 +111,19 @@ run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|t
 	@test -f "$(ENV_FILE)" || { echo "no environment file $(ENV_FILE)" >&2; exit 2; }
 	@# First line of ADR-0004: on the host, where the Git repositories are visible; the roles check again.
 	sh roles/tofu/files/refuse-git-path.sh "$(OUTPUT_ROOT)"
+	@# Fail early on missing or expired AWS credentials (an SSO token cannot be refreshed through a
+	@# read-only mount). A read-only call, on the host, skipped in check mode.
+	@if [ -n "$$AWS_PROFILE" ] && ! printf '%s' "$(EXTRA)" | grep -q -- '--check'; then \
+	  aws sts get-caller-identity --query Account --output text >/dev/null 2>&1 || { \
+	    echo "AWS profile '$$AWS_PROFILE' has no valid credentials on this host." >&2; \
+	    echo "For an SSO profile, run first: aws sso login --profile $$AWS_PROFILE" >&2; exit 2; }; fi
 	mkdir -p "$(OUTPUT_ROOT)" "$(CACHE_ROOT)"
 	$(NAVIGATOR_BASE) $(COLLECTION_NS).$(COLLECTION_NAME).$(PLAYBOOK) \
 	  --eev "$(ENV_FILE):$(ENV_FILE):ro" \
 	  --eev "$(OUTPUT_ROOT):$(OUTPUT_ROOT):rw" \
 	  --eev "$(CACHE_ROOT):$(CACHE_ROOT):rw" \
 	  $(if $(wildcard $(SECRETS_DIR)),--eev "$(SECRETS_DIR):$(SECRETS_DIR):ro") \
-	  $(if $(wildcard $(AWS_DIR)),--eev "$(AWS_DIR):$(AWS_DIR):ro") \
+	  $(AWS_MOUNTS) \
 	  --senv "LSN_SOCLE_HOME=$(HOME)" \
 	  --senv "LSN_SOCLE_OUTPUT_ROOT=$(OUTPUT_ROOT)" \
 	  -e "@$(ENV_FILE)" -e "socle_step=$(STEP)" \

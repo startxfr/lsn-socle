@@ -48,7 +48,12 @@ with podman, and ansible-navigator handles the mounts, the environment and the o
 - **`make run PLAYBOOK=... ENV=... STEP=... [SHA=...]`** is the entry point for a person. It mounts, at
   the same absolute paths so that printed paths stay valid on the host:
   - the environment file, read-only;
-  - `~/.config/lsn/secrets/` and `~/.aws/`, read-only, when they exist;
+  - `~/.config/lsn/secrets/` and `~/.aws/`, read-only, when they exist. As `HOME` is `/root` in the
+    container, `~/.aws/` is also mounted at `/root/.aws` (the SSO token cache has no environment
+    variable), and `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` point to the host path.
+    `make ee-check` proves both with a fake profile, offline. A read-only mount cannot refresh an
+    SSO token: `make run` checks the profile on the host first (a read-only `sts
+    get-caller-identity`, skipped with `--check`) and asks for `aws sso login --profile <p>`;
   - `~/.local/share/lsn-socle/` (outputs) and `~/.cache/lsn-socle/` (installer cache), read-write.
 
   It also passes the host home as `LSN_SOCLE_HOME`: the roles expand a leading `~` with it, so the
@@ -78,3 +83,6 @@ with podman, and ansible-navigator handles the mounts, the environment and the o
 - Bad: a change of a role needs an image rebuild before a run or a test.
 - Bad: bigger downloads on the first build (about 1 GiB of tools and image).
 - Follow-up: WP-0001 T2b builds it, before the first run by the user (T3).
+- Next step: once `quay.io/startx_lsn/lsn-socle-ee` exists, `ansible-navigator.yml` pins the
+  published image by digest instead of `localhost/lsn-socle-ee:dev`, and a person pulls it instead
+  of building it.
