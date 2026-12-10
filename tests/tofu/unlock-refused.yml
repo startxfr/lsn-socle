@@ -1,0 +1,19 @@
+---
+- name: "Refused: unlock id={{ test_case.id }} confirm={{ test_case.confirm }}"
+  block:
+    - name: Unlock
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.tofu
+      vars:
+        tofu_action: unlock
+        tofu_unlock_id: "{{ test_case.id }}"
+        tofu_unlock_confirm: "{{ test_case.confirm }}"
+
+    - name: Not reached
+      ansible.builtin.fail:
+        msg: an unlock without a matching confirmation was accepted
+  rescue:
+    - name: The refusal names the confirmation
+      ansible.builtin.assert:
+        that: ansible_failed_result.msg | default('') is search('tofu_unlock_confirm')
+        quiet: true

@@ -4,7 +4,8 @@
 #   -e socle_step=bootstrap-plan    plan the bucket on a local state (outside every Git repository)
 #   -e socle_step=bootstrap-apply   apply that plan:  -e tofu_apply_sha256=<printed by the plan>
 #   -e socle_step=migrate           move the local state into the bucket itself
-# Later changes of the bucket: -e socle_step=plan, then apply, on the state in the bucket.
+# Later changes of the bucket: -e socle_step=plan, then apply, on the state in the bucket; state-list and
+# unlock (-e tofu_unlock_id=<id> -e tofu_unlock_confirm=<id>) for the state itself.
 #
 #   ansible-playbook startx.lasuite_socle.state_bucket -e @<environment>.yml -e socle_step=bootstrap-plan
 - name: State bucket of the environment
@@ -19,6 +20,8 @@
       plan: {action: plan, backend: s3}
       apply: {action: apply, backend: s3}
       output: {action: output, backend: s3}
+      state-list: {action: state-list, backend: s3}
+      unlock: {action: unlock, backend: s3}
   pre_tasks:
     - name: Check the step and the environment file
       ansible.builtin.assert:

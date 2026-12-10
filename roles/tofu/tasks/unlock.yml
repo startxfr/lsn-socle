@@ -1,0 +1,7 @@
+---
+# A run that died mid-apply can leave its lock file in the state bucket; the next plan then waits and
+# fails with "Error acquiring the state lock" and the lock ID. Make sure no other run is going on first.
+- name: Remove the lock {{ tofu_unlock_id }}
+  ansible.builtin.command:
+    argv: ["{{ tofu_binary }}", "-chdir={{ tofu_root_dir }}", force-unlock, -force, "{{ tofu_unlock_id }}"]
+  changed_when: true

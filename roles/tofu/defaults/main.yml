@@ -7,7 +7,7 @@ tofu_cluster: "{{ socle_cluster_name }}"
 tofu_environment: "{{ socle_environment }}"
 # The OpenTofu root to run, relative to tofu_source_dir: targets/<target>.
 tofu_target: "{{ socle_target }}"
-tofu_action: plan # plan | apply | output
+tofu_action: plan # plan | apply | output | state-list | unlock
 tofu_destroy: false # with plan: write a destroy plan
 
 # Where the OpenTofu code comes from (the collection), and where it runs (outside every Git repository).
@@ -33,6 +33,10 @@ tofu_init_extra_args: []
 
 # apply runs only the saved plan whose SHA-256 the person copies from the plan step.
 tofu_apply_sha256: ""
+
+# unlock removes a stale lock (a run that died mid-apply): only with its ID, typed twice.
+tofu_unlock_id: ""
+tofu_unlock_confirm: ""
 
 tofu_binary: tofu
 tofu_min_version: "1.10.0"

@@ -13,6 +13,8 @@
 #   destroy-cluster       openshift-install destroy cluster (-e openshift_install_confirm_destroy=<cluster>)
 #   destroy-plan, destroy-apply   remove the OpenTofu resources of the run
 #   teardown-check        read-only: nothing of the cluster left, the environment zone and its delegation intact
+#   tofu-state-list, tofu-unlock   the OpenTofu state of the run: list it, or remove a stale lock
+#                         (-e tofu_unlock_id=<id> -e tofu_unlock_confirm=<id>)
 #
 #   ansible-playbook startx.lasuite_socle.aws_ipi -e @<environment>.yml -e socle_step=plan
 - name: OpenShift IPI on AWS
@@ -38,6 +40,8 @@
       destroy-plan: {role: tofu, action: plan, destroy: true}
       destroy-apply: {role: tofu, action: apply}
       teardown-check: {role: teardown_check, action: check}
+      tofu-state-list: {role: tofu, action: state-list}
+      tofu-unlock: {role: tofu, action: unlock}
   tasks:
     - name: Check the step and the environment file
       ansible.builtin.assert:

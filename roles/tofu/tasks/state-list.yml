@@ -1,0 +1,10 @@
+---
+- name: List the resources in the state (read-only)
+  ansible.builtin.command:
+    argv: ["{{ tofu_binary }}", "-chdir={{ tofu_root_dir }}", state, list]
+  register: tofu_state_list
+  changed_when: false
+
+- name: Show them
+  ansible.builtin.debug:
+    msg: "{{ tofu_state_list.stdout_lines | default([]) }}"

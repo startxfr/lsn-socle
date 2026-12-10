@@ -88,6 +88,27 @@
           - tofu_outputs.cluster == 'lsnsocle-test'
           - "'token' not in tofu_outputs"
 
+    - name: List the state
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.tofu
+      vars:
+        tofu_action: state-list
+
+    - name: The applied resource is in the state
+      ansible.builtin.assert:
+        that: "'terraform_data.run' in tofu_state_list.stdout_lines"
+        quiet: true
+
+    - name: Unlock without its ID, or with a different confirmation, is refused
+      ansible.builtin.include_tasks: unlock-refused.yml
+      loop:
+        - {id: "", confirm: ""}
+        - {id: 0a1b2c3d, confirm: ""}
+        - {id: 0a1b2c3d, confirm: 0a1b2c3e}
+      loop_control:
+        loop_var: test_case
+        label: "id={{ test_case.id }} confirm={{ test_case.confirm }}"
+
     - name: A second apply of the same plan is refused
       block:
         - name: Apply the same SHA-256 again

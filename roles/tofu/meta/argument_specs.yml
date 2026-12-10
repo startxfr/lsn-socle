@@ -22,7 +22,7 @@ argument_specs:
         description: Root to run, relative to O(tofu_source_dir), for example C(targets/aws-ipi).
       tofu_action:
         type: str
-        choices: [plan, apply, output]
+        choices: [plan, apply, output, state-list, unlock]
         default: plan
         description: Step to run.
       tofu_destroy:
@@ -72,6 +72,14 @@ argument_specs:
         type: str
         default: ""
         description: SHA-256 of the saved plan, printed by the C(plan) step. C(apply) refuses any other plan.
+      tofu_unlock_id:
+        type: str
+        default: ""
+        description: "ID of a stale state lock (printed by the failing run); required by C(unlock)."
+      tofu_unlock_confirm:
+        type: str
+        default: ""
+        description: Must equal O(tofu_unlock_id) for C(unlock) to run.
       tofu_binary:
         type: str
         default: tofu

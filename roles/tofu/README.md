@@ -8,6 +8,8 @@ on the controller. Each call runs one step; a person runs each of them ([ADR-000
 | `plan` | `init`, then `plan` to a saved file, its text (`lsn-socle.tfplan.txt`) and its SHA-256. With `tofu_destroy: true`, a destroy plan. |
 | `apply` | Applies the saved plan **only if** `tofu_apply_sha256` is its SHA-256, then removes it and shows the outputs. |
 | `output` | The non-sensitive outputs, as the fact `tofu_outputs`. |
+| `state-list` | Lists the resources in the state (read-only). |
+| `unlock` | Removes a stale lock of the state, only with `tofu_unlock_id` and the same value in `tofu_unlock_confirm`. |
 
 - The code is copied from `extensions/tofu/` into `<output dir>/tofu/` and runs there, so the
   installed collection stays read-only. The output directory (default
