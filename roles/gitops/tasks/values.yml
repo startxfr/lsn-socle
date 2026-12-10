@@ -1,0 +1,15 @@
+---
+# The Helm values of the two passes of cluster-argocd (ADR-0007). gitops_operator_adopted is true when the
+# cluster already has a GitOps operator Subscription that this release did not create: the chart then
+# leaves the operator alone.
+- name: Compute the values of the two passes
+  ansible.builtin.set_fact:
+    gitops_helm_pass1: >-
+      {{ (gitops_pass1_values if not gitops_operator_adopted | bool
+          else {'operator': {'enabled': false}, 'project': gitops_pass1_values.project})
+         | combine(gitops_argocd_values, recursive=true) }}
+    gitops_helm_pass2: >-
+      {{ (gitops_pass1_values if not gitops_operator_adopted | bool
+          else {'operator': {'enabled': false}, 'project': gitops_pass1_values.project})
+         | combine(gitops_pass2_values, recursive=true)
+         | combine(gitops_argocd_values, recursive=true) }}

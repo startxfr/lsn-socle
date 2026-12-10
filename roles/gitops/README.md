@@ -7,11 +7,14 @@ lsn-socle bootstraps Argo CD and one root Application; Argo CD installs the oper
 | `gitops_action` | What it does | Touches the cluster |
 |---|---|---|
 | `render` | Writes the AppProject and the root Application to `<output dir>/gitops/`. | no |
-| `apply` | `render`, then installs the chart `cluster-argocd` (pinned), waits for Argo CD, creates the Secrets Argo CD must not carry from local `KEY=VALUE` files, applies the manifests, waits for every Application `Healthy` and `Synced`, then for the `SuitePlatform` `Available`. | yes |
+| `apply` | `render`; then **pass 1** of `cluster-argocd`: the OpenShift GitOps operator in its own namespace (created by the role), Automatic, pinned (`gitops-1.22`, `v1.22.6`), no infra nodeSelector by default; wait for the CSV and the `ArgoCD` CRD; **pass 2**: the `ArgoCD` instance (takes over the default `openshift-gitops`), tracking by annotation. A GitOps Subscription that this release did not create is **adopted**: pass 1 installs no second one. Then the Secrets Argo CD must not carry, the manifests, and the waits (Applications `Healthy` and `Synced`, `SuitePlatform` `Available`). | yes |
 
-- **Placeholders:** the chart repository, the root chart (`example-lasuite`), the chart versions and
-  the values are marked `PLACEHOLDER` in [defaults/main.yml](defaults/main.yml) until the
-  helm-repository session confirms them. `apply` refuses to run without a pinned root chart version.
+- **Two passes:** Helm validates the `ArgoCD` kind before OLM has created its CRD, so the operator
+  comes first (helm-hachley, 2026-12-10).
+- **Root Application:** `cluster-argocd` again, with `values-aoa-lasuite.yaml` and the parameters of
+  the stack. Still `PLACEHOLDER` in [defaults/main.yml](defaults/main.yml): the chart version that ships
+  those values, the keys of the parameters, and the tracking key. `apply` refuses to run without a
+  pinned chart version.
 - **Tracking:** the values of `cluster-argocd` must make Argo CD track by annotation, and the root
   Application is never named after an app (`docs`, `drive`, `messages`, `filescanner`) nor
   `<suite>-valkey-*`: the app charts set `app.kubernetes.io/instance`, the default tracking label.

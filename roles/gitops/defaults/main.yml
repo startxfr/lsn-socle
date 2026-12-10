@@ -8,23 +8,59 @@ gitops_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clus
 # The admin kubeconfig written by the installer, or the one of an existing cluster (path only, ADR-0004).
 gitops_kubeconfig: "{{ socle_kubeconfig | default(gitops_output_dir ~ '/installer/auth/kubeconfig') }}"
 
-# The STARTX helm-repository, its charts pinned at exact versions (never a moving branch).
-gitops_chart_repo_url: "{{ socle_gitops.chart_repo_url | default('https://helm-repository.readthedocs.io/en/latest/repos/21') }}" # PLACEHOLDER
+# The STARTX helm-repository release index (helm-hachley, 2026-12-10), charts pinned at exact versions.
+gitops_chart_repo_url: "{{ socle_gitops.chart_repo_url | default('https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable') }}"
 gitops_argocd_chart: cluster-argocd
-gitops_argocd_chart_version: "{{ socle_gitops.argocd_chart_version | default('21.3.425') }}" # PLACEHOLDER
+# The version that ships values-aoa-lasuite.yaml (also the root chart below).
+gitops_argocd_chart_version: "{{ socle_gitops.argocd_chart_version | default('') }}" # PLACEHOLDER, required by apply
 gitops_argocd_release: lsn-socle-argocd
-gitops_argocd_release_namespace: "{{ socle_gitops.argocd_release_namespace | default('openshift-gitops') }}" # PLACEHOLDER
-# Values of cluster-argocd. They must make Argo CD track resources by annotation (ADR-0007).
-gitops_argocd_values: "{{ socle_gitops.argocd_values | default({}) }}" # PLACEHOLDER
-# The Argo CD instance that the chart creates, where the AppProject and the Applications live.
-gitops_argocd_namespace: "{{ socle_gitops.argocd_namespace | default('openshift-gitops') }}" # PLACEHOLDER
-gitops_argocd_name: "{{ socle_gitops.argocd_name | default('openshift-gitops') }}" # PLACEHOLDER
+gitops_argocd_release_namespace: openshift-gitops
+# The Argo CD instance: the operator creates openshift-gitops in openshift-gitops; pass 2 takes it over.
+gitops_argocd_namespace: openshift-gitops
+gitops_argocd_name: openshift-gitops
 
-# The root Application: one pinned chart that deploys the whole stack (operators, lsn-operator, optional CRs).
+# The OpenShift GitOps operator, installed by pass 1 in its own namespace (not openshift-operators: no
+# InstallPlan shared with a Manual Subscription), Automatic, startingCSV <package>.<version>.
+gitops_operator_package: openshift-gitops-operator
+gitops_operator_namespace: openshift-gitops-operator
+gitops_operator_channel: "{{ socle_gitops.operator_channel | default('gitops-1.22') }}"
+gitops_operator_version: "{{ socle_gitops.operator_version | default('v1.22.6') }}"
+# The chart's default puts the operator on infra nodes: Pending on a cluster without them (SNO, compact).
+gitops_operator_infra_nodes: "{{ socle_gitops.operator_infra_nodes | default(false) }}"
+# Values of cluster-argocd, rendered and checked by helm-hachley (2026-12-10).
+gitops_pass1_values:
+  operator:
+    enabled: true
+    subscription:
+      namespace: "{{ gitops_operator_namespace }}"
+      version: "{{ gitops_operator_version }}"
+      operator:
+        channel: "{{ gitops_operator_channel }}"
+        csv: "{{ gitops_operator_package }}"
+        installPlanApproval: Automatic
+        config:
+          infra: "{{ gitops_operator_infra_nodes | bool }}"
+    operatorGroup:
+      enabled: true
+      namespace: "{{ gitops_operator_namespace }}"
+      target: all-ns
+  project:
+    enabled: true
+# Pass 2 adds the ArgoCD instance, tracking resources by annotation (ADR-0007).
+gitops_pass2_values:
+  argocd:
+    enabled: true
+    resourceTrackingMethod: annotation # PLACEHOLDER: key planned in cluster-argocd, ignored until it exists
+# More values for both passes, from the environment file (merged last).
+gitops_argocd_values: "{{ socle_gitops.argocd_values | default({}) }}"
+
+# The root Application: cluster-argocd again, with the "app of apps" values of the suite.
 gitops_project: lasuite
 gitops_root_name: lsn-socle-root
-gitops_root_chart: "{{ socle_gitops.root_chart | default('example-lasuite') }}" # PLACEHOLDER
-gitops_root_chart_version: "{{ socle_gitops.root_chart_version | default('') }}" # required by apply
+gitops_root_chart: "{{ socle_gitops.root_chart | default(gitops_argocd_chart) }}"
+gitops_root_chart_version: "{{ socle_gitops.root_chart_version | default(gitops_argocd_chart_version) }}" # required by apply
+gitops_root_value_files: "{{ socle_gitops.root_value_files | default(['values-aoa-lasuite.yaml']) }}"
+# Parameters of the stack: domain, namespaces, S3 Secret name, SuitePlatform name (keys to come with the draft).
 gitops_root_values: "{{ socle_gitops.root_values | default({}) }}" # PLACEHOLDER
 gitops_root_prune: true
 
@@ -33,8 +69,8 @@ gitops_root_prune: true
 gitops_secrets: "{{ socle_gitops.secrets | default([]) }}"
 
 # What to wait for at the end: every Application Healthy and Synced, then this SuitePlatform Available.
+# SuitePlatform is cluster-scoped: a name, no namespace.
 gitops_suiteplatform_name: "{{ socle_gitops.suiteplatform.name | default('') }}"
-gitops_suiteplatform_namespace: "{{ socle_gitops.suiteplatform.namespace | default('') }}"
 gitops_wait_retries: 120
 gitops_wait_delay: 15
 

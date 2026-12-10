@@ -1,0 +1,12 @@
+---
+- name: "Adoption: {{ test_case.name }}"
+  ansible.builtin.include_role:
+    name: startx.lasuite_socle.gitops
+    tasks_from: adoption.yml
+  vars:
+    gitops_subscriptions: {resources: "{{ test_case.subs }}"}
+
+- name: "Adopted is {{ test_case.adopted }}"
+  ansible.builtin.assert:
+    that: gitops_operator_adopted | bool == test_case.adopted
+    quiet: true

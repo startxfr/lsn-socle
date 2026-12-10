@@ -32,27 +32,40 @@ Chosen option 2.
   plus upstream charts, to revisit when the first Kubernetes target comes.
 - **lsn-socle's part, in Ansible with `kubernetes.core`, in the EE** (role `gitops`, replacing the
   planned `prerequisites` role):
-  1. install the chart `cluster-argocd`, pinned (the OpenShift GitOps operator and its `ArgoCD`
-     resource), and wait until it is ready;
+  1. install the chart `cluster-argocd`, pinned, in **two passes**, because Helm validates the
+     `ArgoCD` kind before OLM has created its CRD (helm-hachley, 2026-12-10):
+     - pass 1: the OpenShift GitOps operator, `Automatic`, channel `gitops-1.22`, `startingCSV`
+       `openshift-gitops-operator.v1.22.6`, in its own namespace `openshift-gitops-operator`
+       (created by the role: the chart does not; never `openshift-operators`, where it would share an
+       InstallPlan with a Manual Subscription), without the infra nodeSelector of the chart's default
+       (`config.infra: false`, an environment setting; a cluster without infra nodes, SNO or compact,
+       would leave the operator Pending); then wait for the CSV `Succeeded` and the CRD;
+     - pass 2: the `ArgoCD` instance, which takes over the default `openshift-gitops` created by the
+       operator, tracking resources by annotation;
+     - a cluster that already has a GitOps operator Subscription that this release did not create
+       (the STARTX lab has one) keeps it: the role **adopts** it and pass 1 installs no second
+       Subscription for the same package;
   2. create the Secrets that Argo CD must never carry: the S3 Secret `lasuite-s3` from the local
      files of [ADR-0004](ADR-0004-secrets-and-who-runs-what.md), and repository credentials if any;
-  3. apply one `AppProject` and one root `Application` pointing to a pinned chart of helm-repository
-     that deploys the whole stack (`example-lasuite`, or an "app of apps" values file of
-     `cluster-argocd`);
+  3. apply one `AppProject` and one root `Application`: the chart `cluster-argocd` again, at the
+     pinned version that ships `values-aoa-lasuite.yaml`, with that value file and a few parameters
+     (domain, namespaces, S3 Secret name, SuitePlatform name);
   4. wait for health: every `Application` `Healthy`, then the `SuitePlatform` `Available`.
 - **Charts** (helm-repository, GPL-3.0, written by the user's helm-repository session, not by
-  lsn-socle): the existing `cluster-argocd`, `cluster-certmanager`, `cluster-cloudnativedb` and
-  `cluster-rhbk`; new ones: `cluster-opensearch` (operator, SCC `lsn-opensearch`, Tuned profile),
-  `cluster-lasuite` (the `CatalogSource` and `Subscription` of `lsn-operator`, optionally a
-  `SuitePlatform` and a `Suite`, with health checks), and the root chart. Sources are `chart:`
-  references at exact versions, never moving Git branches.
+  lsn-socle), from its release index `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable`:
+  the existing `cluster-argocd`, `cluster-certmanager`, `cluster-cloudnativedb` and `cluster-rhbk`;
+  new ones: `cluster-opensearch` (operator, SCC `lsn-opensearch`, Tuned profile), `cluster-lasuite`
+  (the `CatalogSource` and `Subscription` of `lsn-operator`, optionally a `SuitePlatform` and a
+  `Suite`, with health checks), and `values-aoa-lasuite.yaml` in `cluster-argocd`. Sources are
+  `chart:` references at exact versions, never moving Git branches.
 - **Versions:** OLM `Subscription`s with `installPlanApproval: Automatic` and a `startingCSV`; the
   `CatalogSource` of `lsn-operator` is pinned by digest, which fixes its version.
 - **Licence:** the GPL charts are consumed at run time; their templates are never copied into
   lsn-socle, whose code stays MIT.
-- **Until the charts exist**, the role is written against placeholders (chart repository, names,
-  versions, root values) kept in its defaults and in the environment file; the helm-repository
-  session gives the real values through lsn-main.
+- **Still placeholders** (2026-12-10), in the role defaults and the environment file: the version of
+  `cluster-argocd` that ships `values-aoa-lasuite.yaml`, the keys of its parameters, and the value
+  that sets tracking by annotation (planned `argocd.resourceTrackingMethod`; a consumer that sets
+  `argocd.spec` replaces the whole spec and must set the field there).
 - **The `check` role stays:** read-only checks of the cluster against `lsn-operator`'s
   compatibility matrix, after the bootstrap.
 

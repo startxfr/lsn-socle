@@ -82,7 +82,10 @@ installs and a `Suite` becomes available.
       `gitops` of `aws_ipi.yml`. *(lsn-socle, 2 d; the charts are not ours)*
       Code done 2026-12-10 against placeholders, not run: role `gitops` (`render` offline,
       `apply`), steps `gitops-render` and `gitops` of `aws_ipi.yml`, playbook `gitops.yml` for an
-      existing cluster, helm 3.22.2 in the EE, offline test `make test-gitops`.
+      existing cluster, helm 3.22.2 in the EE, offline test `make test-gitops`. Then the answers of
+      helm-hachley: S3 release index, two passes, operator `gitops-1.22` / `v1.22.6` Automatic in
+      `openshift-gitops-operator` (created by the role), `config.infra: false`, adoption of an existing
+      GitOps Subscription, root = `cluster-argocd` with `values-aoa-lasuite.yaml`.
 - [ ] **T6 `check` role.** The read-only checks of `preflight.sh`, plus the cluster
       requirements of lsn-operator `compatibility.md` and the health of the Argo CD `Application`s; tried read-only on the lab `lsnsno`
       with the lab kubeconfig rules. *(lsn-socle, 2 d)*

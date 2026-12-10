@@ -10,7 +10,7 @@
     socle_cluster_name: lsnsocle-test
     socle_output_dir: "{{ test_out }}/cluster"
     socle_gitops:
-      root_chart_version: 0.0.0-test
+      argocd_chart_version: 0.0.0-test
       root_values: {suite: {name: allinone}}
   tasks:
     - name: Render
@@ -33,8 +33,10 @@
           - test_root.kind == 'Application'
           - test_root.metadata.name == 'lsn-socle-root'
           - test_root.spec.project == 'lasuite'
-          - test_root.spec.source.chart == 'example-lasuite'
+          - test_root.spec.source.chart == 'cluster-argocd'
           - test_root.spec.source.targetRevision == '0.0.0-test'
+          - test_root.spec.source.helm.valueFiles == ['values-aoa-lasuite.yaml']
+          - test_root.spec.source.repoURL == 'https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable'
           - test_root.spec.source.helm.valuesObject.suite.name == 'allinone'
           - test_root.spec.syncPolicy.automated.prune is true
         quiet: true
@@ -58,6 +60,65 @@
           - gitops_secret_data['AWS_ACCESS_KEY_ID'] == 'FAKEID'
           - gitops_secret_data['AWS_SECRET_ACCESS_KEY'] == 'a/b+c=d=='
           - gitops_secret_data | length == 2
+        quiet: true
+
+    - name: Adoption of an existing GitOps operator
+      ansible.builtin.include_tasks: adoption-case.yml
+      loop:
+        - {name: no Subscription, subs: [], adopted: false}
+        - name: the Subscription of this release
+          subs:
+            - metadata: {name: s, namespace: openshift-gitops-operator, annotations: {meta.helm.sh/release-name: lsn-socle-argocd}}
+              spec: {name: openshift-gitops-operator}
+          adopted: false
+        - name: a Subscription made by hand (the lab)
+          subs: [{metadata: {name: s, namespace: openshift-gitops-operator}, spec: {name: openshift-gitops-operator}}]
+          adopted: true
+        - name: another package only
+          subs: [{metadata: {name: s, namespace: x}, spec: {name: cert-manager}}]
+          adopted: false
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
+    - name: Values of the two passes, new operator
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: values.yml
+      vars:
+        gitops_operator_adopted: false
+
+    - name: Pass 1 installs the pinned operator without infra nodes, pass 2 adds Argo CD
+      ansible.builtin.assert:
+        that:
+          - gitops_helm_pass1.operator.enabled is true
+          - gitops_helm_pass1.operator.subscription.namespace == 'openshift-gitops-operator'
+          - gitops_helm_pass1.operator.subscription.version == 'v1.22.6'
+          - gitops_helm_pass1.operator.subscription.operator.channel == 'gitops-1.22'
+          - gitops_helm_pass1.operator.subscription.operator.installPlanApproval == 'Automatic'
+          - gitops_helm_pass1.operator.subscription.operator.config.infra is false
+          - gitops_helm_pass1.operator.operatorGroup.target == 'all-ns'
+          - gitops_helm_pass1.argocd is not defined
+          - gitops_helm_pass2.operator.enabled is true
+          - gitops_helm_pass2.argocd.enabled is true
+          - gitops_helm_pass2.argocd.resourceTrackingMethod == 'annotation'
+        quiet: true
+
+    - name: Values of the two passes, adopted operator
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: values.yml
+      vars:
+        gitops_operator_adopted: true
+
+    - name: An adopted operator is left alone
+      ansible.builtin.assert:
+        that:
+          - gitops_helm_pass1.operator.enabled is false
+          - gitops_helm_pass1.operator | length == 1
+          - gitops_helm_pass2.operator.enabled is false
+          - gitops_helm_pass2.operator | length == 1
+          - gitops_helm_pass2.argocd.enabled is true
         quiet: true
 
     - name: Refusals

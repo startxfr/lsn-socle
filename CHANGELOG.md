@@ -24,3 +24,7 @@ it is written by hand until git-cliff is configured, with the first release.
   carry from local `KEY=VALUE` files, an AppProject and a root Application on a pinned helm-repository
   chart, waits for the Applications and the SuitePlatform; steps `gitops-render` and `gitops` of
   `aws_ipi.yml`, playbook `gitops.yml`; helm 3.22.2 in the EE; offline test `make test-gitops`.
+- Role `gitops`: two passes of `cluster-argocd` (the GitOps operator pinned to `gitops-1.22` /
+  `v1.22.6`, Automatic, in `openshift-gitops-operator`, no infra nodeSelector; then the `ArgoCD`
+  instance), adoption of an existing GitOps Subscription, `SuitePlatform` waited for cluster-scoped,
+  root Application on `cluster-argocd` with `values-aoa-lasuite.yaml`, the S3 release index of helm-repository.

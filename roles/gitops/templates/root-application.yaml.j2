@@ -11,6 +11,8 @@ spec:
     chart: {{ gitops_root_chart }}
     targetRevision: "{{ gitops_root_chart_version }}"
     helm:
+      valueFiles:
+        {{ gitops_root_value_files | to_nice_yaml(indent=2) | indent(8) | trim }}
       valuesObject:
         {{ gitops_root_values | to_nice_yaml(indent=2) | indent(8) | trim }}
   destination:

@@ -13,7 +13,7 @@
       - gitops_secrets | rejectattr('env_file', 'defined') | list | length == 0
     fail_msg: >-
       Invalid input: the root Application must not take an app name ({{ gitops_reserved_names | join(', ') }})
-      nor <suite>-valkey-* (ADR-0007), apply needs pinned chart versions (socle_gitops.root_chart_version),
+      nor <suite>-valkey-* (ADR-0007), apply needs pinned chart versions (socle_gitops.argocd_chart_version),
       and each secret needs name, namespace and env_file.
     quiet: true
 

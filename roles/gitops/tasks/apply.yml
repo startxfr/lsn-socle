@@ -10,7 +10,37 @@
     fail_msg: "No kubeconfig at {{ gitops_kubeconfig_path }}: install the cluster first, or set socle_kubeconfig."
     quiet: true
 
-- name: Install Argo CD with the chart {{ gitops_argocd_chart }}
+- name: Look for a GitOps operator Subscription already on the cluster
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: operators.coreos.com/v1alpha1
+    kind: Subscription
+  register: gitops_subscriptions
+
+- name: Adopt a GitOps operator that this release did not install (no second Subscription)
+  ansible.builtin.include_tasks: adoption.yml
+
+- name: Say which operator is adopted
+  ansible.builtin.debug:
+    msg: >-
+      A GitOps operator Subscription exists in {{ gitops_existing_subscription[0].metadata.namespace }}
+      (CSV {{ gitops_existing_subscription[0].status.installedCSV | default('unknown') }}): it is adopted as is,
+      pass 1 does not install another one. Pinned here: {{ gitops_operator_csv_wanted }}.
+  when: gitops_operator_adopted | bool
+
+- name: Compute the values of the two passes
+  ansible.builtin.include_tasks: values.yml
+
+- name: Create the namespace of the operator (the chart does not)
+  kubernetes.core.k8s:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: v1
+    kind: Namespace
+    name: "{{ gitops_operator_namespace }}"
+    state: present
+  when: not gitops_operator_adopted | bool
+
+- name: Pass 1, the operator (Helm validates the ArgoCD kind, so its CRD must exist before pass 2)
   kubernetes.core.helm:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
     release_name: "{{ gitops_argocd_release }}"
@@ -19,7 +49,42 @@
     chart_repo_url: "{{ gitops_chart_repo_url }}"
     chart_ref: "{{ gitops_argocd_chart }}"
     chart_version: "{{ gitops_argocd_chart_version }}"
-    release_values: "{{ gitops_argocd_values }}"
+    release_values: "{{ gitops_helm_pass1 }}"
+    wait: true
+
+- name: Wait for the pinned operator CSV Succeeded
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: operators.coreos.com/v1alpha1
+    kind: ClusterServiceVersion
+    name: "{{ gitops_operator_csv_wanted }}"
+    namespace: "{{ gitops_operator_namespace }}"
+  register: gitops_csv
+  until: (gitops_csv.resources | default([]) | length > 0) and (gitops_csv.resources[0].status.phase | default('')) == 'Succeeded'
+  retries: "{{ gitops_wait_retries }}"
+  delay: "{{ gitops_wait_delay }}"
+  when: not gitops_operator_adopted | bool
+
+- name: Wait for the ArgoCD CRD
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: apiextensions.k8s.io/v1
+    kind: CustomResourceDefinition
+    name: argocds.argoproj.io
+  register: gitops_crd
+  until: gitops_crd.resources | length > 0
+  retries: "{{ gitops_wait_retries }}"
+  delay: "{{ gitops_wait_delay }}"
+
+- name: Pass 2, the Argo CD instance (takes over the default openshift-gitops one)
+  kubernetes.core.helm:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    release_name: "{{ gitops_argocd_release }}"
+    release_namespace: "{{ gitops_argocd_release_namespace }}"
+    chart_repo_url: "{{ gitops_chart_repo_url }}"
+    chart_ref: "{{ gitops_argocd_chart }}"
+    chart_version: "{{ gitops_argocd_chart_version }}"
+    release_values: "{{ gitops_helm_pass2 }}"
     wait: true
 
 - name: Wait for the Argo CD instance
@@ -78,7 +143,6 @@
     api_version: lasuite.startx.fr/v1alpha1
     kind: SuitePlatform
     name: "{{ gitops_suiteplatform_name }}"
-    namespace: "{{ gitops_suiteplatform_namespace }}"
   register: gitops_platform
   until: >-
     gitops_platform.resources | length > 0

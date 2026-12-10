@@ -28,17 +28,17 @@ socle_suite_s3:                         # the external S3 of the suite (optional
       bucket_prefix: example-lsnsocle-t1  # buckets <prefix>-docs, -drive, -messages
       # cors_origins: []                # default https://*.apps.<cluster>.<base_domain>
   force_destroy: true                   # throwaway run: the teardown may delete non-empty buckets
-socle_gitops:                           # day 2 on OpenShift through Argo CD (ADR-0007); values marked PLACEHOLDER in roles/gitops
-  # chart_repo_url: https://helm-repository.readthedocs.io/en/latest/repos/21
-  # argocd_chart_version: "21.3.425"
-  # argocd_values: {}                   # must make Argo CD track by annotation
-  root_chart: example-lasuite
-  root_chart_version: ""                # pinned version, required by the step gitops
-  root_values: {}
+socle_gitops:                           # day 2 on OpenShift through Argo CD (ADR-0007)
+  argocd_chart_version: ""              # cluster-argocd version with values-aoa-lasuite.yaml: required by the step gitops
+  # chart_repo_url: https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable
+  # operator_channel: gitops-1.22       # the GitOps operator, pinned, Automatic, in openshift-gitops-operator
+  # operator_version: v1.22.6
+  # operator_infra_nodes: false         # true only with infra nodes (never on SNO or compact)
+  # argocd_values: {}                   # more values for both passes
+  root_values: {}                       # parameters of the stack (keys to come with values-aoa-lasuite.yaml)
   secrets:                              # paths only; the files hold KEY=VALUE lines
     - name: lasuite-s3
       namespace: lasuite-dev
       env_file: ~/.config/lsn/secrets/lsnsocle-t1-s3.env
-  suiteplatform:                        # waited for at the end; empty name: no wait
+  suiteplatform:                        # waited for at the end (cluster-scoped); empty name: no wait
     name: dev
-    namespace: lasuite-dev

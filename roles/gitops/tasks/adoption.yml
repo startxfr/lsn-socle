@@ -1,0 +1,20 @@
+---
+# From gitops_subscriptions (the Subscriptions of the cluster), sets gitops_operator_adopted: true when a
+# GitOps operator Subscription exists that this Helm release did not create. The chart then leaves the
+# operator alone: no second Subscription for the same package (ADR-0007).
+- name: Start with no foreign Subscription
+  ansible.builtin.set_fact:
+    gitops_existing_subscription: []
+
+- name: Keep the GitOps operator Subscriptions that this release did not create
+  ansible.builtin.set_fact:
+    gitops_existing_subscription: "{{ gitops_existing_subscription + [item] }}"
+  loop: "{{ gitops_subscriptions.resources | default([]) | selectattr('spec.name', 'equalto', gitops_operator_package) | list }}"
+  loop_control:
+    label: "{{ item.metadata.namespace }}/{{ item.metadata.name }}"
+  when: (item.metadata.annotations | default({}))['meta.helm.sh/release-name'] | default('') != gitops_argocd_release
+
+- name: Set the adoption flag
+  ansible.builtin.set_fact:
+    gitops_operator_adopted: "{{ gitops_existing_subscription | length > 0 }}"
+    gitops_operator_csv_wanted: "{{ gitops_operator_package }}.{{ gitops_operator_version }}"
