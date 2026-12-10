@@ -30,6 +30,13 @@
       changed_when: true
       no_log: true # the installer prints the kubeadmin password
   rescue:
+    - name: Keep the metadata of the failed cluster next to the outputs (destroy-cluster and teardown-check use it)
+      ansible.builtin.copy:
+        src: "{{ openshift_install_dir }}/metadata.json"
+        dest: "{{ openshift_install_output_path }}/metadata.json"
+        mode: "0600"
+      failed_when: false
+
     - name: Read the end of the log, without the lines that could hold a secret
       ansible.builtin.include_tasks: log_excerpt.yml
       vars:

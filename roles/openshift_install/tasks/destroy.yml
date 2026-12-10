@@ -29,9 +29,22 @@
           - "Last lines (lines that could hold a secret are left out):"
           - "{{ openshift_install_log_excerpt }}"
 
+- name: Keep the metadata next to the outputs, for teardown-check
+  ansible.builtin.copy:
+    src: "{{ openshift_install_dir }}/metadata.json"
+    dest: "{{ openshift_install_output_path }}/metadata.json"
+    mode: "0600"
+  failed_when: false
+
+- name: Set the installer directory aside, so that the same name can be installed again
+  ansible.builtin.command:
+    argv: [mv, "{{ openshift_install_dir }}", "{{ openshift_install_dir }}.destroyed-{{ now(utc=true).strftime('%Y%m%dT%H%M%SZ') }}"]
+  changed_when: true
+
 - name: Tell the person what remains
   ansible.builtin.debug:
     msg:
       - "Cluster {{ openshift_install_cluster }} is destroyed."
-      - "{{ openshift_install_output_dir }}/metadata.json keeps the infraID for the teardown check (WP-0001 T7)."
+      - "{{ openshift_install_output_dir }}/metadata.json keeps the infraID for the step teardown-check."
+      - "The installer directory (logs, auth) is kept as installer.destroyed-<date>; the same name can be installed again."
       - "Then destroy the OpenTofu resources: socle_step=destroy-plan, then destroy-apply."

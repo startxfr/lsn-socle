@@ -59,3 +59,6 @@ it is written by hand until git-cliff is configured, with the first release.
   of the execution environment was never recognised, because a regex with a backslash in a folded YAML
   block reached Jinja doubled. Both are now plain comparisons, tested offline (real OKD checksums, the
   installer of the image).
+- `openshift_install`: after a successful destroy, the installer directory is set aside as
+  `installer.destroyed-<date>` (logs kept) so that the same name can be installed again; `metadata.json` is kept
+  next to the outputs after a failed install and a destroy, for `teardown-check`.
