@@ -84,6 +84,11 @@ with podman, and ansible-navigator handles the mounts, the environment and the o
 - Bad: a change of a role needs an image rebuild before a run or a test.
 - Bad: bigger downloads on the first build (about 1 GiB of tools and image).
 - Follow-up: WP-0001 T2b builds it, before the first run by the user (T3).
-- Next step: once `quay.io/startx_lsn/lsn-socle-ee` exists, `ansible-navigator.yml` pins the
-  published image by digest instead of `localhost/lsn-socle-ee:dev`, and a person pulls it instead
-  of building it.
+- Done 2026-12-10: `ansible-navigator.yml` pins the published image by digest (`make run` and
+  `make ee-pull` use it; the Makefile reads it from there); `make ee-build` builds
+  `localhost/lsn-socle-ee:dev` from the tree, which the tests use and `make run EE_IMAGE=…` can try. The
+  digest moves by a commit once CI has published the image of a reviewed change.
+- Retention, proposed (a Quay setting, the user's action): an auto-prune policy on
+  `lsn-socle-ee` for the tags matching `^devel-[0-9a-f]{12}$`, keeping the 10 most recent (about 1.7 GB
+  each); and a tag outside that pattern, for example `pin-<sha12>`, on the pinned manifest, so that
+  the pruning never removes the image that `ansible-navigator.yml` pins.

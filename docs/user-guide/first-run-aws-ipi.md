@@ -40,12 +40,14 @@ which ansible-builder ansible-navigator     # both must be in ~/.local/bin
 
 ```sh
 cd <clone of lsn-socle> && git switch devel && git pull --ff-only
-make ee-build      # the first build takes about 10 minutes and 1.7 GB
+make ee-pull       # the published image, pinned by digest in ansible-navigator.yml (about 1.7 GB, once)
 make ee-check      # ansible-core 2.22, the collection, kubernetes.core, OpenTofu, oc, openshift-install,
                    # helm, aws-cli, Python 3.14, and at the end "AWS profile mounts: ok"
 ```
 
-Once the image is published on Quay, `make ee-build` is replaced by a pull. The steps use the tools of the image,
+`make run` also pulls the pinned image by itself when it is missing. `make ee-build` builds the image
+from your tree instead, for a change not yet published: `make run EE_IMAGE=localhost/lsn-socle-ee:dev …`.
+The steps use the tools of the image,
 not those of the workstation; the read-only checks of this page (`aws`, `dig`, `nc`, `jq`) use your own.
 
 ### A3. The environment file
@@ -107,21 +109,35 @@ bucket in the AWS console, then remove `~/.local/share/lsn-socle/environments/la
 ### A5. The DNS zone
 
 The base domain of the clusters is a sub-zone delegated from your domain: a cluster is
-`<cluster>.<base domain>`. **Open point for the STARTX lab:** the name `socle.startx.fr` is a proposal that the
-user confirms before this step (WP-0001 T4). Add to the environment file:
+`<cluster>.<base domain>`, and its apps `apps.<cluster>.<base domain>`. The STARTX lab uses the
+sub-zone decided in the WP-0001 decision table. Add to the environment file:
 
 ```yaml
 socle_dns:
   base_domain: socle.example.org
+  parent_zone: example.org          # only when the parent zone is in Route 53 in the same account
 ```
 
-1. `make run PLAYBOOK=dns_zone ENV=$E STEP=plan`: expect `1 to add` (the zone).
+With `parent_zone`, OpenTofu looks the parent zone up by name at plan time (its ID is never written
+anywhere) and creates the delegation itself: **one NS record, and nothing else, in the parent zone**.
+The module refuses a sub-zone that is not inside its parent, never takes over an existing record, and
+is tested offline for that (`make tofu-test`). The parent zone may be a production zone, so read the
+plan before you apply it.
+
+1. `make run PLAYBOOK=dns_zone ENV=$E STEP=plan`. Expect exactly `2 to add` with `parent_zone` (the zone,
+   and one record `socle.example.org` of type `NS` in the parent zone), or `1 to add` without it. Read the
+   plan text: no other record of the parent zone may appear.
 2. `make run PLAYBOOK=dns_zone ENV=$E STEP=apply SHA=<sha>`
 3. `make run PLAYBOOK=dns_zone ENV=$E STEP=output`: four name servers.
-4. **At the DNS host of the parent domain**, add the record `socle.example.org. NS` with those four
-   servers (or set `socle_dns.parent_zone_id` if the parent zone is in the same account: OpenTofu then
-   creates the delegation). Then wait until `dig +short NS socle.example.org` answers with them. Do not go on
-   before: the install needs the zone to resolve.
+4. **Without `parent_zone` only:** at the DNS host of the parent domain, add the record
+   `socle.example.org. NS` with those four servers.
+5. Wait until `dig +short NS socle.example.org` answers with the four servers. Do not go on before: the
+   install needs the zone to resolve.
+
+To read the parent zone's ID, if you ever need it:
+`aws route53 list-hosted-zones-by-name --dns-name example.org --query 'HostedZones[0].Id'`.
+The DNS zone is never destroyed by a teardown (`prevent_destroy`); the delegation record is its only
+resource in the parent zone, and the state of this root holds nothing else of the parent.
 
 ## Part B: one cluster
 

@@ -26,7 +26,7 @@ jobs:
     if: github.repository == 'startxfr/lsn-socle'
     runs-on: ubuntu-24.04
     env:
-      EE_IMAGE: localhost/lsn-socle-ee:ci
+      EE_LOCAL: localhost/lsn-socle-ee:ci
       HAVE_QUAY: ${{ secrets.QUAY_PASSWORD != '' }}
     steps:
       - name: Checkout
@@ -43,14 +43,14 @@ jobs:
         run: pip install "ansible-core~=2.22.0" "ansible-builder==3.2.0" "ansible-navigator==26.11.1"
 
       - name: Build the execution environment
-        run: make ee-build EE_IMAGE="$EE_IMAGE"
+        run: make ee-build EE_LOCAL="$EE_LOCAL"
 
       - name: Versions inside
-        run: make ee-check EE_IMAGE="$EE_IMAGE"
+        run: make ee-check EE_IMAGE="$EE_LOCAL"
 
       # Plan and apply of a root without provider or cloud, and install-config with fake inputs (ADR-0004).
       - name: Offline role tests with ansible-navigator
-        run: make test EE_IMAGE="$EE_IMAGE"
+        run: make test EE_LOCAL="$EE_LOCAL"
 
       - name: Publish to Quay (devel only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/devel' && env.HAVE_QUAY == 'true'
@@ -63,7 +63,7 @@ jobs:
           short="${GITHUB_SHA::12}"
           printf '%s' "$QUAY_PASSWORD" | podman login quay.io -u "$QUAY_USERNAME" --password-stdin
           for tag in devel "devel-${short}"; do
-            podman tag "$EE_IMAGE" "${target}:${tag}"
+            podman tag "$EE_LOCAL" "${target}:${tag}"
             podman push --digestfile digest "${target}:${tag}"
           done
           {

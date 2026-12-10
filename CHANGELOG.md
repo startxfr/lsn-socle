@@ -46,3 +46,8 @@ it is written by hand until git-cliff is configured, with the first release.
   `gnupg2` in the EE; `check` expects only `community-operators` on OKD.
 - Sizing per shape in `openshift_install` (single node, compact, standard); role `lb_test`, the throwaway
   port 25 test through the AWS NLB (steps `port25-*` of `aws_ipi.yml`), offline test `make test-lb`.
+- The published execution environment is pinned by digest in `ansible-navigator.yml` (`make ee-pull`,
+  `make run`); `make ee-build` and the tests use the image built from the tree (`EE_LOCAL`).
+- DNS zone: the delegation in a parent zone of the same account, found by name (`socle_dns.parent_zone`),
+  one NS record and nothing else there; offline `tofu test` with a mocked provider (`make tofu-test`, in CI).
+- The lab sub-zone is `lsnsocle.startx.fr` (user decision, WP-0001).

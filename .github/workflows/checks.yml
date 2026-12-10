@@ -70,3 +70,7 @@ jobs:
       # The role tests run playbooks: they run in the execution environment (workflow ee.yml, ADR-0006).
       - name: Format and validate, without a backend
         run: make tofu-fmt tofu-validate
+
+      # OpenTofu tests with mocked providers: no credential, no call (for example the NS delegation).
+      - name: OpenTofu tests
+        run: make tofu-test

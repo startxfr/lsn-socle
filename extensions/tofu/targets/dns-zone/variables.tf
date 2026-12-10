@@ -31,12 +31,18 @@ variable "aws_account_id" {
 }
 
 variable "zone_name" {
-  description = "Base domain of the clusters of the environment (socle_dns.base_domain), for example socle.startx.fr."
+  description = "Base domain of the clusters of the environment (socle_dns.base_domain), for example socle.example.org."
   type        = string
 }
 
+variable "parent_zone_name" {
+  description = "Name of the parent zone in the same account (socle_dns.parent_zone): the NS delegation is created there."
+  type        = string
+  default     = ""
+}
+
 variable "parent_zone_id" {
-  description = "Route 53 ID of the parent zone, if it is in the same account (socle_dns.parent_zone_id)."
+  description = "Route 53 ID of the parent zone instead of its name (socle_dns.parent_zone_id; never in the repository)."
   type        = string
   default     = ""
 }

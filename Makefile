@@ -17,7 +17,11 @@ TOFU_DIRS        = $(sort $(dir $(wildcard extensions/tofu/*/*.tf extensions/tof
 ENGINE          ?= podman
 BUILDER         ?= ansible-builder
 NAVIGATOR       ?= ansible-navigator
-EE_IMAGE        ?= localhost/lsn-socle-ee:dev
+# The published image pinned by digest, read from ansible-navigator.yml (one place to change): what make run uses.
+EE_PUBLISHED    := $(shell sed -n 's/^ *image: *//p' ansible-navigator.yml)
+EE_IMAGE        ?= $(EE_PUBLISHED)
+# The image built from the tree by make ee-build: what the tests use (make run EE_IMAGE=$(EE_LOCAL) tries a change).
+EE_LOCAL        ?= localhost/lsn-socle-ee:dev
 # Host directories, mounted at the same absolute paths (printed paths stay valid on the host).
 OUTPUT_ROOT     ?= $(HOME)/.local/share/lsn-socle
 CACHE_ROOT      ?= $(HOME)/.cache/lsn-socle
@@ -25,6 +29,7 @@ SECRETS_DIR     ?= $(HOME)/.config/lsn/secrets
 AWS_DIR         ?= $(HOME)/.aws
 NAVIGATOR_LOG   ?= $(CACHE_ROOT)/ansible-navigator.log
 NAVIGATOR_BASE   = $(NAVIGATOR) run --eei $(EE_IMAGE) --lf $(NAVIGATOR_LOG)
+NAVIGATOR_TEST   = $(NAVIGATOR) run --eei $(EE_LOCAL) --lf $(NAVIGATOR_LOG)
 # AWS profiles inside the EE, where HOME is /root (ADR-0006): the files by environment variable at the
 # host path, and the whole directory at /root/.aws too, for the SSO token cache (no variable for it).
 AWS_MOUNTS       = $(if $(wildcard $(AWS_DIR)),--eev "$(AWS_DIR):$(AWS_DIR):ro" --eev "$(AWS_DIR):/root/.aws:ro" \
@@ -48,7 +53,7 @@ help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: lint sanity tofu-fmt tofu-validate ## Run every offline check that runs no playbook (what CI runs)
+check: lint sanity tofu-fmt tofu-validate tofu-test ## Run every offline check that runs no playbook (what CI runs)
 
 .PHONY: lint
 lint: ## ansible-lint on the collection
@@ -76,6 +81,14 @@ tofu-validate: ## tofu init -backend=false and validate, for each module and tar
 	    $(TOFU) -chdir=$$d validate -no-color || exit 1; \
 	  done; fi
 
+.PHONY: tofu-test
+tofu-test: ## tofu test with mocked providers, for each module or root that has tests/*.tftest.hcl (offline)
+	@for d in $(sort $(dir $(patsubst %/tests/,%/,$(dir $(wildcard extensions/tofu/*/*/tests/*.tftest.hcl))))); do \
+	  echo "== $$d"; \
+	  $(TOFU) -chdir=$$d init -backend=false -input=false -no-color >/dev/null && \
+	  $(TOFU) -chdir=$$d test -no-color || exit 1; \
+	done
+
 .PHONY: build
 build: ## Build the collection tarball into build/
 	ansible-galaxy collection build --force --output-path $(BUILD_DIR)
@@ -89,10 +102,14 @@ ee-build: ## Build the execution environment, with the collection built from the
 	$(BUILDER) create -f execution-environment.yml -c $(BUILD_DIR)/ee-context -v 2
 	@# A strict umask (077) would make the copied scripts unreadable by the image user (uid 1000).
 	chmod -R a+rX $(BUILD_DIR)/ee-context
-	$(ENGINE) build -f $(BUILD_DIR)/ee-context/Containerfile -t $(EE_IMAGE) $(BUILD_DIR)/ee-context
+	$(ENGINE) build -f $(BUILD_DIR)/ee-context/Containerfile -t $(EE_LOCAL) $(BUILD_DIR)/ee-context
+
+.PHONY: ee-pull
+ee-pull: ## Pull the published execution environment, pinned by digest (make run pulls it too when missing)
+	$(ENGINE) pull $(EE_PUBLISHED)
 
 .PHONY: ee-check
-ee-check: ## Print the versions of the tools inside the execution environment
+ee-check: ## Print the versions of the tools inside the execution environment (EE_IMAGE=$(EE_LOCAL) for a local build)
 	$(ENGINE) run --rm $(EE_IMAGE) sh -c 'ansible --version | head -3; ansible-galaxy collection list 2>/dev/null | grep -E "startx|kubernetes"; \
 	  tofu version | head -1; oc version --client | head -1; openshift-install version | head -1; helm version --short; aws --version; python3.14 --version'
 	@# Offline proof that an AWS profile mounted as make run does is seen inside the EE (no network, no credential).
@@ -133,33 +150,33 @@ run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|t
 	  -e "@$(ENV_FILE)" -e "socle_step=$(STEP)" \
 	  $(if $(SHA),-e "tofu_apply_sha256=$(SHA)") $(EXTRA)
 
-# The tests run the playbooks of tests/ in the execution environment (make ee-build first): the
-# collection comes from the image; ansible-navigator mounts the working tree (with its .git, for the refusal tests).
+# The tests run the playbooks of tests/ in the image built from the tree (make ee-build first): the
+# collection comes from that image; ansible-navigator mounts the working tree (with its .git, for the refusal tests).
 .PHONY: test-tofu
 test-tofu: ## Offline test of the role tofu in the EE (plan and apply of a root without provider or cloud)
 	mkdir -p "$(CACHE_ROOT)"
-	$(NAVIGATOR_BASE) tests/tofu/test.yml
+	$(NAVIGATOR_TEST) tests/tofu/test.yml
 
 .PHONY: test-openshift-install
 test-openshift-install: ## Offline test of the role openshift_install in the EE (install-config and refusals)
 	mkdir -p "$(CACHE_ROOT)"
-	$(NAVIGATOR_BASE) tests/openshift_install/test.yml
-	$(NAVIGATOR_BASE) tests/openshift_install/okd.yml
+	$(NAVIGATOR_TEST) tests/openshift_install/test.yml
+	$(NAVIGATOR_TEST) tests/openshift_install/okd.yml
 
 .PHONY: test-gitops
 test-gitops: ## Offline test of the role gitops in the EE (render, env-file parsing, refusals; no cluster)
 	mkdir -p "$(CACHE_ROOT)"
-	$(NAVIGATOR_BASE) tests/gitops/test.yml
+	$(NAVIGATOR_TEST) tests/gitops/test.yml
 
 .PHONY: test-check
 test-check: ## Offline test of the role check in the EE (the judgement of fake facts; no cluster)
 	mkdir -p "$(CACHE_ROOT)"
-	$(NAVIGATOR_BASE) tests/check/test.yml
+	$(NAVIGATOR_TEST) tests/check/test.yml
 
 .PHONY: test-lb
 test-lb: ## Offline test of the role lb_test in the EE (the port 25 manifests and the refusals; no cluster)
 	mkdir -p "$(CACHE_ROOT)"
-	$(NAVIGATOR_BASE) tests/lb_test/test.yml
+	$(NAVIGATOR_TEST) tests/lb_test/test.yml
 
 .PHONY: test
 test: test-tofu test-openshift-install test-gitops test-check test-lb ## Every offline role test, in the EE

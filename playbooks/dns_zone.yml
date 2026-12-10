@@ -3,8 +3,9 @@
 # environment by a person (ADR-0004), after the state bucket:
 #   -e socle_step=plan     then read the plan text it names
 #   -e socle_step=apply    -e tofu_apply_sha256=<printed by the plan>
-#   -e socle_step=output   the name servers: add them as NS records of the zone in its parent
-#                          (unless socle_dns.parent_zone_id let OpenTofu create the delegation)
+#   -e socle_step=output   the name servers: add them as NS records of the zone in its parent,
+#                          unless socle_dns.parent_zone (the parent's name, in the same account) let
+#                          OpenTofu create the delegation, which is then its only record in the parent
 #
 #   ansible-playbook startx.lasuite_socle.dns_zone -e @<environment>.yml -e socle_step=plan
 - name: DNS zone of the environment
@@ -38,4 +39,5 @@
           region: "{{ socle_aws.region | default(socle_state.region) }}"
           aws_account_id: "{{ socle_aws.account_id | string }}"
           zone_name: "{{ socle_dns.base_domain }}"
+          parent_zone_name: "{{ socle_dns.parent_zone | default('') }}"
           parent_zone_id: "{{ socle_dns.parent_zone_id | default('') }}"

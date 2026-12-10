@@ -12,8 +12,9 @@ provider "aws" {
 module "dns_zone" {
   source = "../../modules/dns_zone"
 
-  zone_name      = var.zone_name
-  parent_zone_id = var.parent_zone_id
+  zone_name        = var.zone_name
+  parent_zone_name = var.parent_zone_name
+  parent_zone_id   = var.parent_zone_id
 }
 
 output "zone_name" {
