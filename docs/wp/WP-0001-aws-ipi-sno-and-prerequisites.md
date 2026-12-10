@@ -44,6 +44,12 @@ installs and a `Suite` becomes available.
       Done 2026-12-10: `roles/tofu` calls `tofu` directly (ADR-0002), runs in
       `<output dir>/tofu/`, binds apply to the plan's SHA-256; playbook `tofu.yml`; offline
       test `make test-tofu` (plan, refused apply, refused output dir in Git), also in CI.
+- [ ] **T2b Execution environment** ([ADR-0006](../adr/ADR-0006-execution-environment-and-ansible-navigator.md),
+      user decision of 2026-12-10, before the first run by the user). `execution-environment.yml`
+      (UBI 10 minimal, Python 3.14, ansible-core 2.22, the collection and `kubernetes.core`, pinned
+      OpenTofu, `oc`, `openshift-install`, AWS CLI), `ansible-navigator.yml`, `make ee-build`,
+      `ee-check`, `run`, the role tests in the EE, a CI workflow that builds the EE and publishes it to
+      `quay.io/startx_lsn/lsn-socle-ee` from `devel`. *(lsn-socle, 1.5 d)*
 - [ ] **T3 State bucket.** Module `state_bucket` and the bootstrap procedure; the user runs it
       once for the STARTX lab account. *(lsn-socle 0.5 d, user run)*
       Code done 2026-12-10: module `state_bucket` (versioning, SSE-S3 or KMS, public access

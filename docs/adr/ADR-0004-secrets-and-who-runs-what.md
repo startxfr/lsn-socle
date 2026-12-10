@@ -4,6 +4,7 @@
 - Date: 2026-12-10
 - Deciders: STARTX La Suite numérique team (user decision of 2026-12-10, rules relayed by lsn-main)
 - Related: [ADR-0002](ADR-0002-ansible-collection-layout.md), [ADR-0003](ADR-0003-opentofu-state-on-s3.md),
+  [ADR-0006](ADR-0006-execution-environment-and-ansible-navigator.md),
   lsn-startx-context [ADR-0018](https://github.com/startxfr/lsn-startx-context/blob/main/docs/adr/ADR-0018-secret-scanning-pre-commit-hook.md)
 
 ## Context and problem
@@ -40,7 +41,12 @@ Chosen option 1, because it matches the current team setup (no vault) and the st
     without a backend, `ansible-lint`, `ansible-test sanity`);
   - read-only checks on the STARTX lab follow the lab rules of lsn-startx-context;
   - every script has a safe `--help` and a `--dry-run`, and every playbook supports `--check`
-    where the modules allow it.
+    where the modules allow it;
+  - since 2026-12-10 ([ADR-0006](ADR-0006-execution-environment-and-ansible-navigator.md)) the
+    playbooks run only in the execution environment, through ansible-navigator (`make run`). The
+    image never holds a secret: the inputs above are mounted read-only at run time, the outputs
+    directory read-write, at the same paths as on the host. Claude sessions may build the image
+    and run the offline role tests in it (`make ee-build`, `make test`).
 
 ## Consequences
 

@@ -46,8 +46,10 @@ Makefile               lint, sanity, tofu fmt/validate, and the documented run c
   2026-12-10, rather than `community.general.terraform`): it keeps the text and the SHA-256 of the
   saved plan, and filters the sensitive outputs. `plan` and `apply` are separate steps: apply
   only takes the saved plan whose SHA-256 the person copies from the plan step.
-- **Usage:** `ansible-playbook startx.lasuite_socle.<target> -e @<environment>.yml -e socle_step=<step>`,
-  one step per run (for example `plan`, `apply`, `install`, `prerequisites`, `check`; each target
+- **Usage:** `make run PLAYBOOK=<target> ENV=<environment file> STEP=<step>`, which calls
+  `ansible-navigator run startx.lasuite_socle.<target> -e @<environment>.yml -e socle_step=<step>` in the
+  execution environment ([ADR-0006](ADR-0006-execution-environment-and-ansible-navigator.md): never
+  `ansible-playbook` on the host), one step per run (for example `plan`, `apply`, `install`, `prerequisites`, `check`; each target
   lists its own). A variable, not tags: a run without `--tags` would run every step, apply
   included. The low-level playbook `tofu.yml` takes the role option `-e tofu_action=...` instead
   (changed 2026-12-10, WP-0001 T2). An environment file describes one cluster; it holds no secret
@@ -59,7 +61,8 @@ Makefile               lint, sanity, tofu fmt/validate, and the documented run c
   others only when a role needs them. The modules aim to stay usable with
   Terraform, but only OpenTofu is tested.
 - **Tests:** `ansible-lint`, `ansible-test sanity`, `tofu fmt -check` and `tofu validate` in CI
-  and in `make check`; Molecule or a test cluster for the roles later, decided per WP.
+  and in `make check`, on the host; the offline role tests (`make test`) in the execution environment
+  (ADR-0006); Molecule or a test cluster for the roles later, decided per WP.
 - **Versioning:** SemVer in `galaxy.yml`, tags `vX.Y.Z` on `main`; publishing to Galaxy is a
   later decision.
 
