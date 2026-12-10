@@ -7,9 +7,9 @@ customer, and it **holds no secret**: where a secret is needed it holds the **pa
 ([ADR-0004](adr/ADR-0004-secrets-and-who-runs-what.md)).
 
 > **Status.** This page covers what the roles and playbooks read today: the role `tofu`, the state bucket,
-> the DNS zone and the `aws_ipi` target with the role `openshift_install` (WP-0001 T2 to T4). All of that code
-> is written and tested offline; **nothing has been run against AWS yet**. The keys of the `prerequisites` and
-> `check` steps (T5, T6) are added when those roles exist. A key that is not listed here is not read.
+> the DNS zone, the `aws_ipi` target with the role `openshift_install`, and day 2 through Argo CD with the role
+> `gitops` (WP-0001 T2 to T5). All of that code is written and tested offline; **nothing has been run against AWS or a
+> cluster yet**. The keys of the `check` step (T6) are added when that role exists. A key that is not listed here is not read.
 > A commented file to copy: [examples/environment.yml.example](../examples/environment.yml.example).
 
 The `socle_*` keys are the **contract between the environment file and the roles**. A role reads them
@@ -47,9 +47,18 @@ socle_suite_s3:                      # the external S3 of the suite (optional)
     suite:
       bucket_prefix: example-lsnsocle-t1   # buckets <prefix>-docs, -drive, -messages
   force_destroy: true                # a throwaway run: the teardown may delete non-empty buckets
+socle_gitops:                        # day 2 through Argo CD (optional)
+  argocd_chart_version: "x.y.z"      # to confirm with the helm-repository session
+  secrets:
+    - name: lasuite-s3
+      namespace: lasuite-dev
+      env_file: ~/.config/lsn/secrets/lsnsocle-t1-s3.env   # KEY=VALUE lines, never the content here
+  suiteplatform:
+    name: dev                        # cluster-scoped: no namespace
 ```
 
-A person runs a step with `make run` (it calls the cloud, so never an automated session):
+Day 2 adds a block `socle_gitops` ([below](#day-2-argo-cd)). A person runs a step with `make run` (it calls the cloud,
+so never an automated session):
 
 ```sh
 make run PLAYBOOK=aws_ipi ENV=~/lsn/lsnsocle-t1.yml STEP=plan
@@ -112,6 +121,43 @@ An optional external S3 for the suite, created with the cluster by the root `tar
 The access key of the IAM user is **not** created by OpenTofu (it would end up in the state): create it by hand and keep
 it in `~/.config/lsn/secrets/` ([ADR-0004](adr/ADR-0004-secrets-and-who-runs-what.md)). Without `sets`, no bucket is created.
 
+### Day 2 (Argo CD)
+
+Day 2 on OpenShift and OKD goes through the role `gitops`
+([ADR-0007](adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)): `lsn-socle` installs Argo CD and one root
+`Application`, and Argo CD installs the operators and `lsn-operator` from the charts of the STARTX helm-repository.
+The block `socle_gitops` is optional for the other playbooks. **Values marked *to confirm* are not final**: they wait for the
+helm-repository session, and the step `gitops` refuses to run without a pinned chart version.
+
+| Key | Required | Meaning |
+|---|---|---|
+| `socle_gitops.argocd_chart_version` | yes, for `gitops` | The version of the chart `cluster-argocd` that ships `values-aoa-lasuite.yaml`. Pinned, never a moving branch. *To confirm with the helm-repository session.* |
+| `socle_gitops.chart_repo_url` | no | The release index of the helm-repository. Default `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable`. |
+| `socle_gitops.operator_channel`, `operator_version` | no | The OpenShift GitOps operator, pinned. Defaults `gitops-1.22` and `v1.22.6` (starting CSV `openshift-gitops-operator.v1.22.6`, approval Automatic). It runs in the namespace `openshift-gitops-operator`, which the role creates. |
+| `socle_gitops.operator_infra_nodes` | no | Default `false`. `true` only on a cluster with infra nodes: on a single node or a compact cluster the operator would stay `Pending`. |
+| `socle_gitops.argocd_values` | no | More values for `cluster-argocd`, merged last into both passes. |
+| `socle_gitops.root_chart` | no | The chart of the root `Application`. Default `cluster-argocd`, with the "app of apps" values of the suite. |
+| `socle_gitops.root_chart_version` | no | Default: `argocd_chart_version`. |
+| `socle_gitops.root_value_files` | no | Default `[values-aoa-lasuite.yaml]`. |
+| `socle_gitops.root_values` | no | The parameters of the stack (the domain, the namespaces, the name of the S3 Secret, the name of the `SuitePlatform`). *The keys are to confirm with the helm-repository session.* |
+| `socle_gitops.secrets` | no | The Secrets that Argo CD must never carry: a list of `{name, namespace, env_file}`. `env_file` is the **path** of a file of `KEY=VALUE` lines (blank lines and `#` comments are skipped, a value may contain `=`); its content is read on the controller and never logged. For example `lasuite-s3`, from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. |
+| `socle_gitops.suiteplatform.name` | no | The `SuitePlatform` to wait for at the end. It is **cluster-scoped, so it has no namespace**. Empty: no wait. |
+| `socle_kubeconfig` | no | The **path** of the admin kubeconfig. Default `<output dir>/installer/auth/kubeconfig`, which `aws_ipi` `install` wrote. Set it for a cluster that `aws_ipi` did not install, with `PLAYBOOK=gitops`. |
+
+What the step `gitops` does, in two passes (helm checks the `ArgoCD` kind before the operator has created it, so the
+operator comes first):
+
+1. **Pass 1:** the chart `cluster-argocd` installs the GitOps operator and waits for it. A GitOps `Subscription` that this
+   run did not make is **adopted**: no second one is created.
+2. **Pass 2:** the `ArgoCD` instance, which takes over the default `openshift-gitops`, with tracking by annotation.
+3. The Secrets from `socle_gitops.secrets`, then the `AppProject` `lasuite` and the root `Application` `lsn-socle-root`.
+4. It waits until every `Application` is `Healthy` and `Synced`, then the `SuitePlatform` is `Available`.
+
+The root `Application` prunes. For that to be safe, Argo CD tracks by annotation (the app charts already use the
+label `app.kubernetes.io/instance`), and no `Application` takes the name of an app (`docs`, `drive`, `messages`,
+`filescanner`) or `<suite>-valkey-*`: the role refuses such a name. Only the names and defaults above are options: the
+operator namespace and the Argo CD instance (`openshift-gitops`) are fixed.
+
 ## How a playbook runs
 
 Every playbook runs through **ansible-navigator, in the execution environment** (EE) of the collection, with one
@@ -154,7 +200,8 @@ applies only what a person asks for.
 | `state_bucket` | `bootstrap-plan`, `bootstrap-apply`, `migrate`, then `plan`, `apply`, `output` for later changes | `socle_environment`, `socle_aws.account_id`, `socle_state.bucket`, `socle_state.region` (the environment is the cluster name of that run, so `socle_cluster_name` is not needed) |
 | `dns_zone` | `plan`, `apply`, `output` | `socle_environment`, `socle_state.*`, `socle_aws.account_id`, `socle_dns.base_domain` |
 | `aws_ipi` | `plan`, `apply`, `output`, `install-config`, `install`, `destroy-cluster`, `destroy-plan`, `destroy-apply` | `socle_cluster_name`, `socle_environment`, `socle_aws.account_id` and `region`, `socle_dns.base_domain`, `socle_openshift.version`, `socle_state.*` |
-| `aws_ipi`, `prerequisites` and `check` | planned (T5, T6) | |
+| `gitops` | `render`, `apply` | `socle_cluster_name`, `socle_environment`, `socle_gitops.*`. For a cluster that `aws_ipi` did not install, `socle_kubeconfig` |
+| `aws_ipi` `check` | planned (T6) | |
 | `tofu` | `plan`, `apply`, `output` of one root named by `socle_target` (`EXTRA='-e socle_target=targets/aws-ipi'`) | the keys of that root |
 
 The steps of `aws_ipi`, in the order of a run:
@@ -166,11 +213,13 @@ The steps of `aws_ipi`, in the order of a run:
 | `output` | reads the state in the bucket | The non-sensitive outputs: the apps domain, the buckets, the IAM users. |
 | `install-config` | no | Writes `install-config.yaml` (mode 600) in `<output dir>/installer/`, from the file and the **files** of the pull secret and the SSH key. Read it before the next step. |
 | `install` | yes | Downloads the pinned `openshift-install`, runs `create cluster` (about 40 to 60 minutes). The kubeconfig and the `kubeadmin` password stay in `<output dir>/installer/auth/`. |
+| `gitops-render` | no | Writes the `AppProject` and the root `Application` in `<output dir>/gitops/`, for a person to read. Calls no cluster. |
+| `gitops` | yes | Day 2 through Argo CD ([below](#day-2-argo-cd)). Needs the kubeconfig that `install` wrote. |
 | `destroy-cluster` | yes | `openshift-install destroy cluster`. Runs only with `EXTRA='-e openshift_install_confirm_destroy=<cluster>'`, typed by the person. |
 | `destroy-plan`, `destroy-apply` | yes | Remove the OpenTofu resources of the run, after the cluster is gone: the plan, then `SHA=<sha256>` to apply it. |
 
 **Order of a first run:** the state bucket (once per environment) → `dns_zone` (once per environment; then the
-NS records in the parent zone, unless `parent_zone_id` was given) → `aws_ipi`: `plan`, `apply`, `install-config`, `install`. The teardown
+NS records in the parent zone, unless `parent_zone_id` was given) → `aws_ipi`: `plan`, `apply`, `install-config`, `install`, then `gitops-render` and `gitops`. The teardown
 runs in the reverse order. The state bucket and the DNS zone outlive the runs; they carry the tag
 `lsn-socle-environment=<environment>`, and everything else the tag `lsn-socle=<cluster>`.
 
@@ -196,7 +245,8 @@ In check mode (`--check`, through `EXTRA='--check'`) the roles validate their in
 
 The roles have options of their own, all optional:
 [roles/tofu/meta/argument_specs.yml](../roles/tofu/meta/argument_specs.yml) and
-[roles/openshift_install/meta/argument_specs.yml](../roles/openshift_install/meta/argument_specs.yml). The most useful, for
+[roles/openshift_install/meta/argument_specs.yml](../roles/openshift_install/meta/argument_specs.yml) and
+[roles/gitops/meta/argument_specs.yml](../roles/gitops/meta/argument_specs.yml). The most useful, for
 the role `tofu`:
 
 | Option | Default | Meaning |
