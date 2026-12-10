@@ -1,10 +1,13 @@
 ---
-# Run one step of one OpenTofu root (role tofu, ADR-0002), for example:
-#   ansible-playbook startx.lasuite_socle.tofu -e @<environment>.yml -e socle_target=targets/aws-ipi -e tofu_action=plan
-# A person runs it (ADR-0004): plan and apply call the cloud and the state backend.
+# Run one step of one OpenTofu root (role tofu, ADR-0002): -e socle_step=plan|apply|output, and
+# -e socle_target=targets/<root>. A person runs it (ADR-0004): plan and apply call the cloud and the
+# state backend. Through ansible-navigator only (ADR-0006):
+#   make run PLAYBOOK=tofu ENV=<environment file> STEP=plan EXTRA='-e socle_target=targets/aws-ipi'
 - name: OpenTofu step
   hosts: localhost
   connection: local
   gather_facts: false
   roles:
     - role: startx.lasuite_socle.tofu
+      vars:
+        tofu_action: "{{ socle_step | default('plan') }}"

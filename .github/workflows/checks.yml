@@ -55,7 +55,7 @@ jobs:
           ansible-test sanity --docker -v --color
 
   tofu:
-    name: tofu fmt and validate, offline role tests
+    name: tofu fmt and validate
     runs-on: ubuntu-latest
     steps:
       - name: Clone the code
@@ -67,20 +67,6 @@ jobs:
           tofu_version: ${{ env.TOFU_VERSION }}
           tofu_wrapper: false
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
+      # The role tests run playbooks: they run in the execution environment (workflow ee.yml, ADR-0006).
       - name: Format and validate, without a backend
         run: make tofu-fmt tofu-validate
-
-      # Plan and apply of a root without provider or cloud, local state (ADR-0004).
-      - name: Offline test of the role tofu
-        run: |
-          pip install "ansible-core~=2.22.0"
-          make test-tofu
-
-      # install-config and the refusals only: no cloud call, no download (ADR-0004).
-      - name: Offline test of the role openshift_install
-        run: make test-openshift-install

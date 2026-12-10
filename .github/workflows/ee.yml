@@ -1,0 +1,76 @@
+# Execution environment (ADR-0006): build it from the tree on every push, run the offline role tests
+# in it with ansible-navigator, and publish it to quay.io/<QUAY_NAMESPACE>/lsn-socle-ee from devel only.
+name: Execution environment
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ee-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ee:
+    if: github.repository == 'startxfr/lsn-socle'
+    runs-on: ubuntu-24.04
+    env:
+      EE_IMAGE: localhost/lsn-socle-ee:ci
+      HAVE_QUAY: ${{ secrets.QUAY_PASSWORD != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+
+      - name: Install ansible-builder and ansible-navigator
+        run: pip install "ansible-core~=2.22.0" "ansible-builder==3.2.0" "ansible-navigator==26.11.1"
+
+      - name: Build the execution environment
+        run: make ee-build EE_IMAGE="$EE_IMAGE"
+
+      - name: Versions inside
+        run: make ee-check EE_IMAGE="$EE_IMAGE"
+
+      # Plan and apply of a root without provider or cloud, and install-config with fake inputs (ADR-0004).
+      - name: Offline role tests with ansible-navigator
+        run: make test EE_IMAGE="$EE_IMAGE"
+
+      - name: Publish to Quay (devel only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/devel' && env.HAVE_QUAY == 'true'
+        env:
+          QUAY_USERNAME: ${{ vars.QUAY_USERNAME }}
+          QUAY_NAMESPACE: ${{ vars.QUAY_NAMESPACE }}
+          QUAY_PASSWORD: ${{ secrets.QUAY_PASSWORD }}
+        run: |
+          target="quay.io/${QUAY_NAMESPACE}/lsn-socle-ee"
+          short="${GITHUB_SHA::12}"
+          printf '%s' "$QUAY_PASSWORD" | podman login quay.io -u "$QUAY_USERNAME" --password-stdin
+          for tag in devel "devel-${short}"; do
+            podman tag "$EE_IMAGE" "${target}:${tag}"
+            podman push --digestfile digest "${target}:${tag}"
+          done
+          {
+            echo "### lsn-socle-ee published"
+            echo "- \`${target}:devel\` and \`${target}:devel-${short}\`"
+            echo "- digest \`$(cat digest)\`"
+            echo "- from \`${GITHUB_SHA}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          podman logout quay.io
+
+      - name: Publish skipped
+        if: github.event_name == 'push' && github.ref == 'refs/heads/devel' && env.HAVE_QUAY != 'true'
+        run: echo "QUAY_PASSWORD is not set for this repository; the image is not published." >> "$GITHUB_STEP_SUMMARY"

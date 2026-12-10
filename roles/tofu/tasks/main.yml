@@ -15,11 +15,25 @@
       (printed by the plan step).
     quiet: true
 
+- name: Expand the output directory (a leading ~ is the host home, ADR-0006)
+  ansible.builtin.set_fact:
+    tofu_output_path: "{{ tofu_output_dir | regex_replace('^~(?=/|$)', tofu_home) }}"
+
 - name: Refuse an output directory inside a Git repository (ADR-0004)
   ansible.builtin.script:
-    cmd: refuse-git-path.sh {{ tofu_output_dir | expanduser | quote }}
+    cmd: refuse-git-path.sh {{ tofu_output_path | quote }}
   changed_when: false
   check_mode: false
+
+- name: Refuse an output directory outside the mounted output root (execution environment, ADR-0006)
+  ansible.builtin.assert:
+    that: >-
+      lookup('ansible.builtin.env', 'LSN_SOCLE_OUTPUT_ROOT') == ''
+      or (tofu_output_path | ansible.builtin.realpath ~ '/').startswith(lookup('ansible.builtin.env', 'LSN_SOCLE_OUTPUT_ROOT') ~ '/')
+    fail_msg: >-
+      {{ tofu_output_dir }} is outside {{ lookup('ansible.builtin.env', 'LSN_SOCLE_OUTPUT_ROOT') }}, the only output
+      directory mounted from the host: its files would be lost with the container.
+    quiet: true
 
 - name: Stop here in check mode, nothing else is read-only
   when: ansible_check_mode

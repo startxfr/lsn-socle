@@ -10,6 +10,9 @@ argument_specs:
         Tasks that handle the pull secret or the installer output run with C(no_log).
       - Runs on the controller (localhost), Linux amd64 or arm64. In check mode it validates its inputs and runs nothing.
     options:
+      openshift_install_home:
+        type: path
+        description: Home that replaces a leading C(~) in the paths. Defaults to C(LSN_SOCLE_HOME), else C(HOME).
       openshift_install_action:
         type: str
         choices: [install-config, install, destroy]

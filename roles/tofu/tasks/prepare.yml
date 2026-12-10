@@ -5,7 +5,7 @@
     state: directory
     mode: "0700"
   loop:
-    - "{{ tofu_output_dir | expanduser }}"
+    - "{{ tofu_output_path }}"
     - "{{ tofu_work_dir }}"
 
 - name: Copy the OpenTofu code into the work directory

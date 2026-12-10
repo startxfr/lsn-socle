@@ -1,4 +1,7 @@
 ---
+# Home used to expand a leading ~ in paths. In the execution environment, HOME is the container's
+# (/root): `make run` passes the host home as LSN_SOCLE_HOME, so printed paths are valid on the host (ADR-0006).
+tofu_home: "{{ lookup('ansible.builtin.env', 'LSN_SOCLE_HOME') | default(lookup('ansible.builtin.env', 'HOME'), true) }}"
 # Inputs of the role. The socle_* keys come from the environment file (ADR-0002, ADR-0004).
 tofu_cluster: "{{ socle_cluster_name }}"
 tofu_environment: "{{ socle_environment }}"
@@ -10,7 +13,7 @@ tofu_destroy: false # with plan: write a destroy plan
 # Where the OpenTofu code comes from (the collection), and where it runs (outside every Git repository).
 tofu_source_dir: "{{ role_path }}/../../extensions/tofu"
 tofu_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ tofu_cluster) }}"
-tofu_work_dir: "{{ tofu_output_dir | expanduser }}/tofu"
+tofu_work_dir: "{{ tofu_output_dir | regex_replace('^~(?=/|$)', tofu_home) }}/tofu"
 
 # Variables given to the root, in a JSON file (never on the command line). Every root declares
 # cluster_name, environment and tags, and applies tags as provider default tags.

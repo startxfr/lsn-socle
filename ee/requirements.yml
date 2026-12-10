@@ -1,0 +1,8 @@
+---
+# Collections baked into the execution environment (ADR-0006): the dependencies, pinned, and the
+# collection itself from the tarball that `make ee-build` builds from the tree.
+collections:
+  - name: kubernetes.core
+    version: "6.6.0"
+  - name: /build/collections/startx-lasuite_socle.tar.gz
+    type: file

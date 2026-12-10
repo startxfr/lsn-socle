@@ -30,3 +30,5 @@ build/
 .ansible/
 # Lock files belong to the roots (targets), not to the modules
 extensions/tofu/modules/**/.terraform.lock.hcl
+# ansible-navigator writes its log in the working directory unless told otherwise
+ansible-navigator.log*

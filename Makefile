@@ -1,5 +1,7 @@
-# Offline checks of the collection startx.lasuite_socle (ADR-0002, ADR-0004).
-# Nothing here calls a cloud API, a state backend or a cluster.
+# Host helper of the collection startx.lasuite_socle.
+# - Offline checks (lint, sanity, tofu fmt and validate): they run no playbook and stay on the host (ADR-0006).
+# - The execution environment (ee-build, ee-check) and every playbook run (run, test-*), through
+#   ansible-navigator only (ADR-0006). Nothing here calls a cloud API, except `make run`, which a person runs.
 
 COLLECTION_NS   := startx
 COLLECTION_NAME := lasuite_socle
@@ -11,14 +13,35 @@ TOFU            ?= tofu
 # Every directory under extensions/tofu that holds .tf files is checked.
 TOFU_DIRS        = $(sort $(dir $(wildcard extensions/tofu/*/*.tf extensions/tofu/*/*/*.tf)))
 
+# Execution environment (ADR-0006).
+ENGINE          ?= podman
+BUILDER         ?= ansible-builder
+NAVIGATOR       ?= ansible-navigator
+EE_IMAGE        ?= localhost/lsn-socle-ee:dev
+# Host directories, mounted at the same absolute paths (printed paths stay valid on the host).
+OUTPUT_ROOT     ?= $(HOME)/.local/share/lsn-socle
+CACHE_ROOT      ?= $(HOME)/.cache/lsn-socle
+SECRETS_DIR     ?= $(HOME)/.config/lsn/secrets
+AWS_DIR         ?= $(HOME)/.aws
+NAVIGATOR_LOG   ?= $(CACHE_ROOT)/ansible-navigator.log
+NAVIGATOR_BASE   = $(NAVIGATOR) run --eei $(EE_IMAGE) --lf $(NAVIGATOR_LOG)
+
+# make run arguments
+PLAYBOOK ?=
+ENV      ?=
+STEP     ?=
+SHA      ?=
+EXTRA    ?=
+ENV_FILE  = $(abspath $(patsubst ~%,$(HOME)%,$(ENV)))
+
 .DEFAULT_GOAL := help
 
 .PHONY: help
 help: ## Show this help
-	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: lint sanity tofu-fmt tofu-validate ## Run every offline check (what CI runs)
+check: lint sanity tofu-fmt tofu-validate ## Run every offline check that runs no playbook (what CI runs)
 
 .PHONY: lint
 lint: ## ansible-lint on the collection
@@ -46,28 +69,59 @@ tofu-validate: ## tofu init -backend=false and validate, for each module and tar
 	    $(TOFU) -chdir=$$d validate -no-color || exit 1; \
 	  done; fi
 
-.PHONY: test-tofu
-test-tofu: ## Offline test of the role tofu (plan and apply of a root without provider or cloud); needs OpenTofu
-	rm -rf $(SANITY_ROOT)
-	mkdir -p $(SANITY_ROOT)
-	git ls-files -co --exclude-standard -z | xargs -0 cp --parents -t $(SANITY_ROOT)
-	ANSIBLE_COLLECTIONS_PATH=$(abspath $(BUILD_DIR)) LSN_SOCLE_TEST_OUT=$$(mktemp -d) \
-	  ansible-playbook $(SANITY_ROOT)/tests/tofu/test.yml -e tofu_binary=$(TOFU)
-
-.PHONY: test-openshift-install
-test-openshift-install: ## Offline test of the role openshift_install (install-config and refusals; no cloud, no download)
-	rm -rf $(SANITY_ROOT)
-	mkdir -p $(SANITY_ROOT)
-	git ls-files -co --exclude-standard -z | xargs -0 cp --parents -t $(SANITY_ROOT)
-	ANSIBLE_COLLECTIONS_PATH=$(abspath $(BUILD_DIR)) LSN_SOCLE_TEST_OUT=$$(mktemp -d) \
-	  ansible-playbook $(SANITY_ROOT)/tests/openshift_install/test.yml
-
-.PHONY: test
-test: test-tofu test-openshift-install ## Every offline role test
-
 .PHONY: build
 build: ## Build the collection tarball into build/
 	ansible-galaxy collection build --force --output-path $(BUILD_DIR)
+
+.PHONY: ee-build
+ee-build: ## Build the execution environment, with the collection built from the tree
+	rm -rf $(BUILD_DIR)/ee $(BUILD_DIR)/ee-context
+	mkdir -p $(BUILD_DIR)/ee
+	ansible-galaxy collection build --force --output-path $(BUILD_DIR)/ee
+	mv $(BUILD_DIR)/ee/$(COLLECTION_NS)-$(COLLECTION_NAME)-*.tar.gz $(BUILD_DIR)/ee/$(COLLECTION_NS)-$(COLLECTION_NAME).tar.gz
+	$(BUILDER) create -f execution-environment.yml -c $(BUILD_DIR)/ee-context -v 2
+	@# A strict umask (077) would make the copied scripts unreadable by the image user (uid 1000).
+	chmod -R a+rX $(BUILD_DIR)/ee-context
+	$(ENGINE) build -f $(BUILD_DIR)/ee-context/Containerfile -t $(EE_IMAGE) $(BUILD_DIR)/ee-context
+
+.PHONY: ee-check
+ee-check: ## Print the versions of the tools inside the execution environment
+	$(ENGINE) run --rm $(EE_IMAGE) sh -c 'ansible --version | head -3; ansible-galaxy collection list 2>/dev/null | grep -E "startx|kubernetes"; \
+	  tofu version | head -1; oc version --client | head -1; openshift-install version | head -1; aws --version; python3.14 --version'
+
+.PHONY: run
+run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|tofu> ENV=<file> STEP=<step> [SHA=<sha256>]
+	@if [ -z "$(PLAYBOOK)" ] || [ -z "$(ENV)" ] || [ -z "$(STEP)" ]; then \
+	  echo "usage: make run PLAYBOOK=<playbook> ENV=<environment file> STEP=<step> [SHA=<plan sha256>] [EXTRA='-e k=v']" >&2; exit 2; fi
+	@test -f "$(ENV_FILE)" || { echo "no environment file $(ENV_FILE)" >&2; exit 2; }
+	@# First line of ADR-0004: on the host, where the Git repositories are visible; the roles check again.
+	sh roles/tofu/files/refuse-git-path.sh "$(OUTPUT_ROOT)"
+	mkdir -p "$(OUTPUT_ROOT)" "$(CACHE_ROOT)"
+	$(NAVIGATOR_BASE) $(COLLECTION_NS).$(COLLECTION_NAME).$(PLAYBOOK) \
+	  --eev "$(ENV_FILE):$(ENV_FILE):ro" \
+	  --eev "$(OUTPUT_ROOT):$(OUTPUT_ROOT):rw" \
+	  --eev "$(CACHE_ROOT):$(CACHE_ROOT):rw" \
+	  $(if $(wildcard $(SECRETS_DIR)),--eev "$(SECRETS_DIR):$(SECRETS_DIR):ro") \
+	  $(if $(wildcard $(AWS_DIR)),--eev "$(AWS_DIR):$(AWS_DIR):ro") \
+	  --senv "LSN_SOCLE_HOME=$(HOME)" \
+	  --senv "LSN_SOCLE_OUTPUT_ROOT=$(OUTPUT_ROOT)" \
+	  -e "@$(ENV_FILE)" -e "socle_step=$(STEP)" \
+	  $(if $(SHA),-e "tofu_apply_sha256=$(SHA)") $(EXTRA)
+
+# The tests run the playbooks of tests/ in the execution environment (make ee-build first): the
+# collection comes from the image; ansible-navigator mounts the working tree (with its .git, for the refusal tests).
+.PHONY: test-tofu
+test-tofu: ## Offline test of the role tofu in the EE (plan and apply of a root without provider or cloud)
+	mkdir -p "$(CACHE_ROOT)"
+	$(NAVIGATOR_BASE) tests/tofu/test.yml
+
+.PHONY: test-openshift-install
+test-openshift-install: ## Offline test of the role openshift_install in the EE (install-config and refusals)
+	mkdir -p "$(CACHE_ROOT)"
+	$(NAVIGATOR_BASE) tests/openshift_install/test.yml
+
+.PHONY: test
+test: test-tofu test-openshift-install ## Every offline role test, in the EE
 
 .PHONY: clean
 clean: ## Remove build/, .ansible/ and the .terraform folders of extensions/tofu

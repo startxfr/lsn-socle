@@ -1,4 +1,6 @@
 ---
+# Home used to expand a leading ~ in paths (see the role tofu, ADR-0006).
+openshift_install_home: "{{ lookup('ansible.builtin.env', 'LSN_SOCLE_HOME') | default(lookup('ansible.builtin.env', 'HOME'), true) }}"
 # Inputs of the role. The socle_* keys come from the environment file (docs/environment-file.md).
 openshift_install_action: install-config # install-config | install | destroy
 openshift_install_cluster: "{{ socle_cluster_name }}"
@@ -6,7 +8,7 @@ openshift_install_base_domain: "{{ socle_dns.base_domain }}"
 openshift_install_aws_region: "{{ socle_aws.region }}"
 openshift_install_version: "{{ socle_openshift.version }}" # pinned, for example 4.22.24
 openshift_install_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ openshift_install_cluster) }}"
-openshift_install_dir: "{{ openshift_install_output_dir | expanduser }}/installer"
+openshift_install_dir: "{{ openshift_install_output_dir | regex_replace('^~(?=/|$)', openshift_install_home) }}/installer"
 
 # Inputs passed by path, outside every repository (ADR-0004).
 openshift_install_pull_secret_file: "{{ socle_secrets.pull_secret | default('~/.config/lsn/secrets/pull-secret.json') }}"

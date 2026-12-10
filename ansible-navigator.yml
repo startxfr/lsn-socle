@@ -1,0 +1,25 @@
+---
+# ansible-navigator settings of lsn-socle (ADR-0006). The playbooks run only in the execution
+# environment, through `make run` (or `make test-*`), which adds the host mounts at the same
+# absolute paths, the host HOME and the log file outside the repository.
+ansible-navigator:
+  mode: stdout
+  execution-environment:
+    enabled: true
+    container-engine: podman
+    image: localhost/lsn-socle-ee:dev
+    pull:
+      policy: missing
+    # No relabelling of host files (~/.aws, the secrets): SELinux labels stay as they are.
+    container-options:
+      - --security-opt=label=disable
+    environment-variables:
+      pass:
+        - AWS_PROFILE
+        - AWS_REGION
+        - AWS_DEFAULT_REGION
+  # Playbook artifacts hold task results: never written (ADR-0004).
+  playbook-artifact:
+    enable: false
+  logging:
+    level: warning

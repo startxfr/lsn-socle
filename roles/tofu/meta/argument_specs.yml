@@ -8,6 +8,9 @@ argument_specs:
         plan only, when O(tofu_apply_sha256) matches it. C(output) returns the non-sensitive outputs.
       - Runs on the controller (localhost). In check mode it validates its inputs and runs nothing.
     options:
+      tofu_home:
+        type: path
+        description: Home that replaces a leading C(~) in the paths. Defaults to C(LSN_SOCLE_HOME), else C(HOME).
       tofu_cluster:
         type: str
         description: Name of the cluster, a DNS label. Defaults to C(socle_cluster_name).

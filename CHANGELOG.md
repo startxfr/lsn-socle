@@ -16,3 +16,7 @@ it is written by hand until git-cliff is configured, with the first release.
 - Target `aws-ipi` (WP-0001 T4, not run yet): modules `dns_zone` and `suite_s3`, roots `dns-zone` and
   `aws-ipi`, role `openshift_install`, playbooks `dns_zone.yml` and `aws_ipi.yml`, offline test
   `make test-openshift-install`.
+- Execution environment (ADR-0006): `execution-environment.yml` (UBI 10 minimal, Python 3.14,
+  ansible-core 2.22, the collection, `kubernetes.core`, pinned OpenTofu, `oc`, `openshift-install`,
+  AWS CLI), `ansible-navigator.yml`, `make ee-build`, `ee-check`, `run`; the role tests run in the EE;
+  workflow `Execution environment` (build, tests, publication from `devel` to Quay).

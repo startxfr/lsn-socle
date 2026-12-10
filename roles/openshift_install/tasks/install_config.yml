@@ -11,15 +11,15 @@
     state: directory
     mode: "0700"
   loop:
-    - "{{ openshift_install_output_dir | expanduser }}"
+    - "{{ openshift_install_output_path }}"
     - "{{ openshift_install_dir }}"
 
 - name: Check the input files
   ansible.builtin.stat:
     path: "{{ item }}"
   loop:
-    - "{{ openshift_install_pull_secret_file | expanduser }}"
-    - "{{ openshift_install_ssh_public_key_file | expanduser }}"
+    - "{{ openshift_install_pull_secret_path }}"
+    - "{{ openshift_install_ssh_public_key_path }}"
   register: openshift_install_inputs
 
 - name: Fail on a missing input file
@@ -38,10 +38,10 @@
     mode: "0600"
   loop:
     - "{{ openshift_install_dir }}/install-config.yaml"
-    - "{{ openshift_install_output_dir | expanduser }}/install-config.yaml.kept"
+    - "{{ openshift_install_output_path }}/install-config.yaml.kept"
   vars:
-    openshift_install_pull_secret: "{{ lookup('ansible.builtin.file', openshift_install_pull_secret_file | expanduser) | from_json }}"
-    openshift_install_ssh_public_key: "{{ lookup('ansible.builtin.file', openshift_install_ssh_public_key_file | expanduser) }}"
+    openshift_install_pull_secret: "{{ lookup('ansible.builtin.file', openshift_install_pull_secret_path) | from_json }}"
+    openshift_install_ssh_public_key: "{{ lookup('ansible.builtin.file', openshift_install_ssh_public_key_path) }}"
   no_log: true # the file holds the pull secret
 
 - name: Tell the person what to read

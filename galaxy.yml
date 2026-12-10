@@ -31,6 +31,9 @@ build_ignore:
   - .gitleaks.toml
   - build
   - CLAUDE.md
+  - ansible-navigator.yml
+  - ee
+  - execution-environment.yml
   - Makefile
   - requirements-dev.txt
   - "*.tar.gz"

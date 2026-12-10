@@ -1,0 +1,46 @@
+---
+# Execution environment of startx.lasuite_socle (ADR-0006): the only way to run its playbooks,
+# with ansible-navigator. Built by `make ee-build` (ansible-builder 3). No credential, pull secret
+# or kubeconfig is ever put in the image: they are mounted at run time (ansible-navigator.yml, Makefile).
+version: 3
+
+images:
+  base_image:
+    # UBI 10 minimal 10.3: its UBI AppStream has Python 3.14, which ansible-core 2.22 supports.
+    name: registry.access.redhat.com/ubi10/ubi-minimal@sha256:923cf8068c7a8ef9c02e2b8682a04d949473e78d5585884bca4e42ee5b497f5e
+
+options:
+  package_manager_path: /usr/bin/microdnf
+  tags:
+    - localhost/lsn-socle-ee:dev
+
+dependencies:
+  python_interpreter:
+    package_system: python3.14
+    python_path: /usr/bin/python3.14
+  ansible_core:
+    package_pip: ansible-core~=2.22.0
+  ansible_runner:
+    package_pip: ansible-runner~=2.4.3
+  # kubernetes.core (and its Python dependencies, found by ansible-builder) and the collection itself.
+  galaxy: ee/requirements.yml
+
+additional_build_files:
+  # The collection tarball built from the tree by `make ee-build`.
+  - src: build/ee
+    dest: collections
+  - src: ee/install-tools.sh
+    dest: scripts
+
+additional_build_steps:
+  # Tools in the base stage, so a change of the collection does not download them again.
+  prepend_base:
+    - RUN microdnf install -y --setopt=install_weak_deps=0 tar gzip unzip findutils git-core jq && microdnf clean all
+    - COPY _build/scripts/install-tools.sh /tmp/install-tools.sh
+    - RUN sh /tmp/install-tools.sh && rm -f /tmp/install-tools.sh
+  append_final:
+    - >-
+      LABEL org.opencontainers.image.title="lsn-socle-ee"
+      org.opencontainers.image.source="https://github.com/startxfr/lsn-socle"
+      org.opencontainers.image.licenses="MIT"
+    - RUN tofu version && oc version --client && openshift-install version && aws --version && ansible-galaxy collection list startx.lasuite_socle

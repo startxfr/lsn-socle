@@ -16,11 +16,28 @@
       -e openshift_install_confirm_destroy=<the cluster name>.
     quiet: true
 
+- name: Expand the paths (a leading ~ is the host home, ADR-0006)
+  ansible.builtin.set_fact:
+    openshift_install_output_path: "{{ openshift_install_output_dir | regex_replace('^~(?=/|$)', openshift_install_home) }}"
+    openshift_install_pull_secret_path: "{{ openshift_install_pull_secret_file | regex_replace('^~(?=/|$)', openshift_install_home) }}"
+    openshift_install_ssh_public_key_path: "{{ openshift_install_ssh_public_key_file | regex_replace('^~(?=/|$)', openshift_install_home) }}"
+    openshift_install_cache_path: "{{ openshift_install_cache_dir | regex_replace('^~(?=/|$)', openshift_install_home) }}"
+
 - name: Refuse an output directory inside a Git repository (ADR-0004)
   ansible.builtin.script:
-    cmd: "{{ role_path }}/../tofu/files/refuse-git-path.sh {{ openshift_install_output_dir | expanduser | quote }}"
+    cmd: "{{ role_path }}/../tofu/files/refuse-git-path.sh {{ openshift_install_output_path | quote }}"
   changed_when: false
   check_mode: false
+
+- name: Refuse an output directory outside the mounted output root (execution environment, ADR-0006)
+  ansible.builtin.assert:
+    that: >-
+      lookup('ansible.builtin.env', 'LSN_SOCLE_OUTPUT_ROOT') == ''
+      or (openshift_install_output_path | ansible.builtin.realpath ~ '/').startswith(lookup('ansible.builtin.env', 'LSN_SOCLE_OUTPUT_ROOT') ~ '/')
+    fail_msg: >-
+      {{ openshift_install_output_dir }} is outside {{ lookup('ansible.builtin.env', 'LSN_SOCLE_OUTPUT_ROOT') }}, the only output
+      directory mounted from the host: its files would be lost with the container.
+    quiet: true
 
 - name: Stop here in check mode
   when: ansible_check_mode

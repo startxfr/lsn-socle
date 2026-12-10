@@ -31,7 +31,7 @@
 - name: Keep the cluster metadata (infraID for the teardown check) next to the outputs
   ansible.builtin.copy:
     src: "{{ openshift_install_dir }}/metadata.json"
-    dest: "{{ openshift_install_output_dir | expanduser }}/metadata.json"
+    dest: "{{ openshift_install_output_path }}/metadata.json"
     mode: "0600"
 
 - name: Tell the person where the access is
