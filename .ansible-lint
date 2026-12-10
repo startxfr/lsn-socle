@@ -4,3 +4,7 @@ exclude_paths:
   - .github/
   - build/
   - extensions/tofu/
+skip_list:
+  # ansible-lint 26.11.1 only lists requires_ansible values up to >=2.19.0, while the
+  # minimum of meta/runtime.yml is 2.22 (ADR-0002). Drop this once ansible-lint knows 2.22.
+  - meta-runtime[unsupported-version]

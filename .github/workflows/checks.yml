@@ -22,7 +22,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Run ansible-lint
         run: |
@@ -35,8 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The minimum of meta/runtime.yml and the latest release (ADR-0002).
-        ansible-core: ["2.18", "2.22"]
+        # The minimum of meta/runtime.yml (ADR-0002); add newer releases as they come.
+        ansible-core: ["2.22"]
     steps:
       - name: Clone the code where ansible-test expects a collection
         uses: actions/checkout@v4
@@ -46,7 +46,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Run ansible-test sanity
         working-directory: ansible_collections/startx/lasuite_socle

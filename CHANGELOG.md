@@ -2,7 +2,7 @@
 
 All notable changes to the collection `startx.lasuite_socle`. The format follows
 [Keep a Changelog](https://keepachangelog.com) and the versions [SemVer](https://semver.org);
-from the first release it is generated from the Conventional Commits.
+it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 

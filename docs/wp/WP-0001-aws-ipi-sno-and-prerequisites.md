@@ -29,15 +29,15 @@ installs and a `Suite` becomes available.
 - Out: ROSA, EKS and the other targets; OKD and the compact cluster
   ([WP-0002](WP-0002-okd-sno-and-compact-cluster.md)); taking over the existing lab cluster
   `lsnsno` (it stays as built); the CloudNativePG Barman Cloud plugin (needed by lsn-operator
-  `v0.8` backups, to add as soon as its version is known); production hardening.
+  `v0.10` backups, operator WP-0007, to add as soon as its version is known); production hardening.
 
 ## Tasks
 
 - [x] **T1 Skeleton.** `galaxy.yml`, `meta/runtime.yml`, `requirements.yml`, `.ansible-lint`,
       `Makefile` (`make check`: ansible-lint, ansible-test sanity, tofu fmt and validate), CI
       workflow with the same checks and the gitleaks scan. *(lsn-socle, 1 d)*
-      Done 2026-12-10: workflow `Checks` (ansible-lint 26.11.1; sanity on ansible-core 2.18 and
-      2.22; OpenTofu 1.13.11 fmt and validate without a backend), `Secret scan` from ee76915.
+      Done 2026-12-10: workflow `Checks` (ansible-lint 26.11.1; sanity on ansible-core 2.22;
+      OpenTofu 1.13.11 fmt and validate without a backend), `Secret scan` from ee76915.
 - [ ] **T2 `tofu` role.** init with backend settings from the environment file, plan to a
       saved file, apply of that file only, outputs; confirm `community.general.terraform` with
       `binary_path` for OpenTofu, else call `tofu` directly. *(lsn-socle, 1 d)*

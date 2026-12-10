@@ -50,6 +50,6 @@ build: ## Build the collection tarball into build/
 	ansible-galaxy collection build --force --output-path $(BUILD_DIR)
 
 .PHONY: clean
-clean: ## Remove build/ and the .terraform folders of extensions/tofu
-	rm -rf $(BUILD_DIR)
+clean: ## Remove build/, .ansible/ and the .terraform folders of extensions/tofu
+	rm -rf $(BUILD_DIR) .ansible
 	find extensions -type d -name .terraform -prune -exec rm -rf {} + 2>/dev/null || true

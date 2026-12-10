@@ -48,8 +48,10 @@ Makefile               lint, sanity, tofu fmt/validate, and the documented run c
 - **Usage:** `ansible-playbook startx.lasuite_socle.<target> -e @<environment>.yml --tags plan|apply|prerequisites|check`.
   An environment file describes one cluster; it holds no secret ([ADR-0004](ADR-0004-secrets-and-who-runs-what.md))
   and lives outside the collection.
-- **Minimum versions:** ansible-core 2.18, OpenTofu 1.10 (S3 native locking,
-  [ADR-0003](ADR-0003-opentofu-state-on-s3.md)). Collection dependencies: `kubernetes.core`,
+- **Minimum versions:** ansible-core 2.22, OpenTofu 1.10 (S3 native locking,
+  [ADR-0003](ADR-0003-opentofu-state-on-s3.md)). The ansible-core minimum was first 2.18 and
+  was raised to 2.22 on 2026-12-10 (user decision), as 2.18 and 2.19 are past their end of life;
+  2.22 needs Python 3.13 or later on the controller. Collection dependencies: `kubernetes.core`,
   `community.general`; others only when a role needs them. The modules aim to stay usable with
   Terraform, but only OpenTofu is tested.
 - **Tests:** `ansible-lint`, `ansible-test sanity`, `tofu fmt -check` and `tofu validate` in CI
