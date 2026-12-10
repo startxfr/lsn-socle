@@ -1,0 +1,246 @@
+# First run: an OpenShift single node on AWS (IPI)
+
+> **Status: not run yet.** These steps follow the code of the collection; nobody has run them end
+> to end. They become WP-0001 T3 (the state bucket) and T7 (the first cluster). Report what differs.
+
+A person runs every step: each one calls AWS or writes to a cluster
+([ADR-0004](../adr/ADR-0004-secrets-and-who-runs-what.md)). Every playbook runs in the execution
+environment through `make run` ([ADR-0006](../adr/ADR-0006-execution-environment-and-ansible-navigator.md)).
+The values below are placeholders: `<lab account id>`, `<lab profile>`, and the domain
+`socle.example.org` stand for yours.
+
+- Part A is done once per environment: the tools, the image, the state bucket and the DNS zone.
+- Part B is one cluster: from the plan to the teardown.
+
+## Part A: the environment
+
+### A1. Tools on the workstation
+
+Podman is needed. Then:
+
+```sh
+python3.11 -m pip install --user "ansible-navigator==26.11.1" "ansible-builder==3.2.0"
+which ansible-builder ansible-navigator     # both must be in ~/.local/bin
+```
+
+### A2. The execution environment
+
+```sh
+cd <clone of lsn-socle> && git switch devel && git pull --ff-only
+make ee-build      # the first build takes about 10 minutes and 1.7 GB
+make ee-check      # ansible-core 2.22, the collection, kubernetes.core, OpenTofu, oc, openshift-install,
+                   # helm, aws-cli, Python 3.14, and at the end "AWS profile mounts: ok"
+```
+
+Once the image is published on Quay, `make ee-build` is replaced by a pull.
+
+### A3. The environment file
+
+Outside every repository, for example `~/.config/lsn/environments/lab.yml` (directory 700, file 600).
+The full reference is [docs/environment-file.md](../environment-file.md).
+
+```yaml
+---
+socle_environment: lab
+socle_aws:
+  account_id: "<lab account id>"
+  region: eu-north-1
+socle_state:
+  bucket: <globally unique bucket name>     # for example startx-lsn-socle-state-lab
+  region: eu-north-1
+```
+
+No secret goes in it. Then, in the shell that runs the steps:
+
+```sh
+E=~/.config/lsn/environments/lab.yml
+export AWS_PROFILE=<lab profile>
+aws sso login --profile <lab profile>                       # only for an SSO profile
+aws sts get-caller-identity --query Account --output text  # must print <lab account id>
+make run PLAYBOOK=state_bucket ENV=$E STEP=bootstrap-plan EXTRA=--check   # dry run, no AWS call
+```
+
+`make run` checks the profile on the host first and stops if its credentials are missing or expired.
+
+### A4. The state bucket (ADR-0003)
+
+It creates one S3 bucket: 7 resources, all `create`, tagged `lsn-socle-environment=lab`.
+
+1. `make run PLAYBOOK=state_bucket ENV=$E STEP=bootstrap-plan`
+   expect `7 to add, 0 to change, 0 to replace, 0 to destroy`; read the plan text it names, in
+   `~/.local/share/lsn-socle/environments/lab/tofu/targets/state-bucket/lsn-socle.tfplan.txt`.
+2. `make run PLAYBOOK=state_bucket ENV=$E STEP=bootstrap-apply SHA=<the SHA-256 printed by step 1>`
+3. `make run PLAYBOOK=state_bucket ENV=$E STEP=migrate` (the state moves into the bucket)
+4. `make run PLAYBOOK=state_bucket ENV=$E STEP=plan`: expect `0 to add`; do not apply it.
+
+Check, read-only:
+
+```sh
+aws resourcegroupstaggingapi get-resources --region eu-north-1 \
+  --tag-filters Key=lsn-socle-environment,Values=lab --query 'ResourceTagMappingList[].ResourceARN'   # one bucket
+aws s3 ls s3://<bucket>/environment/                                                                 # state-bucket.tfstate
+```
+
+Undo, only while no cluster uses it: `prevent_destroy` stops OpenTofu, so empty and delete the
+bucket in the AWS console, then remove `~/.local/share/lsn-socle/environments/lab/`.
+
+### A5. The DNS zone
+
+The base domain of the clusters is a sub-zone delegated from your domain. **Open point:** the name
+`socle.startx.fr` is a proposal; the user confirms it before this step (WP-0001 T4). Add to the
+environment file:
+
+```yaml
+socle_dns:
+  base_domain: socle.example.org
+```
+
+1. `make run PLAYBOOK=dns_zone ENV=$E STEP=plan`: expect `1 to add` (the zone).
+2. `make run PLAYBOOK=dns_zone ENV=$E STEP=apply SHA=<sha>`
+3. `make run PLAYBOOK=dns_zone ENV=$E STEP=output`: four name servers.
+4. **At the DNS host of the parent domain**, add the record `socle.example.org. NS` with those four
+   servers. Then wait until `dig +short NS socle.example.org` answers with them. Do not go on before.
+
+## Part B: one cluster
+
+### B1. Before the first cluster
+
+- AWS quotas in the region, read-only:
+
+  ```sh
+  aws service-quotas get-service-quota --region eu-north-1 --service-code ec2 --quota-code L-1216C47A --query Quota.Value
+  aws ec2 describe-addresses --region eu-north-1 --query 'length(Addresses)'
+  aws ec2 describe-vpcs --region eu-north-1 --query 'length(Vpcs)'
+  ```
+
+  You need 20 free vCPU of standard instances (16 for the node, 4 for the bootstrap machine during
+  the install), 3 free Elastic IPs (one NAT gateway per zone) and one free VPC.
+- Inputs in `~/.config/lsn/secrets/` (directory 700, files 600):
+  - `pull-secret.json`, from the Red Hat console;
+  - an SSH key: `ssh-keygen -t ed25519 -N '' -f ~/.config/lsn/secrets/lsn-socle-ssh`.
+- The cluster in the environment file:
+
+  ```yaml
+  socle_cluster_name: lsnsocle-t1
+  socle_openshift:
+    version: 4.22.24                    # a single node by default: m6i.4xlarge, 250 GiB gp3, 6000 IOPS
+  socle_secrets:
+    pull_secret: ~/.config/lsn/secrets/pull-secret.json
+    ssh_public_key: ~/.config/lsn/secrets/lsn-socle-ssh.pub
+  socle_suite_s3:
+    sets:
+      suite:
+        bucket_prefix: <unique prefix>  # for example startx-lsnsocle-t1
+    force_destroy: true                 # a throwaway run
+  ```
+
+### B2. The AWS resources of the cluster
+
+1. `make run PLAYBOOK=aws_ipi ENV=$E STEP=plan`: expect `22 to add`:
+   - 3 suite buckets with 6 resources each (bucket, ownership, public access block, encryption,
+     lifecycle, TLS policy);
+   - 2 CORS configurations (drive and messages);
+   - the IAM user `lsnsocle-t1-suite-s3` and its policy.
+
+   The plan fails early if the DNS zone is missing.
+2. `make run PLAYBOOK=aws_ipi ENV=$E STEP=apply SHA=<sha>`
+3. The access key of the suite, straight into a local file, never displayed:
+
+   ```sh
+   ( umask 077; aws iam create-access-key --user-name lsnsocle-t1-suite-s3 \
+       --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text \
+     | awk '{print "AWS_ACCESS_KEY_ID="$1; print "AWS_SECRET_ACCESS_KEY="$2}' > ~/.config/lsn/secrets/lsnsocle-t1-s3.env )
+   ```
+
+### B3. The install
+
+1. `make run PLAYBOOK=aws_ipi ENV=$E STEP=install-config` (no cloud call). Read
+   `~/.local/share/lsn-socle/clusters/lsnsocle-t1/installer/install-config.yaml`: the name, the base
+   domain, 1 control plane node `m6i.4xlarge`, 0 workers, the region, the tag `lsn-socle: lsnsocle-t1`.
+   It holds the pull secret: never share it.
+2. `make run PLAYBOOK=aws_ipi ENV=$E STEP=install`: about 40 to 60 minutes. Follow it with
+   `tail -f ~/.local/share/lsn-socle/clusters/lsnsocle-t1/installer/.openshift_install.log`.
+   At the end, the kubeconfig is `installer/auth/kubeconfig` and the `kubeadmin` password is in
+   `installer/auth/kubeadmin-password`; neither goes into a chat. Do not stop the instance in the
+   first 24 hours: the first certificate rotation happens then.
+
+### B4. Checks of the cluster
+
+`make run PLAYBOOK=aws_ipi ENV=$E STEP=check-cluster`: 8 checks, all `PASS` expected. The report is
+in `~/.local/share/lsn-socle/clusters/lsnsocle-t1/check-report.txt`.
+
+### B5. Day 2 (once the charts are released)
+
+The step needs `cluster-argocd` 21.3.430 and its values files, not released yet
+([ADR-0007](../adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)). Add:
+
+```yaml
+socle_gitops:
+  argocd_chart_version: "21.3.430"
+  platform_namespace: lasuite-dev
+  suite_namespace: lasuite-dev-allinone
+  suiteplatform: {name: dev}
+  secrets:
+    - {name: lasuite-s3, namespace: lasuite-dev-allinone, env_file: ~/.config/lsn/secrets/lsnsocle-t1-s3.env}
+```
+
+1. `make run PLAYBOOK=aws_ipi ENV=$E STEP=gitops-render`, then read
+   `~/.local/share/lsn-socle/clusters/lsnsocle-t1/gitops/*.yaml`.
+2. `make run PLAYBOOK=aws_ipi ENV=$E STEP=gitops`: the GitOps operator, Argo CD, the Secret, the root
+   Application; it waits for every Application `Healthy` and `Synced` and the `SuitePlatform`
+   `Available` (about 15 to 30 minutes).
+3. `make run PLAYBOOK=aws_ipi ENV=$E STEP=check`: 17 checks, all `PASS` expected.
+
+### B6. Optional: inbound port 25 through the load balancer
+
+```sh
+make run PLAYBOOK=aws_ipi ENV=$E STEP=port25-apply EXTRA="-e socle_test_source_cidr=<your public IP>/32"
+nc <NLB hostname printed> 8025      # and 25 if your network lets outbound 25 out:
+                                    # "220 lsn-nlb-test ready", then "peer=<your address>"
+make run PLAYBOOK=aws_ipi ENV=$E STEP=port25-delete
+```
+
+### B7. Teardown, in this order
+
+1. `port25-delete`, if B6 ran.
+2. `make run PLAYBOOK=aws_ipi ENV=$E STEP=destroy-cluster EXTRA='-e openshift_install_confirm_destroy=lsnsocle-t1'`
+   (10 to 20 minutes; the installer removes what it and the cluster created).
+3. `make run PLAYBOOK=aws_ipi ENV=$E STEP=destroy-plan`: expect `22 to destroy`; read it. Then
+   `make run PLAYBOOK=aws_ipi ENV=$E STEP=destroy-apply SHA=<sha>`.
+4. Keep the state bucket and the DNS zone: they belong to the environment.
+5. `rm ~/.config/lsn/secrets/lsnsocle-t1-s3.env`: that key no longer exists.
+
+Verify that nothing is left, read-only (the tagging API can lag a few minutes):
+
+```sh
+aws resourcegroupstaggingapi get-resources --region eu-north-1 \
+  --tag-filters Key=lsn-socle,Values=lsnsocle-t1 --query 'ResourceTagMappingList[].ResourceARN'          # []
+INFRA=$(jq -r .infraID ~/.local/share/lsn-socle/clusters/lsnsocle-t1/metadata.json)
+aws resourcegroupstaggingapi get-resources --region eu-north-1 \
+  --tag-filters Key=kubernetes.io/cluster/$INFRA,Values=owned --query 'ResourceTagMappingList[].ResourceARN'  # []
+aws route53 list-resource-record-sets --hosted-zone-id <zone id> \
+  --query "ResourceRecordSets[?contains(Name,'lsnsocle-t1')].Name"                                       # []
+```
+
+### B8. Cost
+
+On demand, in eu-north-1, rough (confirm with the AWS calculator):
+
+| Item | Per hour |
+|---|---|
+| `m6i.4xlarge` | about $0.75 to 0.85 |
+| 3 NAT gateways | about $0.15 |
+| Load balancers (API ×2, router) | about $0.08 |
+| EBS, 250 GiB gp3 with 6000 IOPS | about $0.05 |
+| Public IPv4 addresses | about $0.04 |
+| **Total** | **about $1.1 to 1.3** |
+
+A three-hour run costs about $4 and a full day about $30. The bootstrap machine costs a few cents
+during the install.
+
+### What to report
+
+- the summary line of every plan and apply;
+- the end of the install: its duration, no credential;
+- both check reports;
+- the output of the three teardown listings.

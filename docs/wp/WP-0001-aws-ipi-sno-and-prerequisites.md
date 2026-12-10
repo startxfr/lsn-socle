@@ -103,7 +103,8 @@ installs and a `Suite` becomes available.
       region to agree), then the steps `gitops` and `check`; lsn-operator's latest
       release is installed through OLM and a `Suite` becomes `Available` (with lsn-assist or
       lsn-operator); then a full teardown. *(user, ~0.5 d plus ~1 h of install; a few dollars of EC2)*
-- [ ] **T8 Docs and hand-over.** README usage, `examples/aws-ipi-sno.yml.example`; propose to
+- [ ] **T8 Docs and hand-over.** (Started 2026-12-10: the run sheets of T3 and T7 are the user-guide
+      page [first-run-aws-ipi.md](../user-guide/first-run-aws-ipi.md), marked "not run yet".) README usage, `examples/aws-ipi-sno.yml.example`; propose to
       lsn-main the lsn-startx-context side of moves 1 to 4 and a line for WP-0010.
       *(lsn-socle, 1 d)*
 
