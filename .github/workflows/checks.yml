@@ -75,7 +75,7 @@ jobs:
       - name: Format and validate, without a backend
         run: make tofu-fmt tofu-validate
 
-      # Plan only, on a root without provider or cloud (ADR-0004).
+      # Plan and apply of a root without provider or cloud, local state (ADR-0004).
       - name: Offline test of the role tofu
         run: |
           pip install "ansible-core~=2.22.0"

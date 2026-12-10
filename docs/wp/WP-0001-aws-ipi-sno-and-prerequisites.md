@@ -46,6 +46,12 @@ installs and a `Suite` becomes available.
       test `make test-tofu` (plan, refused apply, refused output dir in Git), also in CI.
 - [ ] **T3 State bucket.** Module `state_bucket` and the bootstrap procedure; the user runs it
       once for the STARTX lab account. *(lsn-socle 0.5 d, user run)*
+      Code done 2026-12-10: module `state_bucket` (versioning, SSE-S3 or KMS, public access
+      blocked, TLS only, old versions expired after 365 days, `prevent_destroy`), root
+      `targets/state-bucket` (provider limited to `socle_aws.account_id`, tag
+      `lsn-socle-environment`), playbook `state_bucket.yml` (steps `bootstrap-plan`,
+      `bootstrap-apply`, `migrate`, then `plan` / `apply` / `output`),
+      `examples/environment.yml.example`. **Waiting for the user's run** on the lab account.
 - [ ] **T4 Target `aws-ipi`.** OpenTofu root (DNS if the base domain zone needs it, suite S3
       buckets, CORS, IAM user and policy from `environments/openshift/s3/`); role
       `openshift_install`: pinned 4.22.z installer, `install-config.yaml` from the environment

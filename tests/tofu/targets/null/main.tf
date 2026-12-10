@@ -1,7 +1,7 @@
-# Offline test root of the role tofu: no provider, no cloud, local backend.
+# Offline test root of the role tofu: no provider, no cloud. The role writes its backend (local here).
+# The test refuses any provider or non-local backend under tests/tofu.
 terraform {
   required_version = ">= 1.10"
-  backend "local" {}
 }
 
 variable "cluster_name" {

@@ -1,6 +1,7 @@
 ---
-# Offline test of the role tofu (make test-tofu): plan only, on a root without provider or cloud.
-# Needs OpenTofu and the collection on the collections path. Apply is tested by its refusals only.
+# Offline test of the role tofu (make test-tofu): plan and apply of a root without provider or cloud,
+# local state in a temporary directory (allowed by lsn-main, 2026-12-10, ADR-0004).
+# Needs OpenTofu and the collection on the collections path.
 - name: Test the role tofu
   hosts: localhost
   connection: local
@@ -13,6 +14,27 @@
     tofu_backend: local
     tofu_output_dir: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test', true) }}"
   tasks:
+    - name: Find the OpenTofu files of the tests
+      ansible.builtin.find:
+        paths: "{{ playbook_dir }}"
+        patterns: "*.tf"
+        recurse: true
+      register: test_tf_files
+
+    - name: Guard, the test roots call no cloud - no provider, no backend of their own
+      ansible.builtin.assert:
+        that:
+          - test_tf_files.files | length > 0
+          - lookup('file', item.path) is not search('(?m)^\s*provider\s+"')
+          - lookup('file', item.path) is not search('required_providers')
+          - lookup('file', item.path) is not search('(?m)^\s*backend\s+"')
+          - lookup('file', item.path) is not search('(?m)^\s*(data|resource)\s+"(?!terraform_data")')
+        fail_msg: "{{ item.path }} must use terraform_data only: no provider, no backend, no data source."
+        quiet: true
+      loop: "{{ test_tf_files.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+
     - name: Plan
       ansible.builtin.include_role:
         name: startx.lasuite_socle.tofu
@@ -25,6 +47,11 @@
           - tofu_plan_actions == ['create']
           - lookup('file', tofu_root_dir ~ '/lsn-socle.tfplan.txt') is search('terraform_data.run will be created')
           - (lookup('file', tofu_root_dir ~ '/lsn-socle.auto.tfvars.json') | from_json).tags['lsn-socle'] == 'lsnsocle-test'
+          - lookup('file', tofu_root_dir ~ '/lsn-socle-backend.tf') is search('backend "local"')
+
+    - name: Keep the SHA-256 of the plan
+      ansible.builtin.set_fact:
+        test_plan_sha256: "{{ tofu_plan_stat.stat.checksum }}"
 
     - name: Apply with a wrong SHA-256 is refused
       block:
@@ -41,6 +68,41 @@
         - name: The refusal came from the checksum check
           ansible.builtin.assert:
             that: ansible_failed_result.msg is search('not the one whose SHA-256 was given')
+
+    - name: Apply with the right SHA-256
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.tofu
+      vars:
+        tofu_action: apply
+        tofu_apply_sha256: "{{ test_plan_sha256 }}"
+
+    - name: Read the plan file after apply
+      ansible.builtin.stat:
+        path: "{{ tofu_root_dir }}/lsn-socle.tfplan"
+      register: test_plan_after
+
+    - name: The plan is gone and only non-sensitive outputs are kept
+      ansible.builtin.assert:
+        that:
+          - not test_plan_after.stat.exists
+          - tofu_outputs.cluster == 'lsnsocle-test'
+          - "'token' not in tofu_outputs"
+
+    - name: A second apply of the same plan is refused
+      block:
+        - name: Apply the same SHA-256 again
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.tofu
+          vars:
+            tofu_action: apply
+            tofu_apply_sha256: "{{ test_plan_sha256 }}"
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: a plan was applied twice
+      rescue:
+        - name: The refusal says there is no saved plan
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('no saved plan')
 
     - name: An output directory inside a Git repository is refused
       block:

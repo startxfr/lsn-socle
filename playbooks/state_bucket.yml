@@ -1,0 +1,51 @@
+---
+# The OpenTofu state bucket of one environment (ADR-0003, WP-0001 T3). A person runs each step
+# (ADR-0004), once per environment, in this order:
+#   -e socle_step=bootstrap-plan    plan the bucket on a local state (outside every Git repository)
+#   -e socle_step=bootstrap-apply   apply that plan:  -e tofu_apply_sha256=<printed by the plan>
+#   -e socle_step=migrate           move the local state into the bucket itself
+# Later changes of the bucket: -e socle_step=plan, then apply, on the state in the bucket.
+#
+#   ansible-playbook startx.lasuite_socle.state_bucket -e @<environment>.yml -e socle_step=bootstrap-plan
+- name: State bucket of the environment
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    state_bucket_steps:
+      bootstrap-plan: {action: plan, backend: local}
+      bootstrap-apply: {action: apply, backend: local}
+      migrate: {action: output, backend: s3}
+      plan: {action: plan, backend: s3}
+      apply: {action: apply, backend: s3}
+      output: {action: output, backend: s3}
+  pre_tasks:
+    - name: Check the step and the environment file
+      ansible.builtin.assert:
+        that:
+          - socle_step | default('') in state_bucket_steps
+          - socle_environment is defined
+          - socle_state.bucket is defined and socle_state.region is defined
+          - socle_aws.account_id is defined
+        fail_msg: >-
+          Give -e socle_step=<{{ state_bucket_steps | join('|') }}> and an environment file with
+          socle_environment, socle_state.bucket, socle_state.region and socle_aws.account_id.
+        quiet: true
+  roles:
+    - role: startx.lasuite_socle.tofu
+      vars:
+        tofu_cluster: "{{ socle_environment }}"
+        tofu_target: targets/state-bucket
+        tofu_action: "{{ state_bucket_steps[socle_step].action }}"
+        tofu_backend: "{{ state_bucket_steps[socle_step].backend }}"
+        tofu_output_dir: "{{ socle_state.output_dir | default('~/.local/share/lsn-socle/environments/' ~ socle_environment) }}"
+        tofu_state_key: environment/state-bucket.tfstate
+        tofu_tags:
+          lsn-socle-environment: "{{ socle_environment }}"
+        tofu_variables:
+          region: "{{ socle_state.region }}"
+          bucket_name: "{{ socle_state.bucket }}"
+          aws_account_id: "{{ socle_aws.account_id | string }}"
+          kms_key_arn: "{{ socle_state.kms_key_arn | default('') }}"
+        # migrate copies the local state of the bootstrap into the bucket, without a prompt.
+        tofu_init_extra_args: "{{ ['-migrate-state', '-force-copy'] if socle_step == 'migrate' else [] }}"

@@ -47,7 +47,7 @@ tofu-validate: ## tofu init -backend=false and validate, for each module and tar
 	  done; fi
 
 .PHONY: test-tofu
-test-tofu: ## Offline test of the role tofu (plan only, no provider, no cloud); needs OpenTofu
+test-tofu: ## Offline test of the role tofu (plan and apply of a root without provider or cloud); needs OpenTofu
 	rm -rf $(SANITY_ROOT)
 	mkdir -p $(SANITY_ROOT)
 	git ls-files -co --exclude-standard -z | xargs -0 cp --parents -t $(SANITY_ROOT)

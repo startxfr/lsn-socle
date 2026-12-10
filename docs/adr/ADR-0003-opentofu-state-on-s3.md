@@ -31,7 +31,9 @@ Chosen option 2.
   a local state, run once per environment by a person; its own state is then migrated into the
   bucket.
 - **Backend settings** (bucket, region, key) are passed at `init` from the environment file,
-  never written in the collection.
+  never written in the collection. Roots declare no backend block: the `tofu` role writes it in
+  the work directory (`local` for the bootstrap, `s3` otherwise), so the state bucket moves from its
+  local state into itself with `-migrate-state` (WP-0001 T3, 2026-12-10).
 - **Other clouds:** the same rule with their native object storage when their target comes
   (an S3-compatible bucket where it exists); decided in the WP of that target.
 

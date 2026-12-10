@@ -37,6 +37,16 @@
     content: "{{ {'cluster_name': tofu_cluster, 'environment': tofu_environment, 'tags': tofu_tags} | combine(tofu_variables) | to_nice_json }}"
     mode: "0600"
 
+- name: Write the backend block (roots declare none, so one root can move from local to s3)
+  ansible.builtin.copy:
+    dest: "{{ tofu_root_dir }}/lsn-socle-backend.tf"
+    content: |
+      # Written by the role tofu (ADR-0003). Roots declare no backend of their own.
+      terraform {
+        backend "{{ tofu_backend }}" {}
+      }
+    mode: "0600"
+
 - name: Set the backend settings
   ansible.builtin.set_fact:
     tofu_backend_config: >-

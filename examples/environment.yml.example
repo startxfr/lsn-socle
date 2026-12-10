@@ -1,0 +1,11 @@
+---
+# Environment file (docs/environment-file.md). Copy it outside the collection, fill in, never put a secret in it.
+socle_environment: lab                  # a DNS label: an account or a customer
+socle_aws:
+  account_id: "123456789012"            # the AWS account of the environment; the provider refuses any other
+socle_state:                            # the state bucket of the environment (ADR-0003)
+  bucket: example-lsn-socle-state-lab   # globally unique S3 name
+  region: eu-north-1
+  # kms_key_arn: ""                     # empty: SSE-S3
+# One cluster of the environment:
+socle_cluster_name: lsnsocle-t1
