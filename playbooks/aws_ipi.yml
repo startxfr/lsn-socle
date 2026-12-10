@@ -7,6 +7,9 @@
 #   install               openshift-install create cluster (about 40 to 60 minutes)
 #   gitops-render, gitops Argo CD and the root Application on helm-repository charts (ADR-0007, WP-0001 T5)
 #   check-cluster, check  read-only checks of the cluster, then also of day 2 (WP-0001 T6)
+#   port25-render, port25-apply, port25-read, port25-delete
+#                         throwaway test of inbound port 25 through the NLB (WP-0002); apply needs
+#                         -e socle_test_source_cidr=<your public IP>/32
 #   destroy-cluster       openshift-install destroy cluster (-e openshift_install_confirm_destroy=<cluster>)
 #   destroy-plan, destroy-apply   remove the OpenTofu resources of the run
 #
@@ -26,6 +29,10 @@
       gitops: {role: gitops, action: apply}
       check-cluster: {role: check, action: cluster}
       check: {role: check, action: day2}
+      port25-render: {role: lb_test, action: render}
+      port25-apply: {role: lb_test, action: apply}
+      port25-read: {role: lb_test, action: read}
+      port25-delete: {role: lb_test, action: delete}
       destroy-cluster: {role: openshift_install, action: destroy}
       destroy-plan: {role: tofu, action: plan, destroy: true}
       destroy-apply: {role: tofu, action: apply}
@@ -80,3 +87,10 @@
       vars:
         check_scope: "{{ aws_ipi_steps[socle_step].action }}"
       when: aws_ipi_steps[socle_step].role == 'check'
+
+    - name: Port 25 test step
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.lb_test
+      vars:
+        lb_test_action: "{{ aws_ipi_steps[socle_step].action }}"
+      when: aws_ipi_steps[socle_step].role == 'lb_test'

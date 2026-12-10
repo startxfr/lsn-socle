@@ -1,0 +1,46 @@
+---
+# Offline test of the role lb_test (make test-lb): the manifests, and the refusal of a wide source. No cluster.
+- name: Test the role lb_test
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    test_out: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test-lb', true) }}"
+    socle_cluster_name: lsnsocle-test
+    socle_output_dir: "{{ test_out }}/cluster"
+  tasks:
+    - name: Render with a client address
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.lb_test
+      vars:
+        lb_test_action: render
+        socle_test_source_cidr: 198.51.100.7/32
+
+    - name: Parse the manifests
+      ansible.builtin.set_fact:
+        test_docs: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/lb-test/lb-test.yaml') | from_yaml_all | list }}"
+
+    - name: An NLB, local traffic policy, ports 25 and 8025, open to that client only
+      ansible.builtin.assert:
+        that:
+          - test_docs | map(attribute='kind') | list == ['Namespace', 'ConfigMap', 'Deployment', 'Service']
+          - test_svc.metadata.annotations['service.beta.kubernetes.io/aws-load-balancer-type'] == 'nlb'
+          - test_svc.spec.type == 'LoadBalancer'
+          - test_svc.spec.externalTrafficPolicy == 'Local'
+          - test_svc.spec.loadBalancerSourceRanges == ['198.51.100.7/32']
+          - test_svc.spec.ports | map(attribute='port') | list == [25, 8025]
+          - test_svc.spec.ports | map(attribute='targetPort') | unique | list == [2525]
+          - test_docs[2].spec.template.spec.securityContext.runAsNonRoot is true
+        quiet: true
+      vars:
+        test_svc: "{{ test_docs[3] }}"
+
+    - name: Refusals
+      ansible.builtin.include_tasks: refused.yml
+      loop:
+        - {name: apply without a client address, cidr: ""}
+        - {name: apply open to the world, cidr: 0.0.0.0/0}
+        - {name: apply to a wide network, cidr: 10.0.0.0/8}
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"

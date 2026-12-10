@@ -19,9 +19,21 @@ openshift_install_ssh_public_key_file: "{{ socle_secrets.ssh_public_key | defaul
 # Shape: single node by default (WP-0001); 3 and 0 give a compact cluster (WP-0002).
 openshift_install_control_plane_replicas: "{{ socle_openshift.control_plane_replicas | default(1) }}"
 openshift_install_compute_replicas: "{{ socle_openshift.compute_replicas | default(0) }}"
-openshift_install_instance_type: "{{ socle_openshift.instance_type | default('m6i.4xlarge') }}"
-openshift_install_compute_instance_type: "{{ socle_openshift.compute_instance_type | default(openshift_install_instance_type) }}"
-openshift_install_root_volume: "{{ socle_openshift.root_volume | default({'size': 250, 'type': 'gp3', 'iops': 6000}) }}"
+# Sizing per shape (WP-0002): the defaults when the environment file sets nothing.
+openshift_install_shape: >-
+  {{ 'sno' if (openshift_install_control_plane_replicas | int == 1)
+     else ('compact' if openshift_install_compute_replicas | int == 0 else 'standard') }}
+openshift_install_shape_sizes:
+  # One node holds the whole MVP (lsn-startx-context WP-0003): 16 vCPU, 64 GiB; etcd on 6000 IOPS.
+  sno: {instance_type: m6i.4xlarge, compute_instance_type: m6i.4xlarge, root_volume: {size: 250, type: gp3, iops: 6000}}
+  # Three schedulable control plane nodes: 24 vCPU and 96 GiB in all, without ODF (WP-0002).
+  compact: {instance_type: m6i.2xlarge, compute_instance_type: m6i.2xlarge, root_volume: {size: 150, type: gp3, iops: 6000}}
+  # Separate workers carry the suite.
+  standard: {instance_type: m6i.xlarge, compute_instance_type: m6i.2xlarge, root_volume: {size: 150, type: gp3, iops: 3000}}
+openshift_install_instance_type: "{{ socle_openshift.instance_type | default(openshift_install_shape_sizes[openshift_install_shape].instance_type) }}"
+openshift_install_compute_instance_type: >-
+  {{ socle_openshift.compute_instance_type | default(openshift_install_shape_sizes[openshift_install_shape].compute_instance_type) }}
+openshift_install_root_volume: "{{ socle_openshift.root_volume | default(openshift_install_shape_sizes[openshift_install_shape].root_volume) }}"
 openshift_install_network_type: OVNKubernetes
 openshift_install_machine_network: "{{ socle_openshift.machine_network | default('10.0.0.0/16') }}"
 # Run tag on everything the installer creates (WP-0001, validated by lsn-main 2026-12-10).

@@ -1,0 +1,71 @@
+# Written by the role lb_test of startx.lasuite_socle: throwaway, delete with the step delete.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ lb_test_namespace }}
+  labels:
+    app.kubernetes.io/managed-by: lsn-socle
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: echo
+  namespace: {{ lb_test_namespace }}
+data:
+  server.py: |
+    import socket
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("0.0.0.0", 2525))
+    s.listen(8)
+    while True:
+        c, a = s.accept()
+        print("peer=%s:%s" % a, flush=True)
+        c.sendall(("220 lsn-nlb-test ready\r\npeer=%s\r\n" % a[0]).encode())
+        c.close()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echo
+  namespace: {{ lb_test_namespace }}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: echo}}
+  template:
+    metadata:
+      labels: {app: echo}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: echo
+          image: {{ lb_test_image }}
+          command: ["python3", "/app/server.py"]
+          ports: [{containerPort: 2525}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            tcpSocket: {port: 2525}
+          volumeMounts: [{name: app, mountPath: /app}]
+      volumes:
+        - name: app
+          configMap: {name: echo}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: echo
+  namespace: {{ lb_test_namespace }}
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: nlb
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  loadBalancerSourceRanges: ["{{ lb_test_source_cidr | default('0.0.0.0/32', true) }}"]
+  selector: {app: echo}
+  ports:
+    - {name: smtp, port: 25, targetPort: 2525}
+    - {name: alt, port: 8025, targetPort: 2525}

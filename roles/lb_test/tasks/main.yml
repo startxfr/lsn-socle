@@ -1,0 +1,92 @@
+---
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - lb_test_action in ['render', 'apply', 'read', 'delete']
+      - lb_test_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - lb_test_action != 'apply' or lb_test_source_cidr is match('^[0-9]{1,3}(\.[0-9]{1,3}){3}/(2[4-9]|3[0-2])$')
+    fail_msg: >-
+      Invalid input: apply needs the client address as a narrow IPv4 CIDR (/24 to /32):
+      -e socle_test_source_cidr=<your public IP>/32 (never 0.0.0.0/0).
+    quiet: true
+
+- name: Expand the paths (a leading ~ is the host home, ADR-0006)
+  ansible.builtin.set_fact:
+    lb_test_output_path: "{{ lb_test_output_dir | regex_replace('^~(?=/|$)', lb_test_home) }}"
+    lb_test_kubeconfig_path: "{{ lb_test_kubeconfig | regex_replace('^~(?=/|$)', lb_test_home) }}"
+
+- name: Refuse an output directory inside a Git repository (ADR-0004)
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/../tofu/files/refuse-git-path.sh {{ lb_test_output_path | quote }}"
+  changed_when: false
+  check_mode: false
+
+- name: Stop here in check mode
+  when: ansible_check_mode
+  block:
+    - name: Say what check mode covered
+      ansible.builtin.debug:
+        msg: "Check mode: inputs of the port 25 test ({{ lb_test_action }}) on {{ lb_test_cluster }} are valid; nothing was run."
+
+    - name: End the role
+      ansible.builtin.meta: end_role
+
+- name: Write the manifests
+  when: lb_test_action in ['render', 'apply']
+  block:
+    - name: Create the directory of the manifests
+      ansible.builtin.file:
+        path: "{{ lb_test_output_path }}/lb-test"
+        state: directory
+        mode: "0700"
+
+    - name: Write them
+      ansible.builtin.template:
+        src: lb-test.yaml.j2
+        dest: "{{ lb_test_output_path }}/lb-test/lb-test.yaml"
+        mode: "0600"
+
+- name: Apply them
+  kubernetes.core.k8s:
+    kubeconfig: "{{ lb_test_kubeconfig_path }}"
+    state: present
+    src: "{{ lb_test_output_path }}/lb-test/lb-test.yaml"
+  when: lb_test_action == 'apply'
+
+- name: Wait for the NLB hostname
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ lb_test_kubeconfig_path }}"
+    api_version: v1
+    kind: Service
+    name: echo
+    namespace: "{{ lb_test_namespace }}"
+  register: lb_test_service
+  until: (lb_test_service.resources[0].status.loadBalancer.ingress | default([]) | length) > 0
+  retries: "{{ lb_test_wait_retries }}"
+  delay: "{{ lb_test_wait_delay }}"
+  when: lb_test_action in ['apply', 'read']
+
+- name: Say how to test it, from the allowed client
+  ansible.builtin.debug:
+    msg:
+      - "NLB: {{ lb_test_service.resources[0].status.loadBalancer.ingress[0].hostname | default('?') }} (DNS can take a few minutes)"
+      - "nc {{ lb_test_service.resources[0].status.loadBalancer.ingress[0].hostname | default('?') }} 25    -> 220 lsn-nlb-test ready, peer=<your address>"
+      - "Port 8025 reaches the same pod: it tells an NLB problem from an outbound port 25 filtered on the client side."
+      - "Then: the step that deletes the test (Service first, then the namespace)."
+  when: lb_test_action in ['apply', 'read']
+
+- name: Delete the Service first (its NLB), then the namespace
+  kubernetes.core.k8s:
+    kubeconfig: "{{ lb_test_kubeconfig_path }}"
+    api_version: v1
+    kind: "{{ item.kind }}"
+    name: "{{ item.name }}"
+    namespace: "{{ item.namespace | default(omit) }}"
+    state: absent
+    wait: true
+  loop:
+    - {kind: Service, name: echo, namespace: "{{ lb_test_namespace }}"}
+    - {kind: Namespace, name: "{{ lb_test_namespace }}"}
+  loop_control:
+    label: "{{ item.kind }}/{{ item.name }}"
+  when: lb_test_action == 'delete'

@@ -87,3 +87,25 @@
       loop_control:
         loop_var: test_case
         label: "{{ test_case.name }}"
+
+    - name: Write install-config.yaml for a compact cluster
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+      vars:
+        openshift_install_action: install-config
+        socle_openshift: {version: 4.22.24, control_plane_replicas: 3, compute_replicas: 0}
+        socle_output_dir: "{{ test_out }}/compact"
+
+    - name: Parse it
+      ansible.builtin.set_fact:
+        test_compact: "{{ lookup('ansible.builtin.file', test_out ~ '/compact/installer/install-config.yaml') | from_yaml }}"
+      no_log: true
+
+    - name: A compact cluster gets the compact sizing
+      ansible.builtin.assert:
+        that:
+          - test_compact.controlPlane.replicas == 3
+          - test_compact.compute[0].replicas == 0
+          - test_compact.controlPlane.platform.aws.type == 'm6i.2xlarge'
+          - test_compact.controlPlane.platform.aws.rootVolume.size == 150
+        quiet: true

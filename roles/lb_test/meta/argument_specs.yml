@@ -1,0 +1,21 @@
+---
+argument_specs:
+  main:
+    short_description: Throwaway test of inbound TCP on port 25 through the cloud load balancer
+    description:
+      - C(render) writes the manifests to C(<output dir>/lb-test/), offline. C(apply) creates a namespace, a TCP server that
+        answers with the client address it sees, and a Service of type LoadBalancer (AWS NLB, C(externalTrafficPolicy Local),
+        ports 25 and 8025 to 2525) open to O(lb_test_source_cidr) only. C(read) waits for the NLB hostname and prints how to
+        test it. C(delete) removes the Service first, then the namespace.
+      - A person runs apply and delete (writes to a cluster, ADR-0004).
+    options:
+      lb_test_action: {type: str, choices: [render, apply, read, delete], default: render, description: Step to run.}
+      lb_test_home: {type: path, description: "Home that replaces a leading C(~). Defaults to C(LSN_SOCLE_HOME), else C(HOME)."}
+      lb_test_cluster: {type: str, description: Name of the cluster. Defaults to C(socle_cluster_name).}
+      lb_test_output_dir: {type: path, description: "Outputs of the cluster, where the manifests are written."}
+      lb_test_kubeconfig: {type: path, description: "Kubeconfig path (C(socle_kubeconfig)); defaults to the installer's."}
+      lb_test_namespace: {type: str, default: lsn-nlb-test, description: Throwaway namespace of the test.}
+      lb_test_source_cidr: {type: str, description: "Client CIDR allowed to connect (C(-e socle_test_source_cidr=<ip>/32)); required by apply."}
+      lb_test_image: {type: str, description: Image of the TCP server.}
+      lb_test_wait_retries: {type: int, default: 40, description: Retries while waiting for the NLB.}
+      lb_test_wait_delay: {type: int, default: 15, description: Seconds between retries.}

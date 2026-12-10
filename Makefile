@@ -156,8 +156,13 @@ test-check: ## Offline test of the role check in the EE (the judgement of fake f
 	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_BASE) tests/check/test.yml
 
+.PHONY: test-lb
+test-lb: ## Offline test of the role lb_test in the EE (the port 25 manifests and the refusals; no cluster)
+	mkdir -p "$(CACHE_ROOT)"
+	$(NAVIGATOR_BASE) tests/lb_test/test.yml
+
 .PHONY: test
-test: test-tofu test-openshift-install test-gitops test-check ## Every offline role test, in the EE
+test: test-tofu test-openshift-install test-gitops test-check test-lb ## Every offline role test, in the EE
 
 .PHONY: clean
 clean: ## Remove build/, .ansible/ and the .terraform folders of extensions/tofu

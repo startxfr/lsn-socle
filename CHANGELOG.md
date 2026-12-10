@@ -44,3 +44,5 @@ it is written by hand until git-cliff is configured, with the first release.
 - OKD (WP-0002 T1, T2): `socle_openshift.distribution: okd` in `openshift_install`, the installer from
   the okd-project release with its signed checksums verified against the pinned OKD release key,
   `gnupg2` in the EE; `check` expects only `community-operators` on OKD.
+- Sizing per shape in `openshift_install` (single node, compact, standard); role `lb_test`, the throwaway
+  port 25 test through the AWS NLB (steps `port25-*` of `aws_ipi.yml`), offline test `make test-lb`.

@@ -54,15 +54,20 @@ argument_specs:
       openshift_install_compute_replicas:
         type: int
         description: Worker nodes, 0 for a single node or a compact cluster.
+      openshift_install_shape:
+        type: str
+        choices: [sno, compact, standard]
+        description: "Shape of the cluster, from the replicas: 1 control plane node (sno), 3 and no worker (compact), else standard."
+      openshift_install_shape_sizes: {type: dict, description: "Default instance types and root volume per shape."}
       openshift_install_instance_type:
         type: str
-        description: EC2 type of the control plane nodes. Default C(m6i.4xlarge).
+        description: EC2 type of the control plane nodes. Default per shape (sno m6i.4xlarge, compact m6i.2xlarge, standard m6i.xlarge).
       openshift_install_compute_instance_type:
         type: str
-        description: EC2 type of the workers. Defaults to O(openshift_install_instance_type).
+        description: EC2 type of the workers. Default per shape (standard m6i.2xlarge).
       openshift_install_root_volume:
         type: dict
-        description: Root volume of the nodes (size, type, iops). Default 250 GiB gp3, 6000 IOPS.
+        description: Root volume of the nodes (size, type, iops). Default per shape (sno 250 GiB, compact and standard 150 GiB, gp3).
       openshift_install_network_type:
         type: str
         default: OVNKubernetes

@@ -98,6 +98,11 @@ the WP-0003 figures of the single node):
 - [ ] T5 Decide where the compact cluster runs, and ODF.
 - [ ] T6 Compact cluster on AWS (if T5 says so): sizing defaults (new 5), the port 25 NLB test (new 4),
       the run by the user with `check`; teardown. *(lsn-socle 0.5 d; user 0.5 d)*
+      Code done 2026-12-10, offline: sizing per shape in `openshift_install` (`sno` m6i.4xlarge
+      250 GiB, `compact` m6i.2xlarge 150 GiB, `standard` m6i.xlarge control plane and m6i.2xlarge
+      workers; the environment file wins); role `lb_test` and steps `port25-render`, `port25-apply`
+      (client CIDR /24 to /32 only, on the command line), `port25-read`, `port25-delete` of
+      `aws_ipi.yml`; offline tests. Left: the run by the user.
 - [ ] T7 ODF and an `ObjectBucketClaim`, if T5 keeps ODF (lsn-operator WP-0009).
 - [ ] T8 The compatibility page: the OKD and compact rows, with their dates.
 

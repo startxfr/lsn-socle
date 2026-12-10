@@ -1,0 +1,14 @@
+---
+# Throwaway test of inbound TCP on port 25 through the cloud load balancer (an AWS NLB): MetalLB L2 cannot
+# work in a VPC (WP-0002). From lsn-startx-context environments/openshift/tests/port25-nlb.yaml.
+lb_test_action: render # render (offline) | apply | read | delete
+lb_test_home: "{{ lookup('ansible.builtin.env', 'LSN_SOCLE_HOME') | default(lookup('ansible.builtin.env', 'HOME'), true) }}"
+lb_test_cluster: "{{ socle_cluster_name }}"
+lb_test_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ lb_test_cluster) }}"
+lb_test_kubeconfig: "{{ socle_kubeconfig | default(lb_test_output_dir ~ '/installer/auth/kubeconfig') }}"
+lb_test_namespace: lsn-nlb-test
+# The client allowed to connect, for example <your public IP>/32: on the command line, never in a committed file.
+lb_test_source_cidr: "{{ socle_test_source_cidr | default('') }}"
+lb_test_image: registry.access.redhat.com/ubi9/python-311:latest
+lb_test_wait_retries: 40
+lb_test_wait_delay: 15
