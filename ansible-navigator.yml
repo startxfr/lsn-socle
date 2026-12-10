@@ -7,9 +7,9 @@ ansible-navigator:
   execution-environment:
     enabled: true
     container-engine: podman
-    # The published image, pinned by digest (ADR-0006): devel-c32967cc2920, pinned on 2026-12-10.
+    # The published image, pinned by digest (ADR-0006): devel-3d855efc57fb, pinned on 2026-12-10.
     # make ee-build builds localhost/lsn-socle-ee:dev from the tree: make run EE_IMAGE=localhost/lsn-socle-ee:dev.
-    image: quay.io/startx_lsn/lsn-socle-ee@sha256:91b78a31ff1d931b249ff27b452bfb26ef497b9b43cf25e852abb75fe93a65a2
+    image: quay.io/startx_lsn/lsn-socle-ee@sha256:2d1b7e0546ec75e2bd7d312227b1f8d647e567c1dab64afea08a29ef86f2ea86
     pull:
       policy: missing
     # No relabelling of host files (~/.aws, the secrets): SELinux labels stay as they are.
