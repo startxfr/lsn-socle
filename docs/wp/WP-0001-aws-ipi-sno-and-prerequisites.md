@@ -1,6 +1,6 @@
 # WP-0001: OpenShift single node on AWS (IPI) and the suite prerequisites
 
-- Status: ready (target 2027-01-15)
+- Status: in progress (T1 to T4 and the execution environment written, not run; target 2027-01-15)
 - Owner: lsn-socle (Claude session, coordinated by lsn-main); cloud runs by Christophe Larue
 - Created: 2026-12-10 · Updated: 2026-12-10
 - Related: [ADR-0002](../adr/ADR-0002-ansible-collection-layout.md), [ADR-0003](../adr/ADR-0003-opentofu-state-on-s3.md),

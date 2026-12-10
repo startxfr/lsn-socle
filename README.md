@@ -5,10 +5,12 @@ The infrastructure layer of [La Suite numérique](https://lasuite.numerique.gouv
 installed on it, so that [`lsn-operator`](https://github.com/startxfr/lsn-operator) can deploy
 La Suite numérique (Docs, Drive, Messages, …) right away. *Socle* is French for "base".
 
-> **Status: design.** The repository was created on 2026-12-10. The collection skeleton, the
-> offline checks (`make check`) and CI exist; no role or target yet. This README states the scope,
-> and the first ADRs record the choices made. The work starts with AWS
-> ([WP-0001](docs/wp/WP-0001-aws-ipi-sno-and-prerequisites.md), see [Roadmap](#roadmap)).
+> **Status: code written, never run.** The repository was created on 2026-12-10. The first target,
+> **OpenShift on AWS (IPI)**, exists as code: the state bucket, the DNS zone, the suite S3 buckets, the
+> installer role, and the execution environment that runs them. It is tested **offline only**: nobody has run it
+> against AWS yet, so nothing is `tested` ([compatibility](docs/compatibility.md)). The roles that install and check
+> the suite prerequisites are not written. The work is
+> [WP-0001](docs/wp/WP-0001-aws-ipi-sno-and-prerequisites.md); see the [Roadmap](#roadmap).
 
 This is a community project under the [MIT licence](LICENSE), built by STARTX on La Suite
 numérique. It is not an official DINUM or ANCT project.
@@ -64,13 +66,38 @@ together), and standard (3 control plane nodes and separate workers).
 - **No secret in the repository.** Cloud credentials, pull secrets and kubeconfigs stay on the
   machine of the person who runs the tools, or in the secret store of the CI.
 
-Planned layout: the repository is the Ansible collection **`startx.lasuite_socle`**
-([ADR-0002](docs/adr/ADR-0002-ansible-collection-layout.md)): roles (`tofu`, `openshift_install`,
-`prerequisites`, `check`), one playbook per target, and the OpenTofu code under
-`extensions/tofu/`. It needs ansible-core 2.22+ and OpenTofu 1.10+. The OpenTofu state lives in one
+Layout: the repository is the Ansible collection **`startx.lasuite_socle`**
+([ADR-0002](docs/adr/ADR-0002-ansible-collection-layout.md)): the roles `tofu` and `openshift_install`
+(`prerequisites` and `check` are planned), the playbooks `state_bucket`, `dns_zone` and `aws_ipi`, and the OpenTofu
+code under `extensions/tofu/`. It needs ansible-core 2.22+ and OpenTofu 1.10+, which the **execution environment**
+([ADR-0006](docs/adr/ADR-0006-execution-environment-and-ansible-navigator.md)) brings in one image: a workstation needs only
+podman, ansible-navigator and ansible-builder. The OpenTofu state lives in one
 S3 bucket per environment ([ADR-0003](docs/adr/ADR-0003-opentofu-state-on-s3.md)); secrets stay in
 local files and are passed by path ([ADR-0004](docs/adr/ADR-0004-secrets-and-who-runs-what.md)).
 All decisions: [docs/adr](docs/adr/README.md); planned work: [docs/wp](docs/wp/README.md).
+
+## Quick start
+
+For OpenShift on AWS. **Nothing here has been run against AWS yet**; a person runs each step that calls the cloud,
+and reads every plan before it is applied.
+
+1. **Prepare the inputs, outside the repository:** an AWS account and credentials (`AWS_PROFILE`, `~/.aws`), a Red Hat pull
+   secret and an SSH public key in `~/.config/lsn/secrets/`.
+2. **Build the execution environment:** `make ee-build`.
+3. **Write an environment file** from [examples/environment.yml.example](examples/environment.yml.example), outside the
+   repository. Every key is in [docs/environment-file.md](docs/environment-file.md); it holds paths, never a secret.
+4. **Run the steps**, one at a time, with `make run PLAYBOOK=<playbook> ENV=<file> STEP=<step>`:
+
+   ```sh
+   make run PLAYBOOK=state_bucket ENV=lab.yml STEP=bootstrap-plan   # once per environment: the state bucket
+   make run PLAYBOOK=dns_zone     ENV=lab.yml STEP=plan              # once per environment: the DNS zone
+   make run PLAYBOOK=aws_ipi      ENV=lab.yml STEP=plan              # then apply, install-config, install
+   ```
+
+   `apply` takes only the plan that you read: `SHA=<the sha256 printed by the plan>`. The steps and their order are in
+   [docs/environment-file.md](docs/environment-file.md#the-steps). The cluster, its kubeconfig and its `kubeadmin` password
+   end up in `~/.local/share/lsn-socle/clusters/<cluster>/`.
+5. **Tear down** a throwaway cluster with `destroy-cluster`, then `destroy-plan` and `destroy-apply`.
 
 ## Roadmap
 
@@ -97,14 +124,15 @@ The suite prerequisites are written once and work on every target, starting with
 
 | Page | What it says |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | How the parts fit: environment file, playbooks, roles, state, outputs |
-| [docs/compatibility.md](docs/compatibility.md) | Targets, versions and status of each (all planned for now) |
+| [docs/architecture.md](docs/architecture.md) | How the parts fit: environment file, playbooks, roles, execution environment, state, outputs |
+| [docs/environment-file.md](docs/environment-file.md) | Every key of the environment file, and the steps of each playbook |
+| [docs/compatibility.md](docs/compatibility.md) | Targets, versions and status of each (none run yet) |
 | [docs/glossary.md](docs/glossary.md) | The terms used here (SNO, IPI, ABI, SCC, CNPG, …) |
 | [docs/adr](docs/adr/README.md), [docs/wp](docs/wp/README.md) | Decisions and planned work |
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md): `devel` branch, `make check` (offline checks, the same as
+See [CONTRIBUTING.md](CONTRIBUTING.md): `devel` branch, `make check` and `make test` (offline, the same as
 CI), signed Conventional Commits, no secret in the repository. Report a security flaw as
 [SECURITY.md](SECURITY.md) says, never in a public issue.
 
