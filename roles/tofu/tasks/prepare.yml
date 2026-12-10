@@ -1,0 +1,59 @@
+---
+- name: Create the output and work directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - "{{ tofu_output_dir | expanduser }}"
+    - "{{ tofu_work_dir }}"
+
+- name: Copy the OpenTofu code into the work directory
+  ansible.builtin.copy:
+    src: "{{ tofu_source_dir }}/"
+    dest: "{{ tofu_work_dir }}/"
+    mode: u=rw,go=
+    directory_mode: u=rwx,go=
+
+- name: Set the root directory and the plan file
+  ansible.builtin.set_fact:
+    tofu_root_dir: "{{ tofu_work_dir }}/{{ tofu_target }}"
+    tofu_plan_file: lsn-socle.tfplan
+
+- name: Check that the root exists
+  ansible.builtin.stat:
+    path: "{{ tofu_root_dir }}"
+  register: tofu_root_stat
+
+- name: Fail on an unknown target
+  ansible.builtin.assert:
+    that: tofu_root_stat.stat.isdir | default(false)
+    fail_msg: "No OpenTofu root {{ tofu_target }} in {{ tofu_source_dir }}."
+    quiet: true
+
+- name: Write the variables of the root
+  ansible.builtin.copy:
+    dest: "{{ tofu_root_dir }}/lsn-socle.auto.tfvars.json"
+    content: "{{ {'cluster_name': tofu_cluster, 'environment': tofu_environment, 'tags': tofu_tags} | combine(tofu_variables) | to_nice_json }}"
+    mode: "0600"
+
+- name: Set the backend settings
+  ansible.builtin.set_fact:
+    tofu_backend_config: >-
+      {{ ({'bucket': tofu_state_bucket, 'region': tofu_state_region, 'key': tofu_state_key,
+           'use_lockfile': 'true', 'encrypt': 'true'}
+          if tofu_backend == 's3' else
+          {'path': tofu_work_dir ~ '/' ~ (tofu_target | basename) ~ '.local.tfstate'})
+         | combine(tofu_backend_config_extra) }}
+
+- name: Initialise the root
+  ansible.builtin.command:
+    argv: >-
+      {{ [tofu_binary, '-chdir=' ~ tofu_root_dir, 'init', '-input=false', '-no-color']
+         + (tofu_backend_config | dict2items | map(attribute='key')
+            | zip(tofu_backend_config | dict2items | map(attribute='value'))
+            | map('join', '=') | map('regex_replace', '^', '-backend-config=') | list)
+         + tofu_init_extra_args }}
+  environment:
+    TF_IN_AUTOMATION: "1"
+  changed_when: false

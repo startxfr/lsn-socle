@@ -1,0 +1,31 @@
+---
+- name: Read the checksum of the saved plan
+  ansible.builtin.stat:
+    path: "{{ tofu_root_dir }}/{{ tofu_plan_file }}"
+    checksum_algorithm: sha256
+  register: tofu_saved_plan
+
+- name: Apply only the plan the person read
+  ansible.builtin.assert:
+    that:
+      - tofu_saved_plan.stat.exists
+      - tofu_saved_plan.stat.checksum == tofu_apply_sha256
+    fail_msg: >-
+      Refused: {{ 'no saved plan, run the plan step first' if not tofu_saved_plan.stat.exists
+      else 'the saved plan is not the one whose SHA-256 was given; read the new plan and give its SHA-256' }}.
+    quiet: true
+
+- name: Apply the saved plan
+  ansible.builtin.command:
+    argv: ["{{ tofu_binary }}", "-chdir={{ tofu_root_dir }}", apply, -input=false, -no-color, "{{ tofu_plan_file }}"]
+  environment:
+    TF_IN_AUTOMATION: "1"
+  changed_when: true
+
+- name: Remove the applied plan, it cannot be applied twice
+  ansible.builtin.file:
+    path: "{{ tofu_root_dir }}/{{ tofu_plan_file }}"
+    state: absent
+
+- name: Read the outputs
+  ansible.builtin.include_tasks: output.yml

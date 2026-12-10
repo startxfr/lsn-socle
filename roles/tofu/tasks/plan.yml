@@ -1,0 +1,49 @@
+---
+- name: Write the plan
+  ansible.builtin.command:
+    argv: >-
+      {{ [tofu_binary, '-chdir=' ~ tofu_root_dir, 'plan', '-input=false', '-no-color', '-out=' ~ tofu_plan_file]
+         + (['-destroy'] if tofu_destroy else []) }}
+  environment:
+    TF_IN_AUTOMATION: "1"
+  changed_when: true
+
+- name: Render the plan as text
+  ansible.builtin.command:
+    argv: ["{{ tofu_binary }}", "-chdir={{ tofu_root_dir }}", show, -no-color, "{{ tofu_plan_file }}"]
+  register: tofu_plan_text
+  changed_when: false
+
+- name: Save the plan text for the person to read
+  ansible.builtin.copy:
+    dest: "{{ tofu_root_dir }}/{{ tofu_plan_file }}.txt"
+    content: "{{ tofu_plan_text.stdout }}\n"
+    mode: "0600"
+
+- name: Read the plan as JSON
+  ansible.builtin.command:
+    argv: ["{{ tofu_binary }}", "-chdir={{ tofu_root_dir }}", show, -json, "{{ tofu_plan_file }}"]
+  register: tofu_plan_json
+  changed_when: false
+  no_log: true # the JSON plan holds sensitive values in clear
+
+- name: Count the changes
+  ansible.builtin.set_fact:
+    tofu_plan_actions: "{{ (tofu_plan_json.stdout | from_json).resource_changes | default([]) | map(attribute='change.actions') | map('join', '-') | list }}"
+
+- name: Read the checksum of the plan
+  ansible.builtin.stat:
+    path: "{{ tofu_root_dir }}/{{ tofu_plan_file }}"
+    checksum_algorithm: sha256
+  register: tofu_plan_stat
+
+- name: Tell the person what to read and how to apply
+  ansible.builtin.debug:
+    msg:
+      - "{{ 'Destroy plan' if tofu_destroy else 'Plan' }} of {{ tofu_target }} for {{ tofu_cluster }}:
+        {{ tofu_plan_actions | select('equalto', 'create') | list | length }} to add,
+        {{ tofu_plan_actions | select('equalto', 'update') | list | length }} to change,
+        {{ tofu_plan_actions | select('in', ['delete-create', 'create-delete']) | list | length }} to replace,
+        {{ tofu_plan_actions | select('equalto', 'delete') | list | length }} to destroy."
+      - "Read it: {{ tofu_root_dir }}/{{ tofu_plan_file }}.txt"
+      - "Apply this plan, and only this one: -e tofu_action=apply -e tofu_apply_sha256={{ tofu_plan_stat.stat.checksum }}"

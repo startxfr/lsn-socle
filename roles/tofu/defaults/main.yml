@@ -1,0 +1,35 @@
+---
+# Inputs of the role. The socle_* keys come from the environment file (ADR-0002, ADR-0004).
+tofu_cluster: "{{ socle_cluster_name }}"
+tofu_environment: "{{ socle_environment }}"
+# The OpenTofu root to run, relative to tofu_source_dir: targets/<target>.
+tofu_target: "{{ socle_target }}"
+tofu_action: plan # plan | apply | output
+tofu_destroy: false # with plan: write a destroy plan
+
+# Where the OpenTofu code comes from (the collection), and where it runs (outside every Git repository).
+tofu_source_dir: "{{ role_path }}/../../extensions/tofu"
+tofu_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ tofu_cluster) }}"
+tofu_work_dir: "{{ tofu_output_dir | expanduser }}/tofu"
+
+# Variables given to the root, in a JSON file (never on the command line). Every root declares
+# cluster_name, environment and tags, and applies tags as provider default tags.
+tofu_variables: {}
+# Run tag (WP-0001, validated by lsn-main 2026-12-10). The state bucket overrides it with
+# {"lsn-socle-environment": <environment>}, as it outlives a run.
+tofu_tags:
+  lsn-socle: "{{ tofu_cluster }}"
+
+# Backend: s3 (ADR-0003) or local (only to bootstrap the state bucket).
+tofu_backend: s3
+tofu_state_bucket: "{{ socle_state.bucket | default('') }}"
+tofu_state_region: "{{ socle_state.region | default('') }}"
+tofu_state_key: "{{ tofu_cluster }}/{{ tofu_target | basename }}.tfstate"
+tofu_backend_config_extra: {}
+tofu_init_extra_args: []
+
+# apply runs only the saved plan whose SHA-256 the person copies from the plan step.
+tofu_apply_sha256: ""
+
+tofu_binary: tofu
+tofu_min_version: "1.10.0"

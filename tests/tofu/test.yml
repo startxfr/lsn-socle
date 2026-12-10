@@ -1,0 +1,59 @@
+---
+# Offline test of the role tofu (make test-tofu): plan only, on a root without provider or cloud.
+# Needs OpenTofu and the collection on the collections path. Apply is tested by its refusals only.
+- name: Test the role tofu
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    socle_cluster_name: lsnsocle-test
+    socle_environment: test
+    socle_target: targets/null
+    tofu_source_dir: "{{ playbook_dir }}"
+    tofu_backend: local
+    tofu_output_dir: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test', true) }}"
+  tasks:
+    - name: Plan
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.tofu
+      vars:
+        tofu_action: plan
+
+    - name: Check the plan, its text and the variables file
+      ansible.builtin.assert:
+        that:
+          - tofu_plan_actions == ['create']
+          - lookup('file', tofu_root_dir ~ '/lsn-socle.tfplan.txt') is search('terraform_data.run will be created')
+          - (lookup('file', tofu_root_dir ~ '/lsn-socle.auto.tfvars.json') | from_json).tags['lsn-socle'] == 'lsnsocle-test'
+
+    - name: Apply with a wrong SHA-256 is refused
+      block:
+        - name: Apply a plan nobody read
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.tofu
+          vars:
+            tofu_action: apply
+            tofu_apply_sha256: "{{ '0' * 64 }}"
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: apply ran with a wrong SHA-256
+      rescue:
+        - name: The refusal came from the checksum check
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('not the one whose SHA-256 was given')
+
+    - name: An output directory inside a Git repository is refused
+      block:
+        - name: Plan with outputs in the repository
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.tofu
+          vars:
+            tofu_action: plan
+            tofu_output_dir: "{{ playbook_dir }}/out"
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: an output directory inside Git was accepted
+      rescue:
+        - name: The refusal came from the Git check
+          ansible.builtin.assert:
+            that: ansible_failed_result.stderr is search('inside the Git work tree')

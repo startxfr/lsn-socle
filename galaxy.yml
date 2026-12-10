@@ -19,7 +19,6 @@ tags:
   - lasuite
 dependencies:
   kubernetes.core: ">=5.0.0"
-  community.general: ">=10.0.0"
 repository: https://github.com/startxfr/lsn-socle
 documentation: https://github.com/startxfr/lsn-socle#readme
 issues: https://github.com/startxfr/lsn-socle/issues

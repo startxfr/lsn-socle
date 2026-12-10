@@ -1,0 +1,51 @@
+---
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - tofu_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - tofu_environment | length > 0
+      - tofu_target | length > 0
+      - tofu_action in ['plan', 'apply', 'output']
+      - tofu_backend in ['s3', 'local']
+      - tofu_backend != 's3' or (tofu_state_bucket | length > 0 and tofu_state_region | length > 0)
+      - tofu_action != 'apply' or tofu_apply_sha256 is match('^[0-9a-f]{64}$')
+    fail_msg: >-
+      Invalid input: the cluster name must be a DNS label, the target and the environment are required,
+      the s3 backend needs socle_state.bucket and socle_state.region, and apply needs tofu_apply_sha256
+      (printed by the plan step).
+    quiet: true
+
+- name: Refuse an output directory inside a Git repository (ADR-0004)
+  ansible.builtin.script:
+    cmd: refuse-git-path.sh {{ tofu_output_dir | expanduser | quote }}
+  changed_when: false
+  check_mode: false
+
+- name: Stop here in check mode, nothing else is read-only
+  when: ansible_check_mode
+  block:
+    - name: Say what check mode covered
+      ansible.builtin.debug:
+        msg: "Check mode: inputs of {{ tofu_action }} for {{ tofu_cluster }} ({{ tofu_target }}) are valid; nothing was run."
+
+    - name: End the role
+      ansible.builtin.meta: end_role
+
+- name: Read the OpenTofu version
+  ansible.builtin.command:
+    argv: ["{{ tofu_binary }}", version, -json]
+  register: tofu_version_raw
+  changed_when: false
+
+- name: Check the OpenTofu version
+  ansible.builtin.assert:
+    that:
+      - (tofu_version_raw.stdout | from_json).terraform_version is version(tofu_min_version, '>=')
+    fail_msg: "OpenTofu {{ tofu_min_version }} or later is needed (ADR-0002)."
+    quiet: true
+
+- name: Prepare the work directory
+  ansible.builtin.import_tasks: prepare.yml
+
+- name: Run the action
+  ansible.builtin.include_tasks: "{{ tofu_action }}.yml"

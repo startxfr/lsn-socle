@@ -32,8 +32,9 @@ sanity: ## ansible-test sanity, on a copy laid out as ansible_collections/startx
 	cd $(SANITY_ROOT) && ansible-test sanity $(SANITY_OPTS) -v
 
 .PHONY: tofu-fmt
-tofu-fmt: ## tofu fmt -check on extensions/tofu
-	@if [ -z "$(TOFU_DIRS)" ]; then echo "no OpenTofu code yet"; else \
+tofu-fmt: ## tofu fmt -check on extensions/tofu and tests/tofu
+	$(TOFU) fmt -check -recursive -diff tests/tofu
+	@if [ -z "$(TOFU_DIRS)" ]; then echo "no OpenTofu code in extensions/tofu yet"; else \
 	  $(TOFU) fmt -check -recursive -diff extensions/tofu; fi
 
 .PHONY: tofu-validate
@@ -44,6 +45,14 @@ tofu-validate: ## tofu init -backend=false and validate, for each module and tar
 	    $(TOFU) -chdir=$$d init -backend=false -input=false -no-color >/dev/null && \
 	    $(TOFU) -chdir=$$d validate -no-color || exit 1; \
 	  done; fi
+
+.PHONY: test-tofu
+test-tofu: ## Offline test of the role tofu (plan only, no provider, no cloud); needs OpenTofu
+	rm -rf $(SANITY_ROOT)
+	mkdir -p $(SANITY_ROOT)
+	git ls-files -co --exclude-standard -z | xargs -0 cp --parents -t $(SANITY_ROOT)
+	ANSIBLE_COLLECTIONS_PATH=$(abspath $(BUILD_DIR)) LSN_SOCLE_TEST_OUT=$$(mktemp -d) \
+	  ansible-playbook $(SANITY_ROOT)/tests/tofu/test.yml -e tofu_binary=$(TOFU)
 
 .PHONY: build
 build: ## Build the collection tarball into build/

@@ -1,0 +1,17 @@
+---
+- name: Read the outputs of the root
+  ansible.builtin.command:
+    argv: ["{{ tofu_binary }}", "-chdir={{ tofu_root_dir }}", output, -json]
+  register: tofu_output_raw
+  changed_when: false
+  no_log: true # sensitive outputs are in clear in the JSON
+
+- name: Keep the non-sensitive outputs
+  ansible.builtin.set_fact:
+    tofu_outputs: >-
+      {{ dict((tofu_output_raw.stdout | from_json | dict2items | rejectattr('value.sensitive') | map(attribute='key'))
+         | zip(tofu_output_raw.stdout | from_json | dict2items | rejectattr('value.sensitive') | map(attribute='value.value'))) }}
+
+- name: Show the outputs
+  ansible.builtin.debug:
+    var: tofu_outputs

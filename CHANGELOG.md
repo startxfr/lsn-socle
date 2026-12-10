@@ -8,3 +8,4 @@ it is written by hand until git-cliff is configured, with the first release.
 
 - Founding decisions (ADR-0001 to ADR-0005), WP-0001 and WP-0002.
 - Collection metadata, offline checks (`make check`) and CI.
+- Role `tofu` and playbook `tofu.yml`: init, plan to a saved file, apply of that plan only (bound to its SHA-256), outputs; offline test `make test-tofu`.

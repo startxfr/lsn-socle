@@ -42,17 +42,18 @@ docs/adr, docs/wp      decisions and work packages
 Makefile               lint, sanity, tofu fmt/validate, and the documented run commands
 ```
 
-- **OpenTofu is run by the `tofu` role** (`community.general.terraform` with `binary_path`
-  pointing to `tofu`, to confirm in WP-0001). `plan` and `apply` are separate steps: apply
-  only takes a saved plan that a person has read.
+- **OpenTofu is run by the `tofu` role**, which calls `tofu` directly (decided in WP-0001 T2,
+  2026-12-10, rather than `community.general.terraform`): it keeps the text and the SHA-256 of the
+  saved plan, and filters the sensitive outputs. `plan` and `apply` are separate steps: apply
+  only takes the saved plan whose SHA-256 the person copies from the plan step.
 - **Usage:** `ansible-playbook startx.lasuite_socle.<target> -e @<environment>.yml --tags plan|apply|prerequisites|check`.
   An environment file describes one cluster; it holds no secret ([ADR-0004](ADR-0004-secrets-and-who-runs-what.md))
   and lives outside the collection.
 - **Minimum versions:** ansible-core 2.22, OpenTofu 1.10 (S3 native locking,
   [ADR-0003](ADR-0003-opentofu-state-on-s3.md)). The ansible-core minimum was first 2.18 and
   was raised to 2.22 on 2026-12-10 (user decision), as 2.18 and 2.19 are past their end of life;
-  2.22 needs Python 3.13 or later on the controller. Collection dependencies: `kubernetes.core`,
-  `community.general`; others only when a role needs them. The modules aim to stay usable with
+  2.22 needs Python 3.13 or later on the controller. Collection dependencies: `kubernetes.core`;
+  others only when a role needs them. The modules aim to stay usable with
   Terraform, but only OpenTofu is tested.
 - **Tests:** `ansible-lint`, `ansible-test sanity`, `tofu fmt -check` and `tofu validate` in CI
   and in `make check`; Molecule or a test cluster for the roles later, decided per WP.

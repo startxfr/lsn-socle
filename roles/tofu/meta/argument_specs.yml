@@ -1,0 +1,79 @@
+---
+argument_specs:
+  main:
+    short_description: Run an OpenTofu root of the collection
+    description:
+      - Copies the OpenTofu code into a work directory outside every Git repository, runs C(tofu init),
+        then one action. C(plan) saves a plan file, its text and its SHA-256. C(apply) applies that saved
+        plan only, when O(tofu_apply_sha256) matches it. C(output) returns the non-sensitive outputs.
+      - Runs on the controller (localhost). In check mode it validates its inputs and runs nothing.
+    options:
+      tofu_cluster:
+        type: str
+        description: Name of the cluster, a DNS label. Defaults to C(socle_cluster_name).
+      tofu_environment:
+        type: str
+        description: Name of the environment (an account or a customer). Defaults to C(socle_environment).
+      tofu_target:
+        type: str
+        description: Root to run, relative to O(tofu_source_dir), for example C(targets/aws-ipi).
+      tofu_action:
+        type: str
+        choices: [plan, apply, output]
+        default: plan
+        description: Step to run.
+      tofu_destroy:
+        type: bool
+        default: false
+        description: With C(plan), write a destroy plan.
+      tofu_source_dir:
+        type: path
+        description: Directory holding C(modules/) and C(targets/). Defaults to the collection's C(extensions/tofu).
+      tofu_output_dir:
+        type: path
+        description: Outputs of the cluster, outside every Git repository. Defaults to C(~/.local/share/lsn-socle/clusters/<cluster>).
+      tofu_work_dir:
+        type: path
+        description: Where the code is copied and run. Defaults to C(<tofu_output_dir>/tofu).
+      tofu_variables:
+        type: dict
+        default: {}
+        description: Extra variables for the root, written to a JSON variables file. No secret (ADR-0004).
+      tofu_tags:
+        type: dict
+        description: Tags of every resource. Defaults to the run tag C(lsn-socle=<cluster>).
+      tofu_backend:
+        type: str
+        choices: [s3, local]
+        default: s3
+        description: C(s3) per ADR-0003; C(local) only to bootstrap the state bucket.
+      tofu_state_bucket:
+        type: str
+        description: State bucket of the environment. Defaults to C(socle_state.bucket).
+      tofu_state_region:
+        type: str
+        description: Region of the state bucket. Defaults to C(socle_state.region).
+      tofu_state_key:
+        type: str
+        description: State key. Defaults to C(<cluster>/<target name>.tfstate).
+      tofu_backend_config_extra:
+        type: dict
+        default: {}
+        description: More C(-backend-config) settings.
+      tofu_init_extra_args:
+        type: list
+        elements: str
+        default: []
+        description: More arguments for C(tofu init), for example C(-migrate-state).
+      tofu_apply_sha256:
+        type: str
+        default: ""
+        description: SHA-256 of the saved plan, printed by the C(plan) step. C(apply) refuses any other plan.
+      tofu_binary:
+        type: str
+        default: tofu
+        description: The OpenTofu binary.
+      tofu_min_version:
+        type: str
+        default: "1.10.0"
+        description: Oldest OpenTofu accepted (ADR-0002).

@@ -38,9 +38,12 @@ installs and a `Suite` becomes available.
       workflow with the same checks and the gitleaks scan. *(lsn-socle, 1 d)*
       Done 2026-12-10: workflow `Checks` (ansible-lint 26.11.1; sanity on ansible-core 2.22;
       OpenTofu 1.13.11 fmt and validate without a backend), `Secret scan` from ee76915.
-- [ ] **T2 `tofu` role.** init with backend settings from the environment file, plan to a
+- [x] **T2 `tofu` role.** init with backend settings from the environment file, plan to a
       saved file, apply of that file only, outputs; confirm `community.general.terraform` with
       `binary_path` for OpenTofu, else call `tofu` directly. *(lsn-socle, 1 d)*
+      Done 2026-12-10: `roles/tofu` calls `tofu` directly (ADR-0002), runs in
+      `<output dir>/tofu/`, binds apply to the plan's SHA-256; playbook `tofu.yml`; offline
+      test `make test-tofu` (plan, refused apply, refused output dir in Git), also in CI.
 - [ ] **T3 State bucket.** Module `state_bucket` and the bootstrap procedure; the user runs it
       once for the STARTX lab account. *(lsn-socle 0.5 d, user run)*
 - [ ] **T4 Target `aws-ipi`.** OpenTofu root (DNS if the base domain zone needs it, suite S3
@@ -87,6 +90,6 @@ None.
   | DNS of the cluster | a Route 53 hosted zone for `startx.fr` that the installer can use; a sub-zone of `startx.fr` delegated to a new hosted zone | a delegated sub-zone for the runs: the installer then writes only in that zone and the zone of `startx.fr` stays untouched | the user (the DNS of `startx.fr`) | T4 (the OpenTofu root and the `install-config.yaml` base domain) | a delegated sub-zone of `startx.fr` (user, 2026-12-10); its name (proposed `socle.startx.fr`) is set in T4, and the user adds the NS delegation once |
   | OpenShift version pin | `4.22.24`, the version of the lab; the latest `4.22.z` at the time of the run | `4.22.24`, written in the environment file; move the pin by a task after a run on the new version, and keep it in step with the operator `compatibility.md` | lsn-main, with the user | T4 (the pinned installer) | `4.22.24`, like the lab (user, 2026-12-10) |
   | Name of the throwaway cluster | any short name that is a DNS label (lowercase letters, digits and hyphens, starting and ending with a letter or digit, 63 characters at most), unlike `lsnsno` (the lab); the installer shortens it inside the infrastructure ID of the AWS resources, so keep it short. The exact limits of the 4.22 installer are checked in T4 | a name that says it is a test and is not the lab, such as `lsnsocle-t1`; it appears in the cluster DNS names and in the run tag | the user | T7 (the first real run); T4 uses a placeholder in `examples/` | `lsnsocle-t1`, then `-t2`, `-t3` for later runs (user, 2026-12-10) |
-  | Run tag for the teardown check | tag every resource of a run with `lsn-socle=<cluster>` (OpenTofu `default_tags`, and `platform.aws.userTags` in `install-config.yaml`); no tag, and a check by names | the tag `lsn-socle=<cluster>`, and a read-only listing command by tag that the user runs after the teardown: it makes the done criterion "no resource of the run left" checkable | lsn-socle proposes, lsn-main validates | T4 (put the tag on everything) and T7 (the teardown check) | open |
+  | Run tag for the teardown check | tag every resource of a run with `lsn-socle=<cluster>` (OpenTofu `default_tags`, and `platform.aws.userTags` in `install-config.yaml`); no tag, and a check by names | the tag `lsn-socle=<cluster>`, and a read-only listing command by tag that the user runs after the teardown: it makes the done criterion "no resource of the run left" checkable | lsn-socle proposes, lsn-main validates | T4 (put the tag on everything) and T7 (the teardown check) | `lsn-socle=<cluster>` on every resource of a run; the state bucket outlives the runs and gets `lsn-socle-environment=<env>` instead; the teardown check lists both `lsn-socle=<cluster>` and the installer's `kubernetes.io/cluster/<infraID>=owned`, the infraID read from `metadata.json` in the output directory (lsn-main, 2026-12-10) |
 
 - Source material: lsn-startx-context `environments/openshift/` and the WP-0003 install log.
