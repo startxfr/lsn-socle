@@ -1,0 +1,92 @@
+---
+# Offline test of the role teardown_check (make test-teardown): the judgement of fake facts, no AWS call.
+- name: Test the role teardown_check
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    socle_cluster_name: lsnsocle-t1
+    socle_aws: {region: eu-north-1}
+    socle_dns: {base_domain: socle.example.org, parent_zone: example.org}
+    test_clean:
+      cluster_tagged: []
+      infra_id: lsnsocle-t1-abcde
+      infra_tagged: []
+      env_zone: true
+      env_records: [socle.example.org., socle.example.org., other-cluster.socle.example.org.]
+      parent_zone_found: true
+      delegation: true
+    test_dirty:
+      cluster_tagged: ["arn:aws:s3:::example-lsnsocle-t1-docs"]
+      infra_id: lsnsocle-t1-abcde
+      infra_tagged: ["arn:aws:ec2:eu-north-1:000000000000:natgateway/nat-0"]
+      env_zone: true
+      env_records: [socle.example.org., api.lsnsocle-t1.socle.example.org., \052.apps.lsnsocle-t1.socle.example.org.]
+      parent_zone_found: true
+      delegation: false
+  tasks:
+    - name: Judge a clean teardown
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.teardown_check
+        tasks_from: evaluate.yml
+      vars:
+        teardown_check_facts: "{{ test_clean }}"
+
+    - name: All five checks pass, another cluster's records are not counted
+      ansible.builtin.assert:
+        that:
+          - teardown_check_results | length == 5
+          - teardown_check_results | rejectattr('status', 'equalto', 'PASS') | list | length == 0
+        fail_msg: "{{ teardown_check_results | to_json }}"
+
+    - name: Judge leftovers and a lost delegation
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.teardown_check
+        tasks_from: evaluate.yml
+      vars:
+        teardown_check_facts: "{{ test_dirty }}"
+
+    - name: Each leftover is a FAIL, the zone still passes
+      ansible.builtin.assert:
+        that:
+          - test_status['Resources tagged lsn-socle=lsnsocle-t1'] == 'FAIL'
+          - test_status['Resources of the installer (infraID lsnsocle-t1-abcde)'] == 'FAIL'
+          - test_status['Records of the cluster in socle.example.org'] == 'FAIL'
+          - test_status['Environment zone socle.example.org'] == 'PASS'
+          - test_status['Delegation NS of socle.example.org in example.org'] == 'FAIL'
+          - teardown_check_cluster_records | length == 2
+        fail_msg: "{{ teardown_check_results | to_json }}"
+      vars:
+        test_status: "{{ dict(teardown_check_results | map(attribute='name') | zip(teardown_check_results | map(attribute='status'))) }}"
+
+    - name: The report fails on a FAIL
+      block:
+        - name: Report the leftovers
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.teardown_check
+            tasks_from: report.yml
+          vars:
+            teardown_check_write_report: false
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: the report did not fail
+      rescue:
+        - name: The failure says the tagging API can lag
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('can lag')
+            quiet: true
+
+    - name: Judge without metadata.json and without a parent zone
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.teardown_check
+        tasks_from: evaluate.yml
+      vars:
+        socle_dns: {base_domain: socle.example.org}
+        teardown_check_facts: "{{ test_clean | combine({'infra_id': ''}) }}"
+
+    - name: The installer tag is a WARN, no delegation check
+      ansible.builtin.assert:
+        that:
+          - teardown_check_results | length == 4
+          - (teardown_check_results | selectattr('name', 'search', 'installer') | first).status == 'WARN'
+        quiet: true

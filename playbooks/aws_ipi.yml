@@ -12,6 +12,7 @@
 #                         -e socle_test_source_cidr=<your public IP>/32
 #   destroy-cluster       openshift-install destroy cluster (-e openshift_install_confirm_destroy=<cluster>)
 #   destroy-plan, destroy-apply   remove the OpenTofu resources of the run
+#   teardown-check        read-only: nothing of the cluster left, the environment zone and its delegation intact
 #
 #   ansible-playbook startx.lasuite_socle.aws_ipi -e @<environment>.yml -e socle_step=plan
 - name: OpenShift IPI on AWS
@@ -36,6 +37,7 @@
       destroy-cluster: {role: openshift_install, action: destroy}
       destroy-plan: {role: tofu, action: plan, destroy: true}
       destroy-apply: {role: tofu, action: apply}
+      teardown-check: {role: teardown_check, action: check}
   tasks:
     - name: Check the step and the environment file
       ansible.builtin.assert:
@@ -94,3 +96,8 @@
       vars:
         lb_test_action: "{{ aws_ipi_steps[socle_step].action }}"
       when: aws_ipi_steps[socle_step].role == 'lb_test'
+
+    - name: Teardown check step
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.teardown_check
+      when: aws_ipi_steps[socle_step].role == 'teardown_check'

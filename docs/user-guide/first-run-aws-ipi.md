@@ -264,7 +264,9 @@ make run PLAYBOOK=aws_ipi ENV=$E STEP=port25-delete
 4. Keep the state bucket and the DNS zone: they belong to the environment.
 5. `rm ~/.config/lsn/secrets/lsnsocle-t1-s3.env`: that key no longer exists.
 
-Verify that nothing is left, read-only (the tagging API can lag a few minutes):
+Verify that nothing is left, in one step: `make run PLAYBOOK=aws_ipi ENV=$E STEP=teardown-check` (read-only;
+PASS means the cluster is gone and the DNS zone with its delegation is intact; the report is
+`teardown-report.txt` in the output directory). By hand, the same checks are, read-only (the tagging API can lag a few minutes):
 
 ```sh
 aws resourcegroupstaggingapi get-resources --region eu-north-1 \

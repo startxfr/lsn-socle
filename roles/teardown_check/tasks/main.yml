@@ -1,0 +1,32 @@
+---
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - teardown_check_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - teardown_check_region | length > 0
+      - teardown_check_base_domain | length > 0
+    fail_msg: "Invalid input: a cluster name (DNS label), socle_aws.region and socle_dns.base_domain are required."
+    quiet: true
+
+- name: Expand the output directory (a leading ~ is the host home, ADR-0006)
+  ansible.builtin.set_fact:
+    teardown_check_output_path: "{{ teardown_check_output_dir | regex_replace('^~(?=/|$)', teardown_check_home) }}"
+
+- name: Stop here in check mode
+  when: ansible_check_mode
+  block:
+    - name: Say what check mode covered
+      ansible.builtin.debug:
+        msg: "Check mode: inputs of the teardown check of {{ teardown_check_cluster }} are valid; nothing was read."
+
+    - name: End the role
+      ansible.builtin.meta: end_role
+
+- name: Read AWS (read-only)
+  ansible.builtin.import_tasks: gather.yml
+
+- name: Judge each check
+  ansible.builtin.import_tasks: evaluate.yml
+
+- name: Report
+  ansible.builtin.import_tasks: report.yml

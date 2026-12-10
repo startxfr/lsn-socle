@@ -1,0 +1,10 @@
+---
+# Read-only check after a teardown (WP-0001 T7): the cluster is fully gone, the environment is intact.
+teardown_check_home: "{{ lookup('ansible.builtin.env', 'LSN_SOCLE_HOME') | default(lookup('ansible.builtin.env', 'HOME'), true) }}"
+teardown_check_cluster: "{{ socle_cluster_name }}"
+teardown_check_region: "{{ socle_aws.region }}"
+teardown_check_base_domain: "{{ socle_dns.base_domain }}"
+teardown_check_parent_zone: "{{ socle_dns.parent_zone | default('') }}"
+teardown_check_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ teardown_check_cluster) }}"
+# How many resource names a FAIL lists at most.
+teardown_check_list_max: 10

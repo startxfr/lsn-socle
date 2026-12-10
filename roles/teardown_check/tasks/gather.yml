@@ -1,0 +1,94 @@
+---
+# Read-only AWS calls (aws CLI of the execution environment). Builds teardown_check_facts for evaluate.yml.
+- name: Read the cluster metadata kept by the install
+  ansible.builtin.stat:
+    path: "{{ teardown_check_output_path }}/metadata.json"
+  register: teardown_check_metadata
+
+- name: Keep the infraID
+  ansible.builtin.set_fact:
+    teardown_check_infra_id: >-
+      {{ (lookup('ansible.builtin.file', teardown_check_output_path ~ '/metadata.json') | from_json).infraID | default('')
+         if teardown_check_metadata.stat.exists else '' }}
+
+- name: List the resources still tagged for the cluster
+  ansible.builtin.command:
+    argv: >-
+      {{ ['aws', 'resourcegroupstaggingapi', 'get-resources', '--region', teardown_check_region, '--output', 'json',
+          '--tag-filters', 'Key=' ~ item.key ~ ',Values=' ~ item.value,
+          '--query', 'ResourceTagMappingList[].ResourceARN'] }}
+  loop: >-
+    {{ [{'key': 'lsn-socle', 'value': teardown_check_cluster}]
+       + ([{'key': 'kubernetes.io/cluster/' ~ teardown_check_infra_id, 'value': 'owned'}] if teardown_check_infra_id else []) }}
+  loop_control:
+    label: "{{ item.key }}={{ item.value }}"
+  register: teardown_check_tagged
+  changed_when: false
+
+- name: Find the environment zone and the parent zone
+  ansible.builtin.command:
+    argv: [aws, route53, list-hosted-zones-by-name, --output, json, --dns-name, "{{ item }}", --max-items, "1"]
+  loop: "{{ [teardown_check_base_domain] + ([teardown_check_parent_zone] if teardown_check_parent_zone else []) }}"
+  register: teardown_check_zones
+  changed_when: false
+
+- name: Keep the zones found with their exact name (the API returns the next zone when one is missing)
+  ansible.builtin.set_fact:
+    teardown_check_zone_ids: >-
+      {{ teardown_check_zone_ids | default({}) | combine({item.item:
+         ((item.stdout | from_json).HostedZones | default([])
+          | selectattr('Name', 'equalto', item.item ~ '.') | map(attribute='Id') | first | default(''))}) }}
+  loop: "{{ teardown_check_zones.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: List the records of the environment zone
+  ansible.builtin.command:
+    argv:
+      - aws
+      - route53
+      - list-resource-record-sets
+      - --output
+      - json
+      - --hosted-zone-id
+      - "{{ teardown_check_zone_ids[teardown_check_base_domain] }}"
+      - --query
+      - "ResourceRecordSets[].Name"
+  register: teardown_check_env_records
+  changed_when: false
+  when: teardown_check_zone_ids[teardown_check_base_domain] | length > 0
+
+- name: Read the delegation NS record in the parent zone
+  ansible.builtin.command:
+    argv:
+      - aws
+      - route53
+      - list-resource-record-sets
+      - --output
+      - json
+      - --hosted-zone-id
+      - "{{ teardown_check_zone_ids[teardown_check_parent_zone] }}"
+      - --start-record-name
+      - "{{ teardown_check_base_domain }}."
+      - --start-record-type
+      - NS
+      - --max-items
+      - "1"
+      - --query
+      - "ResourceRecordSets[].[Name,Type]"
+  register: teardown_check_parent_ns
+  changed_when: false
+  when: teardown_check_parent_zone | length > 0 and teardown_check_zone_ids[teardown_check_parent_zone] | length > 0
+
+- name: Keep what the checks need
+  ansible.builtin.set_fact:
+    teardown_check_facts:
+      cluster_tagged: "{{ teardown_check_tagged.results[0].stdout | from_json | default([], true) }}"
+      infra_id: "{{ teardown_check_infra_id }}"
+      infra_tagged: "{{ (teardown_check_tagged.results[1].stdout | from_json | default([], true)) if teardown_check_infra_id else [] }}"
+      env_zone: "{{ teardown_check_zone_ids[teardown_check_base_domain] | length > 0 }}"
+      env_records: "{{ (teardown_check_env_records.stdout | default('[]')) | from_json | default([], true) }}"
+      parent_zone_found: "{{ teardown_check_parent_zone | length > 0 and teardown_check_zone_ids[teardown_check_parent_zone] | default('') | length > 0 }}"
+      delegation: >-
+        {{ ((teardown_check_parent_ns.stdout | default('[]')) | from_json | default([], true))
+           == [[teardown_check_base_domain ~ '.', 'NS']] }}

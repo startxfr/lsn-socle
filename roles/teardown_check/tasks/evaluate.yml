@@ -1,0 +1,38 @@
+---
+# Judges teardown_check_facts (from gather.yml, or fake facts in the tests). Pure logic, no AWS call.
+- name: Find the records of the cluster left in the environment zone
+  ansible.builtin.set_fact:
+    teardown_check_cluster_records: >-
+      {{ teardown_check_facts.env_records
+         | select('search', '(^|[.])' ~ (teardown_check_cluster ~ '.' ~ teardown_check_base_domain ~ '.') | regex_escape ~ '$')
+         | list }}
+
+- name: Judge
+  ansible.builtin.set_fact:
+    teardown_check_results: >-
+      {{ [
+           {'name': 'Resources tagged lsn-socle=' ~ teardown_check_cluster,
+            'status': 'PASS' if teardown_check_facts.cluster_tagged | length == 0 else 'FAIL',
+            'detail': 'none' if teardown_check_facts.cluster_tagged | length == 0
+                      else (teardown_check_facts.cluster_tagged | length) ~ ' left: '
+                           ~ (teardown_check_facts.cluster_tagged[:teardown_check_list_max] | join(', '))},
+           {'name': 'Resources of the installer (infraID ' ~ (teardown_check_facts.infra_id | default('unknown', true)) ~ ')',
+            'status': 'WARN' if not teardown_check_facts.infra_id
+                      else ('PASS' if teardown_check_facts.infra_tagged | length == 0 else 'FAIL'),
+            'detail': 'no metadata.json: the installer tag was not checked' if not teardown_check_facts.infra_id
+                      else ('none' if teardown_check_facts.infra_tagged | length == 0
+                            else (teardown_check_facts.infra_tagged | length) ~ ' left: '
+                                 ~ (teardown_check_facts.infra_tagged[:teardown_check_list_max] | join(', ')))},
+           {'name': 'Records of the cluster in ' ~ teardown_check_base_domain,
+            'status': 'PASS' if teardown_check_cluster_records | length == 0 else 'FAIL',
+            'detail': 'none' if teardown_check_cluster_records | length == 0
+                      else teardown_check_cluster_records[:teardown_check_list_max] | join(', ')},
+           {'name': 'Environment zone ' ~ teardown_check_base_domain,
+            'status': 'PASS' if teardown_check_facts.env_zone else 'FAIL',
+            'detail': 'still there' if teardown_check_facts.env_zone else 'missing: the environment lost its zone'}
+         ]
+         + ([{'name': 'Delegation NS of ' ~ teardown_check_base_domain ~ ' in ' ~ teardown_check_parent_zone,
+              'status': 'PASS' if teardown_check_facts.delegation else 'FAIL',
+              'detail': 'still there' if teardown_check_facts.delegation
+                        else ('missing' if teardown_check_facts.parent_zone_found else 'parent zone not found')}]
+            if teardown_check_parent_zone else []) }}

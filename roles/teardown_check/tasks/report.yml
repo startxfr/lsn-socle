@@ -1,0 +1,34 @@
+---
+- name: Write the report next to the outputs of the cluster
+  when: teardown_check_write_report | default(true) | bool
+  block:
+    - name: Create the output directory
+      ansible.builtin.file:
+        path: "{{ teardown_check_output_path }}"
+        state: directory
+        mode: "0700"
+
+    - name: Write it
+      ansible.builtin.copy:
+        dest: "{{ teardown_check_output_path }}/teardown-report.txt"
+        content: |
+          lsn-socle teardown check of {{ teardown_check_cluster }}
+          {% for r in teardown_check_results %}
+          {{ '%-5s' | format(r.status) }} {{ r.name }}: {{ r.detail }}
+          {% endfor %}
+        mode: "0600"
+
+- name: Show the report
+  ansible.builtin.debug:
+    msg: >-
+      {{ teardown_check_results | map(attribute='status')
+         | zip(teardown_check_results | map(attribute='name'), teardown_check_results | map(attribute='detail'))
+         | map('join', '  ') | list }}
+
+- name: Fail on any FAIL
+  ansible.builtin.assert:
+    that: teardown_check_results | selectattr('status', 'equalto', 'FAIL') | list | length == 0
+    fail_msg: >-
+      Not clean: {{ teardown_check_results | selectattr('status', 'equalto', 'FAIL') | map(attribute='name') | join(', ') }}.
+      The tagging API can lag a few minutes after a teardown: run the step again before you look for leftovers.
+    success_msg: "The cluster {{ teardown_check_cluster }} is gone and the environment is intact."

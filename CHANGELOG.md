@@ -53,3 +53,5 @@ it is written by hand until git-cliff is configured, with the first release.
 - The lab sub-zone is `lsnsocle.startx.fr` (user decision, WP-0001).
 - `openshift_install`: when `install` or `destroy` fails, the end of the installer log is printed without
   any line that could hold a secret (at most 30 lines); offline test with a fake log.
+- Role `teardown_check` and step `teardown-check` of `aws_ipi.yml`: read-only, nothing of the cluster
+  left (both tags, its DNS records), the environment zone and its delegation intact; offline test.
