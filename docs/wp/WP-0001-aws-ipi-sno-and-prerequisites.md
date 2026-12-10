@@ -78,8 +78,15 @@ None.
 
 ## Notes
 
-- Open questions for the user before T3/T4: the AWS account and region of the runs (the lab is
-  in `eu-north-1`), whether the base domain `startx.fr` has a Route 53 zone usable by the
-  installer or a delegated sub-zone is needed, the OpenShift version pin (lab: 4.22.24), and
-  the name of the throwaway cluster.
+- **Decisions needed** before the first real run. Each row says which task waits for it; write the
+  answer and its date in the last column when it is given.
+
+  | Decision | Options | Recommended | Who decides | Needed by | Answer |
+  |---|---|---|---|---|---|
+  | AWS account and region of the runs | the account of the lab in `eu-north-1`; another account or region (for example `eu-west-3`) | the account and region of the lab: the quotas, the instance type `m6i.4xlarge` and the suite buckets are known to work there | the user | T3 (the state bucket lives in the account of the environment) | open |
+  | DNS of the cluster | a Route 53 hosted zone for `startx.fr` that the installer can use; a sub-zone of `startx.fr` delegated to a new hosted zone | a delegated sub-zone for the runs: the installer then writes only in that zone and the zone of `startx.fr` stays untouched | the user (the DNS of `startx.fr`) | T4 (the OpenTofu root and the `install-config.yaml` base domain) | open |
+  | OpenShift version pin | `4.22.24`, the version of the lab; the latest `4.22.z` at the time of the run | `4.22.24`, written in the environment file; move the pin by a task after a run on the new version, and keep it in step with the operator `compatibility.md` | lsn-main, with the user | T4 (the pinned installer) | open |
+  | Name of the throwaway cluster | any short name, lowercase letters, digits and hyphens, unlike `lsnsno` (the lab) | a name that says it is a test and is not the lab, such as `lsnsocle-t1`; it appears in the cluster DNS names and in the run tag | the user | T7 (the first real run); T4 uses a placeholder in `examples/` | open |
+  | Run tag for the teardown check | tag every resource of a run with `lsn-socle=<cluster>` (OpenTofu `default_tags`, and `platform.aws.userTags` in `install-config.yaml`); no tag, and a check by names | the tag `lsn-socle=<cluster>`, and a read-only listing command by tag that the user runs after the teardown: it makes the done criterion "no resource of the run left" checkable | lsn-socle proposes, lsn-main validates | T4 (put the tag on everything) and T7 (the teardown check) | open |
+
 - Source material: lsn-startx-context `environments/openshift/` and the WP-0003 install log.
