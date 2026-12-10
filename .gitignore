@@ -1,0 +1,28 @@
+# Safety net (ADR-0004), not a permission: secrets and cluster outputs live outside the repository.
+*.kubeconfig
+kubeconfig
+kubeadmin-password
+pull-secret*
+*.pem
+*.key
+auth/
+.openshift_install*
+install-config.yaml
+metadata.json
+
+# OpenTofu
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.tfvars
+!*.tfvars.example
+
+# Environment files (examples only are committed)
+examples/*.yml
+!examples/*.example
+
+# Collection build
+*.tar.gz
+tests/output/

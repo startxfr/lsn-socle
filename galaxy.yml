@@ -1,0 +1,32 @@
+---
+# Ansible collection metadata (ADR-0002). The repository root is the collection.
+namespace: startx
+name: lasuite_socle
+version: 0.1.0
+readme: README.md
+authors:
+  - STARTX <https://github.com/startxfr>
+description: >-
+  Infrastructure layer of La Suite numérique: provisions an OpenShift or managed Kubernetes
+  cluster with the prerequisites of lsn-operator.
+license:
+  - MIT
+tags:
+  - openshift
+  - kubernetes
+  - opentofu
+  - infrastructure
+  - lasuite
+dependencies:
+  kubernetes.core: ">=5.0.0"
+  community.general: ">=10.0.0"
+repository: https://github.com/startxfr/lsn-socle
+documentation: https://github.com/startxfr/lsn-socle#readme
+issues: https://github.com/startxfr/lsn-socle/issues
+build_ignore:
+  - .git
+  - .github
+  - "*.tar.gz"
+  - "**/.terraform"
+  - "**/*.tfstate*"
+  - "**/*.tfplan"
