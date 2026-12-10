@@ -2,47 +2,104 @@
 
 - Status: draft (target 2027-02-19, two weeks before the lsn-operator `v0.12` gate of 2027-03-05)
 - Owner: lsn-socle (Claude session, coordinated by lsn-main); cloud runs by Christophe Larue
-- Created: 2026-12-10 · Updated: 2026-12-10
+- Created: 2026-12-10 · Updated: 2026-12-10 (refined: reuse, new work, decisions)
 - Related: [WP-0001](WP-0001-aws-ipi-sno-and-prerequisites.md), [ADR-0005](../adr/ADR-0005-openshift-baseline-from-lsn-startx-context.md),
+  [ADR-0007](../adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md),
   lsn-startx-context [WP-0012](https://github.com/startxfr/lsn-startx-context/blob/main/docs/wp/WP-0012-openshift-baseline-compact-okd.md)
   (taken over by this WP), [WP-0010](https://github.com/startxfr/lsn-startx-context/blob/main/docs/wp/WP-0010-release-roadmap.md)
 
 ## Objective
 
-The `v0.12` gate of lsn-operator, and later the bench gate of `v1.0.0-rc.1`, have an OKD 4.22
-single node on AWS and a compact 3-node OpenShift 4.22 cluster, both built from this
-collection with the suite prerequisites.
+The `v0.12` gate of lsn-operator, and later the bench gate of `v1.0.0-rc.1`, have an OKD single
+node on AWS and a compact 3-node OpenShift cluster, both built from this collection, with day 2
+through Argo CD (ADR-0007), and both passing `check` (scope `day2`).
 
 ## Scope
 
 - In (from lsn-startx-context WP-0012):
-  - OKD 4.22 single node on AWS, with the community equivalents of the Red Hat building blocks
-    (at least Keycloak and cert-manager tested);
-  - a compact 3-node OpenShift 4.22 cluster with the prerequisites, set up in January 2027;
-  - MetalLB L2 with an `IPAddressPool`, an `L2Advertisement` and the port 25 test
-    (`externalTrafficPolicy: Local`), where the network allows it;
+  - OKD single node on AWS (user decision of 2026-12-09), with the community equivalents of the Red
+    Hat building blocks; Keycloak and cert-manager tested at least;
+  - a compact 3-node OpenShift cluster with the prerequisites, set up in January 2027;
+  - inbound TCP on port 25: MetalLB L2 where the network allows it, else the cloud load balancer;
   - S3 through an ODF `ObjectBucketClaim` on the compact cluster, if it runs ODF;
-  - optional: the multi-environment options of lsn-operator ADR-0010 (operators, MetalLB
-    speakers and the Tuned profile on tainted pools).
-- Out: the apps, production hardening, GPU.
+  - optional: the multi-environment options of lsn-operator ADR-0010 (tainted pools).
+- Out: the apps, production hardening, GPU; a bare-metal or on-premises target (it would be a WP of
+  its own, see the decisions).
+
+## What exists and is reused (WP-0001)
+
+| Piece | Reuse for OKD single node | Reuse for the compact cluster |
+|---|---|---|
+| State bucket, DNS zone (`state_bucket.yml`, `dns_zone.yml`) | as is (same environment) | as is |
+| Target `aws-ipi` (OpenTofu root, suite S3, `aws_ipi.yml`) | as is | as is |
+| Role `openshift_install` | needs an OKD source (below) | as is: `socle_openshift.control_plane_replicas: 3`, `compute_replicas: 0` (the role already accepts 3); the control plane nodes become schedulable |
+| Role `gitops` | `cnpgSource` already switches to `community-operators` on OKD; the GitOps operator does not exist on OKD (below) | as is |
+| Role `check` | the catalogs differ (below) | as is |
+| Execution environment | as is (the OKD installer is fetched by the role) | as is |
+
+## What is new
+
+1. **OKD in `openshift_install`** (lsn-socle, 0.5 d): `socle_openshift.distribution: ocp|okd`; for OKD
+   the installer comes from the `okd-project/okd` GitHub release, checked against its
+   `sha256sum.txt` (signed); no Red Hat pull secret (OKD accepts a placeholder one); offline test
+   cases. Latest 4.22: `4.22.0-okd-scos.9` (2026-09-01); OKD's current stable line is 5.0.
+2. **OKD in `check`** (lsn-socle, 0.25 d): OKD has the `community-operators` catalog only; the
+   expected catalogs follow the distribution.
+3. **Day 2 on OKD** (helm-hachley first, then lsn-socle 1 d): the Red Hat operators are not on OKD.
+   - GitOps: `openshift-gitops-operator` is a Red Hat package; OKD has the community `argocd-operator`
+     (other package, namespace and instance names). `cluster-argocd` and `values-lasuite-gitops.yaml`
+     need an OKD variant, then the `gitops` role a distribution-aware pass 1.
+   - cert-manager: the community package instead of the Red Hat one (`cluster-certmanager`).
+   - Keycloak: the community Keycloak operator instead of RHBK (`cluster-rhbk` or a new chart);
+     helm-hachley flagged it as untested; lsn-operator tests it on kind (community `26.6.4`, CI e2e).
+   - CloudNativePG: done (`cnpgSource`); OpenSearch and lsn-operator: unchanged (Helm and our own
+     CatalogSource).
+4. **Port 25 on AWS** (lsn-socle, 0.25 d): the NLB test of lsn-startx-context
+   `environments/openshift/tests/port25-nlb.yaml` as a step of `check` or a test playbook, since
+   MetalLB L2 cannot work in a VPC.
+5. **Sizing defaults per shape** (lsn-socle, 0.25 d): the compact cluster needs other instance types
+   than the single node (see the cost table).
+
+## Decisions needed (for the user, through lsn-main)
+
+| Decision | Options | Recommended | Needed by |
+|---|---|---|---|
+| Where the compact cluster runs | **a)** AWS IPI, 3 nodes (code ready; no MetalLB L2, the NLB instead); **b)** cloud bare metal (Scaleway Elastic Metal, Hetzner) with the Agent-based Installer (a new target, about 5 to 10 days, MetalLB only if the provider gives a shared L2); **c)** a STARTX on-premises lab, if one exists (ABI, MetalLB possible) | a): it meets the `v0.12` date with code that exists; MetalLB moves to the bare-metal WP | January 2027 |
+| ODF on the compact cluster | with ODF (OBC tested, needs bigger nodes and an ODF entitlement) or without (the external S3 as on the single node) | without for `v0.12`; ODF when lsn-operator WP-0009 needs it | sizing of the compact run |
+| OKD version | `4.22.0-okd-scos.9` (same minor as the OCP lab, no release since 2026-09-01) or `5.0.0-okd-scos.*` (the current stable line) | 4.22: compare like with like with OCP 4.22; 5.0 when OCP moves | task 1 |
+| Day 2 on OKD | helm-hachley writes OKD variants (community GitOps, cert-manager, Keycloak) or lsn-socle installs them directly on OKD | the charts: one day-2 path (ADR-0007) | task 3 |
+| Community Keycloak operator on OKD | accept it as tested by lsn-operator's kind e2e, or test it on the OKD run first | test it on the OKD run, before the `v0.12` gate | the OKD run |
+| Run budget | keep both clusters up until the gate (24/7), or throwaway runs started for each test | throwaway runs, plus one cluster kept for the gate week | before the first run |
+
+Rough cost on demand, before tax, to confirm with the AWS calculator (eu-north-1 or eu-west-3, from
+the WP-0003 figures of the single node):
+
+| Cluster | Nodes | Per month, 24/7 | One run (about 3 h) |
+|---|---|---|---|
+| OKD single node | 1 × `m6i.4xlarge`, 250 GiB gp3 | about $850 to 950 (as the OCP single node) | about $5 |
+| Compact, without ODF | 3 × `m6i.2xlarge` (24 vCPU, 96 GiB in all), 3 × 150 GiB gp3 | about $1,100 to 1,300 | about $6 |
+| Compact, with ODF | 3 × `m6i.4xlarge` (ODF needs about 30 vCPU and 72 GiB), plus OSD volumes | about $2,200 to 2,600 | about $11 |
 
 ## Tasks
 
-- [ ] OKD variant of the `aws-ipi` target (OKD installer and release image, community
-      catalogs) and of the `prerequisites` role (community operators instead of RHBK, the Red Hat
-      cert-manager operator and the certified CloudNativePG).
-- [ ] Decide where the compact cluster runs (open question below), then its target: AWS IPI
-      with 3 masters schedulable, or a bare-metal / on-premises installer.
-- [ ] MetalLB L2 and the port 25 test on the compact cluster, or the reason it cannot be shown.
-- [ ] ODF and an `ObjectBucketClaim`, if the compact cluster runs ODF (lsn-operator WP-0009).
-- [ ] Runs by the user, `check.yml` on both, lsn-operator installed and a `Suite` available.
+- [ ] T1 OKD in `openshift_install` (new 1). *(lsn-socle, 0.5 d)*
+- [ ] T2 OKD in `check` (new 2). *(lsn-socle, 0.25 d)*
+- [ ] T3 Day 2 on OKD (new 3): charts by helm-hachley, then the `gitops` role. *(helm-hachley; lsn-socle 1 d)*
+- [ ] T4 OKD single-node run by the user: `aws_ipi.yml` with `distribution: okd`, `gitops`, `check`,
+      lsn-operator installed and a `Suite` available, Keycloak and cert-manager tested; teardown.
+      *(user, about 0.5 d)*
+- [ ] T5 Decide where the compact cluster runs, and ODF.
+- [ ] T6 Compact cluster on AWS (if T5 says so): sizing defaults (new 5), the port 25 NLB test (new 4),
+      the run by the user with `check`; teardown. *(lsn-socle 0.5 d; user 0.5 d)*
+- [ ] T7 ODF and an `ObjectBucketClaim`, if T5 keeps ODF (lsn-operator WP-0009).
+- [ ] T8 The compatibility page: the OKD and compact rows, with their dates.
 
 ## Done criteria
 
-- Both clusters are built from the documented commands and pass `check.yml`.
-- The list of OKD equivalents exists, with Keycloak and cert-manager tested.
-- MetalLB L2 serves a TCP Service on port 25 with the client address preserved, or the reason
-  it cannot be shown is recorded.
+- Both clusters are built from the documented commands and pass `check` (scope `day2`).
+- The list of OKD equivalents exists, with Keycloak and cert-manager tested on OKD.
+- Inbound TCP on port 25 is shown with the client address preserved (MetalLB L2 or the cloud load
+  balancer), or the reason it cannot be shown is recorded.
 
 ## Upstream contribution
 
@@ -50,7 +107,8 @@ None.
 
 ## Notes
 
-- **Open question: where does the compact cluster run?** MetalLB L2 needs a bare-metal or
-  vSphere network; a public cloud (AWS included) gives no ARP and no spare addresses in the node
-  subnet. If the compact cluster runs on AWS, the AWS NLB is tested instead of MetalLB.
-- ODF is not available on a single node; the compact cluster is where the OBC option is tested.
+- MetalLB L2 needs a bare-metal or vSphere network; a public cloud (AWS included) gives no ARP and no
+  spare addresses in the node subnet. On AWS the NLB is tested instead, as on the single node.
+- ODF is not available on a single node; the compact cluster is where the OBC option can be tested.
+- The OKD installer and the OKD release image are not baked into the execution environment: the role
+  fetches the installer of the pinned version, checked, into `~/.cache/lsn-socle/`.
