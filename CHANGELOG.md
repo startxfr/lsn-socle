@@ -1,0 +1,10 @@
+# Changelog
+
+All notable changes to the collection `startx.lasuite_socle`. The format follows
+[Keep a Changelog](https://keepachangelog.com) and the versions [SemVer](https://semver.org);
+from the first release it is generated from the Conventional Commits.
+
+## Unreleased
+
+- Founding decisions (ADR-0001 to ADR-0005), WP-0001 and WP-0002.
+- Collection metadata, offline checks (`make check`) and CI.

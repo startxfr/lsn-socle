@@ -1,0 +1,2 @@
+# Offline checks (make check, CI). ansible-core itself is chosen by the CI matrix.
+ansible-lint==26.11.1

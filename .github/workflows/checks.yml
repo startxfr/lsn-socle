@@ -1,0 +1,71 @@
+name: Checks
+
+# Offline checks only (ADR-0004): no cloud credential, no backend, no cluster.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  TOFU_VERSION: 1.13.11
+
+jobs:
+  ansible-lint:
+    name: ansible-lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run ansible-lint
+        run: |
+          pip install -r requirements-dev.txt
+          ansible-lint
+
+  sanity:
+    name: ansible-test sanity (${{ matrix.ansible-core }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The minimum of meta/runtime.yml and the latest release (ADR-0002).
+        ansible-core: ["2.18", "2.22"]
+    steps:
+      - name: Clone the code where ansible-test expects a collection
+        uses: actions/checkout@v4
+        with:
+          path: ansible_collections/startx/lasuite_socle
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run ansible-test sanity
+        working-directory: ansible_collections/startx/lasuite_socle
+        run: |
+          pip install "ansible-core~=${{ matrix.ansible-core }}.0"
+          ansible-test sanity --docker -v --color
+
+  tofu:
+    name: tofu fmt and validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v4
+
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+
+      - name: Format and validate, without a backend
+        run: make tofu-fmt tofu-validate

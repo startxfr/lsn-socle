@@ -26,3 +26,5 @@ examples/*.yml
 # Collection build
 *.tar.gz
 tests/output/
+build/
+.ansible/

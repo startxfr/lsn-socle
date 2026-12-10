@@ -33,9 +33,11 @@ installs and a `Suite` becomes available.
 
 ## Tasks
 
-- [ ] **T1 Skeleton.** `galaxy.yml`, `meta/runtime.yml`, `requirements.yml`, `.ansible-lint`,
+- [x] **T1 Skeleton.** `galaxy.yml`, `meta/runtime.yml`, `requirements.yml`, `.ansible-lint`,
       `Makefile` (`make check`: ansible-lint, ansible-test sanity, tofu fmt and validate), CI
       workflow with the same checks and the gitleaks scan. *(lsn-socle, 1 d)*
+      Done 2026-12-10: workflow `Checks` (ansible-lint 26.11.1; sanity on ansible-core 2.18 and
+      2.22; OpenTofu 1.13.11 fmt and validate without a backend), `Secret scan` from ee76915.
 - [ ] **T2 `tofu` role.** init with backend settings from the environment file, plan to a
       saved file, apply of that file only, outputs; confirm `community.general.terraform` with
       `binary_path` for OpenTofu, else call `tofu` directly. *(lsn-socle, 1 d)*

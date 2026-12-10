@@ -94,6 +94,9 @@ The suite prerequisites are written once and work on every target, starting with
 
 ## Contributing
 
+- Offline checks: `make check` (ansible-lint, `ansible-test sanity`, `tofu fmt` and
+  `tofu validate` without a backend), the same as the `Checks` workflow; `make help` lists the
+  targets. Nothing in it calls a cloud or a cluster.
 - The work happens on the `devel` branch; `main` receives the reviewed releases.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)
   (`feat(aws): …`, `docs(adr): …`), in English, signed.

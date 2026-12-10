@@ -26,6 +26,14 @@ issues: https://github.com/startxfr/lsn-socle/issues
 build_ignore:
   - .git
   - .github
+  - .ansible
+  - .ansible-lint
+  - .gitignore
+  - .gitleaks.toml
+  - build
+  - CLAUDE.md
+  - Makefile
+  - requirements-dev.txt
   - "*.tar.gz"
   - "**/.terraform"
   - "**/*.tfstate*"
