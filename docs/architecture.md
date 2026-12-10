@@ -19,8 +19,10 @@ alternatives are in the ADRs it links to.
 A person describes one cluster in an **environment file**, which holds no secret and lives outside
 the collection, and starts a step with `make run`, which runs ansible-navigator in an **execution environment**
 (one image with every tool). A **playbook per target** reads the file and runs four roles: `tofu` for the cloud
-resources, `openshift_install` for the OpenShift installers, `prerequisites` for what the suite needs
-on the cluster, and `check` to read the result against the requirements of `lsn-operator`. The
+resources, `openshift_install` for the OpenShift installers, `gitops` for day 2 (it bootstraps **Argo CD**, which
+installs what the suite needs on the cluster from the charts of the STARTX helm-repository, then `lsn-operator`
+([ADR-0007](adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md))), and `check` to read the result against the
+requirements of `lsn-operator`. The
 result is a cluster on which `lsn-operator` can deploy La Suite numérique. Whatever calls a cloud
 API or writes to a cluster is run by a person, never by an automated session.
 
@@ -39,13 +41,14 @@ flowchart TB
     TOFU["role tofu<br/>init, plan to a file,<br/>apply that file only, output"]
     MOD["extensions/tofu<br/>modules and one root per target"]
     INST["role openshift_install<br/>pinned installer, install-config,<br/>create and destroy"]
-    PRE["role prerequisites<br/>cert-manager, CloudNativePG,<br/>Keycloak and OpenSearch operators,<br/>SCC, monitoring, StorageClass"]
+    GIT["role gitops<br/>installs Argo CD, creates the Secrets<br/>from local files, applies one root Application"]
     CHK["role check<br/>read only"]
   end
   STATE[("S3 bucket<br/>OpenTofu state, versioned,<br/>one per environment (ADR-0003)")]
   CLOUD["Cloud resources<br/>network, DNS, buckets,<br/>managed clusters"]
   CLUSTER["Cluster<br/>OpenShift, OKD or managed Kubernetes"]
   OUT["Outputs outside every Git repository<br/>~/.local/share/lsn-socle/clusters/{cluster}/<br/>kubeconfig, kubeadmin password"]
+  ARGO["Argo CD on the cluster<br/>installs the operators and lsn-operator<br/>from helm-repository charts (ADR-0007)"]
   COMPAT["lsn-operator compatibility.md"]
   OP["lsn-operator<br/>deploys La Suite numérique"]
 
@@ -57,36 +60,38 @@ flowchart TB
   PB --> INST --> CLUSTER
   INST --> OUT
   CLOUD --> CLUSTER
-  PB --> PRE --> CLUSTER
+  PB --> GIT --> ARGO
+  ARGO --> CLUSTER
   PB --> CHK --> CLUSTER
   CHK -. compared with .-> COMPAT
   CLUSTER --> OP
 
   classDef planned stroke-dasharray: 5 5
-  class PRE,CHK planned
+  class CHK planned
 ```
 
 A solid border marks code that exists, written and tested offline, **not run against a cloud yet**. A dashed border
-marks what is planned: the roles `prerequisites` and `check`, whose scope the next ADR (Day 2 through Argo CD and a
-helm repository) is deciding.
+marks what is planned: the role `check`. The role `gitops` exists, but the helm-repository charts it installs are
+not all published yet, so its chart names and versions are still placeholders (see
+[the role](../roles/gitops/README.md)).
 
 | Layer | What it holds | Status | Decided in |
 |---|---|---|---|
 | Environment file | The description of one cluster (target, region, sizes, versions, **paths** of the inputs). No secret. | **exists**: every `socle_*` key that the roles read is in [environment-file.md](environment-file.md), with the AWS and installer keys of T4 | ADR-0002, ADR-0004 |
-| Playbook per target | One entry point per target, one step per run (`socle_step`). | **exist**, code done, not run: `state_bucket.yml`, `dns_zone.yml` and `aws_ipi.yml`, plus `tofu.yml` that runs one step of one root. The `prerequisites` and `check` steps are planned (T5, T6) | ADR-0002 |
+| Playbook per target | One entry point per target, one step per run (`socle_step`). | **exist**, code done, not run: `state_bucket.yml`, `dns_zone.yml` and `aws_ipi.yml`, plus `tofu.yml` that runs one step of one root. The `gitops` steps exist, the `check` step is planned (T6) | ADR-0002 |
 | Role `tofu` | Copies `extensions/tofu` to `<output dir>/tofu/` and runs OpenTofu there, never in the collection: `init` with the backend settings from the environment file, `plan` to a saved file (with its text and SHA-256), `apply` of that saved plan only, `output`. It calls `tofu` directly. | **exists** (WP-0001 T2), tested offline on a null root | ADR-0002, ADR-0003 |
 | `extensions/tofu` | The reusable modules (state bucket, DNS zone, suite S3) and one OpenTofu root per target. | **exists**, code done, not run: modules `state_bucket`, `dns_zone` and `suite_s3`, roots `targets/state-bucket`, `targets/dns-zone` and `targets/aws-ipi`. The offline test root `tests/tofu/targets/null` is not part of the design | ADR-0002, ADR-0003 |
 | Role `openshift_install` | A pinned `openshift-install`, the `install-config.yaml`, `create cluster` and `destroy cluster`; IPI on AWS first, then ABI and UPI. | **exists** for IPI on AWS (WP-0001 T4), tested offline (`install-config` and the refusals), code done, not run | ADR-0002 |
-| Role `prerequisites` | The operators and settings that `lsn-operator` needs, on OpenShift first and written to be reused on Kubernetes. | planned, WP-0001 T5; see ADR-0007 (to be written) | ADR-0002, ADR-0005 |
-| Role `check` | Read-only checks of a cluster against the requirements of the `lsn-operator` compatibility matrix. | planned, WP-0001 T6; see ADR-0007 (to be written) | ADR-0002, ADR-0005 |
+| Role `gitops` | Day 2 on OpenShift and OKD, replacing the planned `prerequisites` role: installs the chart `cluster-argocd`, creates the Secrets that Argo CD must never carry from local files, applies one `AppProject` and one root `Application` on a pinned chart of the STARTX helm-repository, and waits until every `Application` is healthy and the `SuitePlatform` is `Available`. The operators themselves (cert-manager, CloudNativePG, a Keycloak operator, the OpenSearch operator, `lsn-operator`) are installed by Argo CD from helm-repository charts, not written here. On managed Kubernetes the path stays to be decided. | **exists** (WP-0001 T5), code done, not run; the chart repository, chart names, versions and values are **placeholders** until the helm-repository session confirms them | ADR-0007 |
+| Role `check` | Read-only checks of a cluster against the requirements of the `lsn-operator` compatibility matrix. | planned, WP-0001 T6 | ADR-0002, ADR-0005, ADR-0007 |
 | Skeleton, `make check`, CI | `galaxy.yml`, `meta/runtime.yml`, ansible-lint, `ansible-test sanity`, `tofu fmt` and `tofu validate` without a backend, the secret scan. | **exists** (WP-0001 T1) | ADR-0002, ADR-0004 |
 | Execution environment | One image with ansible-core 2.22, the collection, `kubernetes.core`, OpenTofu, `oc`, `openshift-install` and the AWS CLI, pinned and checked; `ansible-navigator.yml`; `make ee-build`, `ee-check`, `run`, `test`. Every playbook runs through it, from a workstation, the Makefile and CI. Nothing secret is in the image. | **exists** (WP-0001 T2b), code done | ADR-0006 |
 
 ## A run, in order
 
 The person runs each step with `make run PLAYBOOK=<playbook> ENV=<file> STEP=<step>`: the playbook runs in the execution
-environment, on the files of the host. Steps 1 to 5 and 9 exist (code done, **not run against a cloud yet**); steps 6 and 7
-are planned. The step is chosen with `STEP` (`socle_step`), never with tags
+environment, on the files of the host. Steps 1 to 6 and 9 exist (code done, **not run against a cloud yet**); step 7
+is planned. The step is chosen with `STEP` (`socle_step`), never with tags
 ([ADR-0002](adr/ADR-0002-ansible-collection-layout.md)).
 
 1. **Bootstrap the state bucket**, once per environment: `bootstrap-plan`, then `bootstrap-apply`, then `migrate`, with
@@ -100,7 +105,10 @@ are planned. The step is chosen with `STEP` (`socle_step`), never with tags
    *files* of the pull secret and the SSH key. A person reads it.
 5. **Install the cluster** with `install`: `openshift-install create cluster`, at a pinned version, about 40 to 60 minutes.
    The installer directory, the kubeconfig and the `kubeadmin` password are written outside every Git repository.
-6. **Install the prerequisites** on the cluster (planned, T5).
+6. **Day 2 through Argo CD**: `gitops-render` writes the `AppProject` and the root `Application` for a person to read (no
+   cluster call), then `gitops` installs Argo CD, creates the Secrets from local files, applies them and waits until every
+   `Application` is `Healthy` and the `SuitePlatform` is `Available`. Argo CD installs the operators and `lsn-operator`
+   from helm-repository charts. Code done, not run; the chart values are still placeholders.
 7. **Check**, read only: the cluster meets what `lsn-operator` needs (planned, T6).
 8. **Hand over** to `lsn-operator`: install it through OLM and create a `Suite` (not part of this
    repository).
