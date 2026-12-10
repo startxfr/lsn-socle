@@ -266,7 +266,9 @@ make run PLAYBOOK=aws_ipi ENV=$E STEP=port25-delete
 
 Verify that nothing is left, in one step: `make run PLAYBOOK=aws_ipi ENV=$E STEP=teardown-check` (read-only;
 PASS means the cluster is gone and the DNS zone with its delegation is intact; the report is
-`teardown-report.txt` in the output directory). By hand, the same checks are, read-only (the tagging API can lag a few minutes):
+`teardown-report.txt` in the output directory). Once it passes, delete the kept installer directories:
+`rm -rf ~/.local/share/lsn-socle/clusters/lsnsocle-t1/installer.destroyed-*`. Their `auth/` still holds the
+kubeconfig and the kubeadmin password of the destroyed cluster. By hand, the same checks are, read-only (the tagging API can lag a few minutes):
 
 ```sh
 aws resourcegroupstaggingapi get-resources --region eu-north-1 \

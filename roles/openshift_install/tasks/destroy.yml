@@ -47,4 +47,5 @@
       - "Cluster {{ openshift_install_cluster }} is destroyed."
       - "{{ openshift_install_output_dir }}/metadata.json keeps the infraID for the step teardown-check."
       - "The installer directory (logs, auth) is kept as installer.destroyed-<date>; the same name can be installed again."
+      - "Once teardown-check passes, delete installer.destroyed-*: its auth/ holds the kubeconfig and the kubeadmin password."
       - "Then destroy the OpenTofu resources: socle_step=destroy-plan, then destroy-apply."

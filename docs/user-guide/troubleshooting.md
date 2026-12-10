@@ -111,6 +111,7 @@ every entry starts from the message that the code prints.
 | `WARN`: `no metadata.json: the installer tag was not checked` | The infrastructure ID is not available: no `metadata.json` in the output directory | The installer tag was not checked. If you have the infrastructure ID, check by hand ([B7](first-run-aws-ipi.md#b7-teardown-in-this-order)). |
 | `FAIL`: `missing: the environment lost its zone` | The environment zone is gone | Do not run another step. Read the plan or the console, and report it: the environment must outlive the clusters. |
 | `FAIL` on the delegation: `missing`, or `parent zone not found` | The NS record in the parent zone is gone, or the parent zone was not found by name | Do not run another step. Check the parent zone and its NS record in the console, then report it. |
+| `installer.destroyed-<UTC time>` directories stay in the output directory after a teardown | A successful `destroy-cluster` keeps the installer directory for its logs; its `auth/` still holds the kubeconfig and the kubeadmin password | Once `teardown-check` passes, delete them: `rm -rf <output dir>/installer.destroyed-*`. Keep one only while you still need its logs. |
 
 ## When you ask for help
 
