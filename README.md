@@ -8,9 +8,10 @@ La Suite numérique (Docs, Drive, Messages, …) right away. *Socle* is French f
 > **Status: code written, never run.** The repository was created on 2026-12-10. The first target,
 > **OpenShift on AWS (IPI)**, exists as code: the state bucket, the DNS zone, the suite S3 buckets, the
 > installer role, and the execution environment that runs them. It is tested **offline only**: nobody has run it
-> against AWS yet, so nothing is `tested` ([compatibility](docs/compatibility.md)). The roles that install and check
-> the day-2 role (Argo CD and the helm-repository charts) is written but its chart version and stack parameters are placeholders, and the
-> check role is not written. The work is
+> against AWS yet, so nothing is `tested` ([compatibility](docs/compatibility.md)). The day-2 role (Argo CD and the
+> helm-repository charts) is written but its chart version and stack parameters are placeholders. The read-only `check`
+> role, OKD, the compact shape and the port 25 test through the load balancer are written too. To run it, follow the
+> [first run](docs/user-guide/first-run-aws-ipi.md). The work is
 > [WP-0001](docs/wp/WP-0001-aws-ipi-sno-and-prerequisites.md); see the [Roadmap](#roadmap).
 
 This is a community project under the [MIT licence](LICENSE), built by STARTX on La Suite

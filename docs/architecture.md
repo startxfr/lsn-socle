@@ -3,11 +3,11 @@
 How `lsn-socle` is structured. This page ties the decisions together; each choice and its
 alternatives are in the ADRs it links to.
 
-- Written 2026-12-10. The design below is the target. **Today the code of WP-0001 T1 to T4 and of the execution
-  environment exists**: the skeleton and the CI, the roles `tofu` and `openshift_install`, the playbooks `state_bucket`,
-  `dns_zone` and `aws_ipi`, the OpenTofu roots, and the execution environment. It is tested offline and **has not
-  been run against a cloud yet**. The role `check` is *planned*, here and in the diagram by a
-  dashed border.
+- Written 2026-12-10. The design below is the target. **Today the code of WP-0001 T1 to T6, of the OKD and compact
+  work of WP-0002, and of the execution environment exists**: the skeleton and the CI, the roles `tofu`,
+  `openshift_install`, `gitops`, `check` and `lb_test`, the playbooks `state_bucket`, `dns_zone`, `aws_ipi`, `gitops`
+  and `check`, the OpenTofu roots, and the execution environment. It is tested offline and **has not been run against a
+  cloud yet**: to run it, follow the [first run](user-guide/first-run-aws-ipi.md).
 - Sources: [ADR-0002](adr/ADR-0002-ansible-collection-layout.md) (layout),
   [ADR-0003](adr/ADR-0003-opentofu-state-on-s3.md) (state),
   [ADR-0004](adr/ADR-0004-secrets-and-who-runs-what.md) (secrets and who runs what),
@@ -18,11 +18,11 @@ alternatives are in the ADRs it links to.
 
 A person describes one cluster in an **environment file**, which holds no secret and lives outside
 the collection, and starts a step with `make run`, which runs ansible-navigator in an **execution environment**
-(one image with every tool). A **playbook per target** reads the file and runs four roles: `tofu` for the cloud
+(one image with every tool). A **playbook per target** reads the file and runs these roles: `tofu` for the cloud
 resources, `openshift_install` for the OpenShift installers, `gitops` for day 2 (it bootstraps **Argo CD**, which
 installs what the suite needs on the cluster from the charts of the STARTX helm-repository, then `lsn-operator`
 ([ADR-0007](adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md))), and `check` to read the result against the
-requirements of `lsn-operator`. The
+requirements of `lsn-operator` (and `lb_test`, a throwaway test of inbound port 25 through the load balancer). The
 result is a cluster on which `lsn-operator` can deploy La Suite numérique. Whatever calls a cloud
 API or writes to a cluster is run by a person, never by an automated session.
 
@@ -65,33 +65,29 @@ flowchart TB
   PB --> CHK --> CLUSTER
   CHK -. compared with .-> COMPAT
   CLUSTER --> OP
-
-  classDef planned stroke-dasharray: 5 5
-  class CHK planned
 ```
 
-A solid border marks code that exists, written and tested offline, **not run against a cloud yet**. A dashed border
-marks what is planned: the role `check`. The role `gitops` exists, but the helm-repository charts it installs are
-not all published yet, so its chart names and versions are still placeholders (see
-[the role](../roles/gitops/README.md)).
+Everything in the diagram exists as code, written and tested offline, **not run against a cloud yet**. The role
+`gitops` exists, but the helm-repository charts it installs are not all published yet, so its chart names and
+versions are still placeholders (see [the role](../roles/gitops/README.md)).
 
 | Layer | What it holds | Status | Decided in |
 |---|---|---|---|
 | Environment file | The description of one cluster (target, region, sizes, versions, **paths** of the inputs). No secret. | **exists**: every `socle_*` key that the roles read is in [environment-file.md](environment-file.md), with the AWS and installer keys of T4 | ADR-0002, ADR-0004 |
-| Playbook per target | One entry point per target, one step per run (`socle_step`). | **exist**, code done, not run: `state_bucket.yml`, `dns_zone.yml` and `aws_ipi.yml`, plus `tofu.yml` that runs one step of one root. The `gitops` steps exist, the `check` step is planned (T6) | ADR-0002 |
+| Playbook per target | One entry point per target, one step per run (`socle_step`). | **exist**, code done, not run: `state_bucket.yml`, `dns_zone.yml` and `aws_ipi.yml`, plus `tofu.yml` that runs one step of one root. The `gitops` and `check` steps exist (T5, T6) | ADR-0002 |
 | Role `tofu` | Copies `extensions/tofu` to `<output dir>/tofu/` and runs OpenTofu there, never in the collection: `init` with the backend settings from the environment file, `plan` to a saved file (with its text and SHA-256), `apply` of that saved plan only, `output`. It calls `tofu` directly. | **exists** (WP-0001 T2), tested offline on a null root | ADR-0002, ADR-0003 |
 | `extensions/tofu` | The reusable modules (state bucket, DNS zone, suite S3) and one OpenTofu root per target. | **exists**, code done, not run: modules `state_bucket`, `dns_zone` and `suite_s3`, roots `targets/state-bucket`, `targets/dns-zone` and `targets/aws-ipi`. The offline test root `tests/tofu/targets/null` is not part of the design | ADR-0002, ADR-0003 |
 | Role `openshift_install` | A pinned `openshift-install`, the `install-config.yaml`, `create cluster` and `destroy cluster`; IPI on AWS first, then ABI and UPI. | **exists** for IPI on AWS (WP-0001 T4), tested offline (`install-config` and the refusals), code done, not run | ADR-0002 |
 | Role `gitops` | Day 2 on OpenShift and OKD, replacing the planned `prerequisites` role: installs the chart `cluster-argocd`, creates the Secrets that Argo CD must never carry from local files, applies one `AppProject` and one root `Application` on a pinned chart of the STARTX helm-repository, and waits until every `Application` is healthy and the `SuitePlatform` is `Available`. The operators themselves (cert-manager, CloudNativePG, a Keycloak operator, the OpenSearch operator, `lsn-operator`) are installed by Argo CD from helm-repository charts, not written here. On managed Kubernetes the path stays to be decided. | **exists** (WP-0001 T5), code done, not run; two passes (the GitOps operator, then the `ArgoCD` instance), and an existing GitOps `Subscription` is adopted. The chart repository and the operator version are set; the `cluster-argocd` version that ships the suite values and the keys of the stack parameters are **placeholders** until the helm-repository session confirms them | ADR-0007 |
-| Role `check` | Read-only checks of a cluster against the requirements of the `lsn-operator` compatibility matrix. | planned, WP-0001 T6 | ADR-0002, ADR-0005, ADR-0007 |
+| Role `check` | Read-only checks of a cluster against the requirements of the `lsn-operator` compatibility matrix. | **exists** (WP-0001 T6), code done, not run: reads the cluster with `kubernetes.core.k8s_info` and never a Secret, judges each check `PASS`, `WARN` or `FAIL`, writes `check-report.txt`; the `cluster` scope (8 checks) and the `day2` scope ([the checks](environment-file.md#the-checks)); expects the OKD catalog only on OKD | ADR-0002, ADR-0005, ADR-0007 |
+| Role `lb_test` | A throwaway test of inbound TCP on port 25 through the AWS network load balancer (MetalLB cannot work in a VPC), open to one client address given on the command line. | **exists** (WP-0002 T6), code done, not run | WP-0002 |
 | Skeleton, `make check`, CI | `galaxy.yml`, `meta/runtime.yml`, ansible-lint, `ansible-test sanity`, `tofu fmt` and `tofu validate` without a backend, the secret scan. | **exists** (WP-0001 T1) | ADR-0002, ADR-0004 |
 | Execution environment | One image with ansible-core 2.22, the collection, `kubernetes.core`, OpenTofu, `oc`, `openshift-install` and the AWS CLI, pinned and checked; `ansible-navigator.yml`; `make ee-build`, `ee-check`, `run`, `test`. Every playbook runs through it, from a workstation, the Makefile and CI. Nothing secret is in the image. | **exists** (WP-0001 T2b), code done | ADR-0006 |
 
 ## A run, in order
 
 The person runs each step with `make run PLAYBOOK=<playbook> ENV=<file> STEP=<step>`: the playbook runs in the execution
-environment, on the files of the host. Steps 1 to 6 and 9 exist (code done, **not run against a cloud yet**); step 7
-is planned. The step is chosen with `STEP` (`socle_step`), never with tags
+environment, on the files of the host. Every step except 8 exists (code done, **not run against a cloud yet**); step 8 is the job of `lsn-operator`, and step 10 is optional. The step is chosen with `STEP` (`socle_step`), never with tags
 ([ADR-0002](adr/ADR-0002-ansible-collection-layout.md)).
 
 1. **Bootstrap the state bucket**, once per environment: `bootstrap-plan`, then `bootstrap-apply`, then `migrate`, with
@@ -109,11 +105,13 @@ is planned. The step is chosen with `STEP` (`socle_step`), never with tags
    cluster call), then `gitops` installs Argo CD, creates the Secrets from local files, applies them and waits until every
    `Application` is `Healthy` and the `SuitePlatform` is `Available`. Argo CD installs the operators and `lsn-operator`
    from helm-repository charts. Code done, not run; the `cluster-argocd` version and the stack parameters are still placeholders.
-7. **Check**, read only: the cluster meets what `lsn-operator` needs (planned, T6).
+7. **Check**, read only: `check-cluster` (the cluster) then `check` (also day 2): the cluster meets what `lsn-operator`
+   needs. Each is `PASS`, `WARN` or `FAIL`, in `check-report.txt`.
 8. **Hand over** to `lsn-operator`: install it through OLM and create a `Suite` (not part of this
    repository).
 9. **Tear down**, when the cluster was a throwaway: `destroy-cluster` (`openshift-install destroy cluster`, with the cluster
    name typed by the person), then `destroy-plan` and `destroy-apply`.
+10. **Optional test of port 25**, between the install and the teardown: `port25-apply`, `port25-read`, `port25-delete`.
 
 ## Where things live
 

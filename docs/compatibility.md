@@ -35,10 +35,10 @@ Order of the work: [README](../README.md#roadmap). The columns after *Status* ar
 | Target | Where | Cluster | Cluster version | Shape | Status | Tested on | Work |
 |---|---|---|---|---|---|---|---|
 | `aws_ipi` | AWS | OpenShift, IPI | 4.22 (the lab runs 4.22.24) | single node | in progress | | [WP-0001](wp/WP-0001-aws-ipi-sno-and-prerequisites.md) |
-| `aws_ipi` | AWS | OKD, IPI | 4.22 | single node | planned | | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md) |
-| compact cluster | to decide (WP-0002 open question) | OpenShift | 4.22 | 3 nodes | planned | | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md) |
-| `aws_rosa` | AWS | ROSA | | | planned | | no WP yet |
-| `aws_eks` | AWS | EKS | | | planned | | no WP yet |
+| `aws_ipi` | AWS | OKD, IPI | 4.22 | single node | in progress | | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md) |
+| `aws_ipi` | AWS | OpenShift, IPI | 4.22 | compact (3 nodes) | in progress | | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md) |
+| `aws_rosa` | AWS | ROSA | | | planned | | [WP-0003](wp/WP-0003-aws-rosa.md) (draft) |
+| `aws_eks` | AWS | EKS | | | planned | | [WP-0004](wp/WP-0004-aws-eks.md) (draft) |
 | Azure | Azure | ARO; AKS; OpenShift on bare metal or VM instances | | | planned | | no WP yet |
 | Google Cloud | Google Cloud | GKE; OpenShift on bare metal or VM instances | | | planned | | no WP yet |
 | Scaleway | Scaleway | Kapsule; OpenShift on Elastic Metal | | | planned | | no WP yet |

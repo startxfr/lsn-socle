@@ -7,9 +7,11 @@ customer, and it **holds no secret**: where a secret is needed it holds the **pa
 ([ADR-0004](adr/ADR-0004-secrets-and-who-runs-what.md)).
 
 > **Status.** This page covers what the roles and playbooks read today: the role `tofu`, the state bucket,
-> the DNS zone, the `aws_ipi` target with the role `openshift_install`, and day 2 through Argo CD with the role
-> `gitops` (WP-0001 T2 to T5). All of that code is written and tested offline; **nothing has been run against AWS or a
-> cluster yet**. The keys of the `check` step (T6) are added when that role exists. A key that is not listed here is not read.
+> the DNS zone, the `aws_ipi` target with the role `openshift_install` (OpenShift and OKD, single node, compact or
+> standard), day 2 through Argo CD with the role `gitops`, the read-only role `check`, and the port 25 test through the
+> load balancer with the role `lb_test` (WP-0001 T2 to T6, WP-0002). All of that code is written and tested offline;
+> **nothing has been run against AWS or a cluster yet**. A key that is not listed here is not read. To run it, follow the
+> [first run](user-guide/first-run-aws-ipi.md).
 > A commented file to copy: [examples/environment.yml.example](../examples/environment.yml.example).
 
 The `socle_*` keys are the **contract between the environment file and the roles**. A role reads them
@@ -38,6 +40,7 @@ socle_dns:                           # the public zone of the environment
 socle_cluster_name: lsnsocle-t1      # a DNS label: the cluster is lsnsocle-t1.socle.example.org
 socle_openshift:
   version: 4.22.24                   # pinned
+  # distribution: ocp               # or okd
   # instance_type: m6i.4xlarge       # the defaults make a single node
 socle_secrets:                       # paths only, never the content
   pull_secret: ~/.config/lsn/secrets/pull-secret.json
@@ -48,7 +51,7 @@ socle_suite_s3:                      # the external S3 of the suite (optional)
       bucket_prefix: example-lsnsocle-t1   # buckets <prefix>-docs, -drive, -messages
   force_destroy: true                # a throwaway run: the teardown may delete non-empty buckets
 socle_gitops:                        # day 2 through Argo CD (optional)
-  argocd_chart_version: "x.y.z"      # to confirm with the helm-repository session
+  # argocd_chart_version: "21.3.430" # the default: planned, not released yet
   secrets:
     - name: lasuite-s3
       namespace: lasuite-dev
@@ -89,13 +92,22 @@ See [How a playbook runs](#how-a-playbook-runs) and [The steps](#the-steps).
 | `socle_cluster_name` | yes, for a cluster | The name of the cluster, a DNS label: lowercase letters, digits and hyphens, starting and ending with a letter or a digit, **63 characters at most**. It is in the DNS names of the cluster, in the tag `lsn-socle=<cluster>` of every resource of the run, in the default output directory and in the state key. The installer may shorten it in the infrastructure ID of the cloud; keep it short. |
 | `socle_target` | for the playbook `tofu` | The OpenTofu root to run, relative to `extensions/tofu`, such as `targets/aws-ipi`. The target playbooks set it themselves. |
 | `socle_output_dir` | no | Where the outputs of the cluster go. Default `~/.local/share/lsn-socle/clusters/<cluster>/`. **Refused inside a Git repository**, and it must stay under `~/.local/share/lsn-socle` ([below](#how-a-playbook-runs)). |
-| `socle_openshift.version` | yes, for `aws_ipi` | The OpenShift version, **pinned**, such as `4.22.24`. It selects the `openshift-install` that the role downloads (checked against the SHA-256 of the mirror) and the release that the cluster gets. |
-| `socle_openshift.instance_type` | no | The AWS instance type of the control plane nodes. Default `m6i.4xlarge`. |
-| `socle_openshift.control_plane_replicas` | no | Default `1`, a single node. `3` gives a compact cluster ([WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md)). |
-| `socle_openshift.compute_replicas` | no | Default `0`: the control plane node also runs the workloads. |
-| `socle_openshift.compute_instance_type` | no | The instance type of the workers. Default: `instance_type`. |
-| `socle_openshift.root_volume` | no | `{size, type, iops}` of the root volume. Default `{size: 250, type: gp3, iops: 6000}`. |
+| `socle_openshift.version` | yes, for `aws_ipi` | The version, **pinned**: `4.22.24` for OpenShift, `4.22.0-okd-scos.9` for OKD. It selects the `openshift-install` that the role downloads and the release that the cluster gets. |
+| `socle_openshift.distribution` | no | `ocp` (default) or `okd`. OpenShift: the installer comes from the Red Hat mirror, checked against its SHA-256 list. OKD: from the `okd-project` release on GitHub, whose checksum list must carry a valid signature by the pinned OKD release key, then the archive is checked against it. OKD needs no Red Hat pull secret (the role writes the placeholder that the OKD documentation gives when no file exists), expects only the community catalog in `check`, and takes the community CloudNativePG by default ([Day 2](#day-2-argo-cd)). |
+| `socle_openshift.control_plane_replicas` | no | `1` (default, a single node) or `3`; any other value is refused. With `compute_replicas` it sets the **shape**: 1 control plane node is `sno`; 3 and no worker is `compact` ([WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md)); 3 and workers is `standard`. |
+| `socle_openshift.compute_replicas` | no | Default `0`: the control plane nodes also run the workloads. |
+| `socle_openshift.instance_type` | no | The AWS instance type of the control plane nodes. Default by shape, below. |
+| `socle_openshift.compute_instance_type` | no | The instance type of the workers. Default by shape, below. |
+| `socle_openshift.root_volume` | no | `{size, type, iops}` of the root volume. Default by shape, below. |
 | `socle_openshift.machine_network` | no | The CIDR of the machine network. Default `10.0.0.0/16`. The network type is `OVNKubernetes`. |
+
+**Sizing by shape.** When the file sets none of `instance_type`, `compute_instance_type` and `root_volume`, the role picks them from the shape; a key that the file sets always wins.
+
+| Shape | Control plane nodes | Workers | Root volume |
+|---|---|---|---|
+| `sno` | `m6i.4xlarge` (16 vCPU, 64 GiB; the whole suite on one node) | none | 250 GiB gp3, 6000 IOPS |
+| `compact` | 3 × `m6i.2xlarge`, schedulable | none | 150 GiB gp3, 6000 IOPS |
+| `standard` | 3 × `m6i.xlarge` | `m6i.2xlarge` | 150 GiB gp3, 3000 IOPS |
 
 ### The inputs that are files
 
@@ -127,11 +139,11 @@ Day 2 on OpenShift and OKD goes through the role `gitops`
 ([ADR-0007](adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)): `lsn-socle` installs Argo CD and one root
 `Application`, and Argo CD installs the operators and `lsn-operator` from the charts of the STARTX helm-repository.
 The block `socle_gitops` is optional for the other playbooks. **Values marked *to confirm* are not final**: they wait for the
-helm-repository session, and the step `gitops` refuses to run without a pinned chart version.
+helm-repository session, and the chart version is not released yet.
 
 | Key | Required | Meaning |
 |---|---|---|
-| `socle_gitops.argocd_chart_version` | yes, for `gitops` | The version of the chart `cluster-argocd` that ships `values-aoa-lasuite.yaml`. Pinned, never a moving branch. *To confirm with the helm-repository session.* |
+| `socle_gitops.argocd_chart_version` | no | The version of the chart `cluster-argocd` that ships `values-aoa-lasuite.yaml`. Pinned, never a moving branch. Default `21.3.430`, which is **planned and not released yet**: the step `gitops` cannot work before it is. |
 | `socle_gitops.chart_repo_url` | no | The release index of the helm-repository. Default `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable`. |
 | `socle_gitops.operator_channel`, `operator_version` | no | The OpenShift GitOps operator, pinned. Defaults `gitops-1.22` and `v1.22.6` (starting CSV `openshift-gitops-operator.v1.22.6`, approval Automatic). It runs in the namespace `openshift-gitops-operator`, which the role creates. |
 | `socle_gitops.operator_infra_nodes` | no | Default `false`. `true` only on a cluster with infra nodes: on a single node or a compact cluster the operator would stay `Pending`. |
@@ -139,10 +151,17 @@ helm-repository session, and the step `gitops` refuses to run without a pinned c
 | `socle_gitops.root_chart` | no | The chart of the root `Application`. Default `cluster-argocd`, with the "app of apps" values of the suite. |
 | `socle_gitops.root_chart_version` | no | Default: `argocd_chart_version`. |
 | `socle_gitops.root_value_files` | no | Default `[values-aoa-lasuite.yaml]`. |
-| `socle_gitops.root_values` | no | The parameters of the stack (the domain, the namespaces, the name of the S3 Secret, the name of the `SuitePlatform`). *The keys are to confirm with the helm-repository session.* |
+| `socle_gitops.argocd_values_file` | no | The values file of pass 2, shipped in the pinned chart. Default `values-lasuite-gitops.yaml`: *a name from the draft, to confirm with the helm-repository session.* |
+| `socle_gitops.platform_namespace`, `suite_namespace` | no | The namespaces of the `SuitePlatform` stack and of the `Suite`. Defaults `lasuite-dev` and `lasuite-dev-allinone`. |
+| `socle_gitops.s3_secret_name` | no | The name of the S3 Secret of the suite. Default `lasuite-s3`. |
+| `socle_gitops.domain` | no | The apps domain. Default `apps.<cluster>.<base domain>`. |
+| `socle_gitops.cnpg_source` | no | The catalog of CloudNativePG. Default `certified-operators`, `community-operators` on OKD. |
+| `socle_gitops.s3_region`, `s3_endpoint`, `bucket_prefix` | no | The object storage of the suite. Defaults: the region of `socle_aws`, `https://s3.<region>.amazonaws.com`, and the prefix of the first set of `socle_suite_s3`. An empty value is not passed. |
+| `socle_gitops.root_values` | no | More values for the root, merged over the parameters above (`application.vars` of the root chart). *The names of the chart's parameters are to confirm with the helm-repository session.* |
 | `socle_gitops.secrets` | no | The Secrets that Argo CD must never carry: a list of `{name, namespace, env_file}`. `env_file` is the **path** of a file of `KEY=VALUE` lines (blank lines and `#` comments are skipped, a value may contain `=`); its content is read on the controller and never logged. For example `lasuite-s3`, from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. |
 | `socle_gitops.suiteplatform.name` | no | The `SuitePlatform` to wait for at the end. It is **cluster-scoped, so it has no namespace**. Empty: no wait. |
-| `socle_kubeconfig` | no | The **path** of the admin kubeconfig. Default `<output dir>/installer/auth/kubeconfig`, which `aws_ipi` `install` wrote. Set it for a cluster that `aws_ipi` did not install, with `PLAYBOOK=gitops`. |
+| `socle_kubeconfig` | no | The **path** of the admin kubeconfig. Default `<output dir>/installer/auth/kubeconfig`, which `aws_ipi` `install` wrote. For a cluster that `aws_ipi` did not install, do not set it by hand: give `KUBECONFIG_FILE=<path>` to `make run` ([below](#how-a-playbook-runs)). Read by `gitops`, `check` and the port 25 test. |
+| `socle_test_source_cidr` | for `port25-apply` | The client that may connect to the port 25 test, such as `<your public IP>/32` (an IPv4 `/24` to `/32`; empty, the world and a wider range are refused). **Command line only**, with `EXTRA="-e socle_test_source_cidr=..."`: it is your address, so it stays out of every file. |
 
 What the step `gitops` does, in two passes (helm checks the `ArgoCD` kind before the operator has created it, so the
 operator comes first):
@@ -164,10 +183,11 @@ Every playbook runs through **ansible-navigator, in the execution environment** 
 command ([ADR-0006](adr/ADR-0006-execution-environment-and-ansible-navigator.md)):
 
 ```sh
-make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|tofu> ENV=<environment file> STEP=<step> [SHA=<plan sha256>] [EXTRA='-e key=value']
+make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|gitops|check|tofu> ENV=<environment file> STEP=<step> [SHA=<plan sha256>] [KUBECONFIG_FILE=<path>] [EXTRA='-e key=value']
 ```
 
-`ENV` is the environment file, `STEP` is `socle_step`, `SHA` is `tofu_apply_sha256` and `EXTRA` adds options.
+`ENV` is the environment file, `STEP` is `socle_step`, `SHA` is `tofu_apply_sha256`, `KUBECONFIG_FILE` is the kubeconfig of a
+cluster that `aws_ipi` did not install, and `EXTRA` adds options.
 What `make run` does for you:
 
 - It mounts, **at the same absolute paths** as on the host, so that every printed path stays valid: the environment
@@ -179,6 +199,7 @@ What `make run` does for you:
   **Credentials given only as environment variables are not passed into the container.** For an SSO profile, run
   `aws sso login --profile <profile>` on the host first: a read-only mount cannot refresh a token, and `make run` checks
   the profile on the host before it starts (it skips that check with `EXTRA='--check'`).
+- With `KUBECONFIG_FILE`, it mounts that kubeconfig **read-only** at its host path and passes it as `socle_kubeconfig`.
 - It passes the host home as `LSN_SOCLE_HOME`: a **leading `~` in a path of the file means the host home**, so
   `~/.config/lsn/secrets/pull-secret.json` is the file on your machine.
 - It **refuses an output directory inside a Git repository**, and the roles refuse one outside
@@ -199,9 +220,9 @@ applies only what a person asks for.
 |---|---|---|
 | `state_bucket` | `bootstrap-plan`, `bootstrap-apply`, `migrate`, then `plan`, `apply`, `output` for later changes | `socle_environment`, `socle_aws.account_id`, `socle_state.bucket`, `socle_state.region` (the environment is the cluster name of that run, so `socle_cluster_name` is not needed) |
 | `dns_zone` | `plan`, `apply`, `output` | `socle_environment`, `socle_state.*`, `socle_aws.account_id`, `socle_dns.base_domain` |
-| `aws_ipi` | `plan`, `apply`, `output`, `install-config`, `install`, `destroy-cluster`, `destroy-plan`, `destroy-apply` | `socle_cluster_name`, `socle_environment`, `socle_aws.account_id` and `region`, `socle_dns.base_domain`, `socle_openshift.version`, `socle_state.*` |
-| `gitops` | `render`, `apply` | `socle_cluster_name`, `socle_environment`, `socle_gitops.*`. For a cluster that `aws_ipi` did not install, `socle_kubeconfig` |
-| `aws_ipi` `check` | planned (T6) | |
+| `aws_ipi` | `plan`, `apply`, `output`, `install-config`, `install`, `gitops-render`, `gitops`, `check-cluster`, `check`, `port25-render`, `port25-apply`, `port25-read`, `port25-delete`, `destroy-cluster`, `destroy-plan`, `destroy-apply` | `socle_cluster_name`, `socle_environment`, `socle_aws.account_id` and `region`, `socle_dns.base_domain`, `socle_openshift.version`, `socle_state.*` |
+| `gitops` | `render`, `apply` | `socle_cluster_name`, `socle_environment`, `socle_gitops.*`. For a cluster that `aws_ipi` did not install, `KUBECONFIG_FILE` |
+| `check` | `cluster`, `day2` | `socle_cluster_name`, `socle_openshift.version` (its minor). For a cluster that `aws_ipi` did not install, `KUBECONFIG_FILE` |
 | `tofu` | `plan`, `apply`, `output` of one root named by `socle_target` (`EXTRA='-e socle_target=targets/aws-ipi'`) | the keys of that root |
 
 The steps of `aws_ipi`, in the order of a run:
@@ -215,17 +236,31 @@ The steps of `aws_ipi`, in the order of a run:
 | `install` | yes | Downloads the pinned `openshift-install`, runs `create cluster` (about 40 to 60 minutes). The kubeconfig and the `kubeadmin` password stay in `<output dir>/installer/auth/`. |
 | `gitops-render` | no | Writes the `AppProject` and the root `Application` in `<output dir>/gitops/`, for a person to read. Calls no cluster. |
 | `gitops` | yes | Day 2 through Argo CD ([below](#day-2-argo-cd)). Needs the kubeconfig that `install` wrote. |
+| `check-cluster`, `check` | the cluster, read-only | The role `check` ([below](#the-checks)). `check-cluster`: the cluster only. `check`: also the prerequisites, Argo CD and the `SuitePlatform`. |
+| `port25-render` | no | Writes the manifests of the port 25 test in `<output dir>/lb-test/`. |
+| `port25-apply`, `port25-read`, `port25-delete` | the cluster | A throwaway test of **inbound TCP on port 25** through the AWS network load balancer (MetalLB cannot work in a VPC): a namespace `lsn-nlb-test`, a server that answers with the client address it sees, and a `LoadBalancer` Service open to `socle_test_source_cidr` only. `read` prints the load balancer hostname and the `nc` commands; `delete` removes the Service first, then the namespace. |
 | `destroy-cluster` | yes | `openshift-install destroy cluster`. Runs only with `EXTRA='-e openshift_install_confirm_destroy=<cluster>'`, typed by the person. |
 | `destroy-plan`, `destroy-apply` | yes | Remove the OpenTofu resources of the run, after the cluster is gone: the plan, then `SHA=<sha256>` to apply it. |
 
 **Order of a first run:** the state bucket (once per environment) → `dns_zone` (once per environment; then the
-NS records in the parent zone, unless `parent_zone_id` was given) → `aws_ipi`: `plan`, `apply`, `install-config`, `install`, then `gitops-render` and `gitops`. The teardown
-runs in the reverse order. The state bucket and the DNS zone outlive the runs; they carry the tag
+NS records in the parent zone, unless `parent_zone_id` was given) → `aws_ipi`: `plan`, `apply`, `install-config`, `install`, `check-cluster`, then `gitops-render`, `gitops` and `check`. The teardown
+runs in the reverse order. The whole run, command by command, is in the [first run](user-guide/first-run-aws-ipi.md). The state bucket and the DNS zone outlive the runs; they carry the tag
 `lsn-socle-environment=<environment>`, and everything else the tag `lsn-socle=<cluster>`.
 
 The procedure of the state bucket is in
 [extensions/tofu/targets/state-bucket/README.md](../extensions/tofu/targets/state-bucket/README.md).
 **Status of all of it: code done, not run yet.**
+
+### The checks
+
+The role `check` reads the cluster and never a Secret. Each check is `PASS`, `WARN` or `FAIL`; the report is printed and
+written to `<output dir>/check-report.txt` (mode 600; **a later run overwrites it**), and the step fails if a check is
+`FAIL`.
+
+| Scope | Checks |
+|---|---|
+| `cluster` (8) | the OpenShift minor, the cluster version Available and not Failing, the cluster operators, the nodes Ready, the allocatable capacity (15 vCPU and 55 GiB, `WARN` only), one default StorageClass, the router domain, the catalogs `READY` |
+| `day2` | the above, plus user workload monitoring (`WARN`), the SCC `lsn-opensearch`, the CRDs that the suite needs and the version each serves, the Argo CD Applications of La Suite `Healthy` and `Synced`, the `SuitePlatform` `Available` |
 
 ## What the roles do with the keys
 
