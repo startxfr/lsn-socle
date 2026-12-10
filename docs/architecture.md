@@ -3,9 +3,9 @@
 How `lsn-socle` is structured. This page ties the decisions together; each choice and its
 alternatives are in the ADRs it links to.
 
-- Written 2026-12-10. The design below is the target. **Today only the skeleton exists**: the
-  collection metadata, the offline checks (`make check`) and the CI. Every other part is marked
-  *planned* here, and in the diagram by a dashed border.
+- Written 2026-12-10. The design below is the target. **Today the skeleton and the role `tofu` exist**
+  (WP-0001 T1 and T2): the collection metadata, the offline checks (`make check`), the CI, and a role that runs
+  one OpenTofu step. Every other part is marked *planned* here, and in the diagram by a dashed border.
 - Sources: [ADR-0002](adr/ADR-0002-ansible-collection-layout.md) (layout),
   [ADR-0003](adr/ADR-0003-opentofu-state-on-s3.md) (state),
   [ADR-0004](adr/ADR-0004-secrets-and-who-runs-what.md) (secrets and who runs what),
@@ -58,18 +58,18 @@ flowchart TB
   CLUSTER --> OP
 
   classDef planned stroke-dasharray: 5 5
-  class ENV,PB,TOFU,MOD,INST,PRE,CHK,STATE,OUT planned
+  class ENV,PB,MOD,INST,PRE,CHK,STATE,OUT planned
 ```
 
-A solid border would mark something that exists; nothing in this diagram does yet, only the
-repository around it (see below).
+A solid border marks something that exists: the role `tofu`. The playbook `tofu` that runs it exists too, but
+the playbook per target does not, so the box stays dashed. `extensions/tofu` has no code yet.
 
 | Layer | What it holds | Status | Decided in |
 |---|---|---|---|
-| Environment file | The description of one cluster (target, region, sizes, versions, **paths** of the inputs). No secret. | planned: the keys are sketched with the `tofu` role and the first target | ADR-0002, ADR-0004 |
-| Playbook per target | One entry point per target, `aws_ipi` first; `prerequisites` and `check` playbooks for any cluster. | planned, WP-0001 T4 | ADR-0002 |
-| Role `tofu` | `init` with backend settings from the environment file, `plan` to a saved file, `apply` of that file only, `output`. | planned, WP-0001 T2 | ADR-0002, ADR-0003 |
-| `extensions/tofu` | The reusable modules (state bucket, DNS, suite S3) and one OpenTofu root per target. | planned, WP-0001 T3 and T4 | ADR-0002, ADR-0003 |
+| Environment file | The description of one cluster (target, region, sizes, versions, **paths** of the inputs). No secret. | the `socle_*` keys of the `tofu` role exist and are documented in [environment-file.md](environment-file.md); the AWS and installer keys are planned (T4) | ADR-0002, ADR-0004 |
+| Playbook per target | One entry point per target, `aws_ipi` first; `prerequisites` and `check` playbooks for any cluster. | `playbooks/tofu.yml`, which runs one step of one root, **exists**; one playbook per target is planned, WP-0001 T4 | ADR-0002 |
+| Role `tofu` | Copies `extensions/tofu` to `<output dir>/tofu/` and runs OpenTofu there, never in the collection: `init` with the backend settings from the environment file, `plan` to a saved file (with its text and SHA-256), `apply` of that saved plan only, `output`. It calls `tofu` directly. | **exists** (WP-0001 T2), tested offline on a null root | ADR-0002, ADR-0003 |
+| `extensions/tofu` | The reusable modules (state bucket, DNS, suite S3) and one OpenTofu root per target. | planned: no code yet. The first module is `state_bucket` (T3), the first target `aws-ipi` (T4). The only OpenTofu code today is the offline test root `tests/tofu/targets/null`, which is not part of the design | ADR-0002, ADR-0003 |
 | Role `openshift_install` | A pinned `openshift-install`, the `install-config.yaml`, IPI first, then ABI and UPI. | planned, WP-0001 T4 | ADR-0002 |
 | Role `prerequisites` | The operators and settings that `lsn-operator` needs, on OpenShift first and written to be reused on Kubernetes. | planned, WP-0001 T5 | ADR-0002, ADR-0005 |
 | Role `check` | Read-only checks of a cluster against the requirements of the `lsn-operator` compatibility matrix. | planned, WP-0001 T6 | ADR-0002, ADR-0005 |
@@ -77,13 +77,15 @@ repository around it (see below).
 
 ## A run, in order
 
-All of it is planned. The tags of the playbook (`plan`, `apply`, `prerequisites`, `check`) select the
-steps; the person runs each of them.
+Steps 2 and 3 exist in the role `tofu`, tried on a null root only; the others are planned. The person runs
+each step. The playbook `tofu` selects the step with `tofu_action` (`plan`, `apply`, `output`); the playbook
+per target will select its steps too ([ADR-0002](adr/ADR-0002-ansible-collection-layout.md)).
 
 1. **Bootstrap the state bucket**, once per environment: a small module creates the S3 bucket with a
    local state, then its own state moves into the bucket.
-2. **Plan.** `tofu plan` writes a plan file. A person reads it.
-3. **Apply** that saved plan, and nothing else.
+2. **Plan.** `tofu plan` writes a plan file, its text (`lsn-socle.tfplan.txt`) and its SHA-256. A person reads the text.
+3. **Apply** that saved plan, and nothing else: the person gives its SHA-256 (`-e tofu_apply_sha256=...`) and the
+   role refuses any other plan.
 4. **Install the cluster** with `openshift-install` (or leave a managed cluster to OpenTofu). The
    installer directory, the kubeconfig and the `kubeadmin` password are written outside every Git
    repository.
@@ -101,6 +103,7 @@ steps; the person runs each of them.
 | Pull secret, SSH key | `~/.config/lsn/secrets/` (directory mode 700, files 600) | passed by path |
 | Cloud credentials | the usual mechanism of the provider | the collection never reads or writes them |
 | Installer directory, kubeconfig, `kubeadmin` password | `~/.local/share/lsn-socle/clusters/<cluster>/` by default | the roles refuse a path inside a Git repository |
+| OpenTofu work directory | `<output dir>/tofu/`, a copy of `extensions/tofu` made by the role | the code never runs inside the collection; the output directory is refused inside a Git repository |
 | OpenTofu state | one S3 bucket per environment, key `<cluster>/<target>.tfstate` | versioned, encrypted, locked with the native lock file; access limited to the people who run the tools |
 | Secret values in a task | Ansible `no_log: true` | on every task that handles one |
 
