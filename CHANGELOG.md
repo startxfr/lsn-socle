@@ -28,3 +28,6 @@ it is written by hand until git-cliff is configured, with the first release.
   `v1.22.6`, Automatic, in `openshift-gitops-operator`, no infra nodeSelector; then the `ArgoCD`
   instance), adoption of an existing GitOps Subscription, `SuitePlatform` waited for cluster-scoped,
   root Application on `cluster-argocd` with `values-aoa-lasuite.yaml`, the S3 release index of helm-repository.
+- Role `gitops`: pass 2 from `values-lasuite-gitops.yaml` of the pulled chart, the six `application.vars`
+  of the root, the AppProject `lsn-socle-root` for the root only, the platform namespace labelled
+  `lasuite.startx.fr/platform`.

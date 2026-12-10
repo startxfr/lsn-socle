@@ -76,6 +76,25 @@
   retries: "{{ gitops_wait_retries }}"
   delay: "{{ gitops_wait_delay }}"
 
+- name: Pull the pinned chart, for the values file it ships
+  kubernetes.core.helm_pull:
+    chart_ref: "{{ gitops_argocd_chart }}"
+    repo_url: "{{ gitops_chart_repo_url }}"
+    chart_version: "{{ gitops_argocd_chart_version }}"
+    destination: "{{ gitops_output_path }}/gitops/charts/{{ gitops_argocd_chart_version }}"
+    untar_chart: true
+
+- name: Require the values file of pass 2 in that chart
+  ansible.builtin.stat:
+    path: "{{ gitops_output_path }}/gitops/charts/{{ gitops_argocd_chart_version }}/{{ gitops_argocd_chart }}/{{ gitops_pass2_values_file }}"
+  register: gitops_pass2_file
+
+- name: Fail without it
+  ansible.builtin.assert:
+    that: gitops_pass2_file.stat.exists
+    fail_msg: "{{ gitops_argocd_chart }} {{ gitops_argocd_chart_version }} has no {{ gitops_pass2_values_file }}: pin a version that ships it."
+    quiet: true
+
 - name: Pass 2, the Argo CD instance (takes over the default openshift-gitops one)
   kubernetes.core.helm:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
@@ -84,6 +103,8 @@
     chart_repo_url: "{{ gitops_chart_repo_url }}"
     chart_ref: "{{ gitops_argocd_chart }}"
     chart_version: "{{ gitops_argocd_chart_version }}"
+    values_files:
+      - "{{ gitops_pass2_file.stat.path }}"
     release_values: "{{ gitops_helm_pass2 }}"
     wait: true
 
@@ -99,13 +120,18 @@
   retries: "{{ gitops_wait_retries }}"
   delay: "{{ gitops_wait_delay }}"
 
-- name: Create the namespaces of the Secrets
+- name: Create the namespaces of the Secrets, the platform one labelled as the chart and lsn-operator do
   kubernetes.core.k8s:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
-    api_version: v1
-    kind: Namespace
-    name: "{{ item }}"
     state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ item }}"
+        labels: >-
+          {{ {'lasuite.startx.fr/platform': gitops_platform_name}
+             if (item == gitops_platform_namespace and gitops_platform_name | length > 0) else {} }}
   loop: "{{ gitops_secrets | map(attribute='namespace') | unique | list }}"
 
 - name: Create the Secrets that Argo CD must not carry, from local files

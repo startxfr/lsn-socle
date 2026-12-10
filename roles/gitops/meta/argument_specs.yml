@@ -22,25 +22,33 @@ argument_specs:
       gitops_argocd_values: {type: dict, description: "More values for both passes, merged last (C(socle_gitops.argocd_values))."}
       gitops_argocd_namespace: {type: str, description: Namespace of the Argo CD instance.}
       gitops_argocd_name: {type: str, description: Name of the ArgoCD resource.}
-      gitops_project: {type: str, default: lasuite, description: AppProject of the root Application.}
+      gitops_project: {type: str, default: lsn-socle-root, description: "AppProject of the root Application only; never C(lasuite), which the chart defines."}
       gitops_root_name: {type: str, default: lsn-socle-root, description: Name of the root Application; never an app name nor <suite>-valkey-*.}
       gitops_root_chart: {type: str, description: "Chart of the root Application (default C(cluster-argocd))."}
       gitops_root_value_files: {type: list, elements: str, description: "Value files of the root chart (default C(values-aoa-lasuite.yaml))."}
       gitops_root_chart_version: {type: str, description: "Exact version of the root chart (default the cluster-argocd version); required by C(apply)."}
-      gitops_root_values: {type: dict, description: Values of the root chart.}
+      gitops_root_values: {type: dict, description: "More values of the root chart, merged over application.vars."}
       gitops_root_prune: {type: bool, default: true, description: "Let Argo CD prune (safe with annotation tracking, ADR-0007)."}
       gitops_secrets:
         type: list
         elements: dict
         description: "Secrets to create, C({name, namespace, env_file}): the KEY=VALUE file is read locally, never logged."
-      gitops_suiteplatform_name: {type: str, description: "SuitePlatform to wait for (cluster-scoped); empty skips the wait."}
+      gitops_suiteplatform_name: {type: str, description: "SuitePlatform to wait for (cluster-scoped); defaults to the platform name; empty skips the wait."}
       gitops_operator_package: {type: str, default: openshift-gitops-operator, description: OLM package of the GitOps operator.}
       gitops_operator_namespace: {type: str, default: openshift-gitops-operator, description: "Namespace of its Subscription, created by the role."}
       gitops_operator_channel: {type: str, description: "OLM channel (C(socle_gitops.operator_channel), default C(gitops-1.22))."}
       gitops_operator_version: {type: str, description: "Pinned version, startingCSV <package>.<version> (default C(v1.22.6))."}
       gitops_operator_infra_nodes: {type: bool, description: "Put the operator on infra nodes (C(socle_gitops.operator_infra_nodes), default false)."}
       gitops_pass1_values: {type: dict, description: "Values of pass 1 of cluster-argocd: the operator, Automatic, pinned."}
-      gitops_pass2_values: {type: dict, description: "Values added by pass 2: the ArgoCD instance, tracking by annotation."}
+      gitops_pass2_values: {type: dict, description: "Values added by pass 2 over its values file: the ArgoCD instance."}
+      gitops_pass2_values_file: {type: str, description: "Values file shipped in the pinned chart for pass 2 (default C(values-lasuite-gitops.yaml)); the chart is pulled to read it."}
+      gitops_platform_name: {type: str, description: "SuitePlatform name (C(socle_gitops.suiteplatform.name)), application.vars.platformName."}
+      gitops_platform_namespace: {type: str, description: "Platform namespace (C(socle_gitops.platform_namespace)), labelled lasuite.startx.fr/platform when the role creates it."}
+      gitops_suite_namespace: {type: str, description: "Suite namespace (C(socle_gitops.suite_namespace))."}
+      gitops_s3_secret_name: {type: str, description: "Name of the S3 Secret (C(socle_gitops.s3_secret_name), default C(lasuite-s3))."}
+      gitops_apps_domain: {type: str, description: "Apps domain (C(socle_gitops.domain), default apps.<cluster>.<base domain>)."}
+      gitops_cnpg_source: {type: str, description: "CatalogSource of CloudNativePG: certified-operators, community-operators on OKD."}
+      gitops_root_vars: {type: dict, description: "application.vars of the root chart, from the six settings above."}
       gitops_wait_retries: {type: int, default: 120, description: Retries of each wait.}
       gitops_wait_delay: {type: int, default: 15, description: Seconds between retries.}
       gitops_reserved_names: {type: list, elements: str, description: Application names that are refused.}

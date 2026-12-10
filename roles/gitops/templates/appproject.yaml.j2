@@ -5,7 +5,7 @@ metadata:
   name: {{ gitops_project }}
   namespace: {{ gitops_argocd_namespace }}
 spec:
-  description: La Suite numérique and its prerequisites, from the STARTX helm-repository
+  description: The root Application of lsn-socle only; the chart defines the AppProject lasuite of the others
   sourceRepos:
     - {{ gitops_chart_repo_url }}
   destinations:

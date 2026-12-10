@@ -6,6 +6,7 @@
       - gitops_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
       - gitops_root_name not in gitops_reserved_names
       - gitops_root_name is not search('-valkey-')
+      - gitops_project != 'lasuite'
       - gitops_action != 'apply' or gitops_root_chart_version | length > 0
       - gitops_action != 'apply' or gitops_argocd_chart_version | length > 0
       - gitops_secrets | rejectattr('name', 'defined') | list | length == 0
@@ -13,7 +14,7 @@
       - gitops_secrets | rejectattr('env_file', 'defined') | list | length == 0
     fail_msg: >-
       Invalid input: the root Application must not take an app name ({{ gitops_reserved_names | join(', ') }})
-      nor <suite>-valkey-* (ADR-0007), apply needs pinned chart versions (socle_gitops.argocd_chart_version),
+      nor <suite>-valkey-*, its AppProject must not be lasuite (the chart's) (ADR-0007), apply needs pinned chart versions (socle_gitops.argocd_chart_version),
       and each secret needs name, namespace and env_file.
     quiet: true
 

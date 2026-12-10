@@ -9,8 +9,10 @@
     test_out: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test-gitops', true) }}"
     socle_cluster_name: lsnsocle-test
     socle_output_dir: "{{ test_out }}/cluster"
+    socle_dns: {base_domain: socle.example.invalid}
     socle_gitops:
       argocd_chart_version: 0.0.0-test
+      suiteplatform: {name: dev}
       root_values: {suite: {name: allinone}}
   tasks:
     - name: Render
@@ -28,11 +30,16 @@
       ansible.builtin.assert:
         that:
           - test_project.kind == 'AppProject'
-          - test_project.metadata.name == 'lasuite'
+          - test_project.metadata.name == 'lsn-socle-root'
           - test_project.spec.sourceRepos == [test_root.spec.source.repoURL]
           - test_root.kind == 'Application'
           - test_root.metadata.name == 'lsn-socle-root'
-          - test_root.spec.project == 'lasuite'
+          - test_root.spec.project == 'lsn-socle-root'
+          - test_root.spec.source.helm.valuesObject.application.vars.domain == 'apps.lsnsocle-test.socle.example.invalid'
+          - test_root.spec.source.helm.valuesObject.application.vars.platformNamespace == 'lasuite-dev'
+          - test_root.spec.source.helm.valuesObject.application.vars.platformName == 'dev'
+          - test_root.spec.source.helm.valuesObject.application.vars.s3SecretName == 'lasuite-s3'
+          - test_root.spec.source.helm.valuesObject.application.vars.cnpgSource == 'certified-operators'
           - test_root.spec.source.chart == 'cluster-argocd'
           - test_root.spec.source.targetRevision == '0.0.0-test'
           - test_root.spec.source.helm.valueFiles == ['values-aoa-lasuite.yaml']
@@ -101,7 +108,6 @@
           - gitops_helm_pass1.argocd is not defined
           - gitops_helm_pass2.operator.enabled is true
           - gitops_helm_pass2.argocd.enabled is true
-          - gitops_helm_pass2.argocd.resourceTrackingMethod == 'annotation'
         quiet: true
 
     - name: Values of the two passes, adopted operator
@@ -126,6 +132,7 @@
       loop:
         - {name: a root named after an app, vars: {gitops_root_name: drive}, msg: must not take an app name}
         - {name: a root named like a Valkey, vars: {gitops_root_name: allinone-valkey-yhub}, msg: must not take an app name}
+        - {name: the AppProject of the chart, vars: {gitops_project: lasuite}, msg: must not be lasuite}
         - {name: apply without a pinned root chart, vars: {gitops_action: apply, gitops_root_chart_version: ""}, msg: pinned chart versions}
         - {name: outputs inside a Git repository, vars: {gitops_output_dir: "{{ playbook_dir }}/out"}, msg: inside the Git work tree}
       loop_control:

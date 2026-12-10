@@ -14,7 +14,7 @@ spec:
       valueFiles:
         {{ gitops_root_value_files | to_nice_yaml(indent=2) | indent(8) | trim }}
       valuesObject:
-        {{ gitops_root_values | to_nice_yaml(indent=2) | indent(8) | trim }}
+        {{ ({'application': {'vars': gitops_root_vars}} | combine(gitops_root_values, recursive=true)) | to_nice_yaml(indent=2) | indent(8) | trim }}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ gitops_argocd_namespace }}

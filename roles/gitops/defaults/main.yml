@@ -46,22 +46,42 @@ gitops_pass1_values:
       target: all-ns
   project:
     enabled: true
-# Pass 2 adds the ArgoCD instance, tracking resources by annotation (ADR-0007).
+# Pass 2 adds the ArgoCD instance from a values file shipped in the pinned chart: the operator pinned, the
+# annotation tracking, the Lua health checks of Application, SuitePlatform and Suite (helm-hachley).
+# A file inside a chart cannot go to helm -f: the role pulls the chart into the work directory first.
+gitops_pass2_values_file: "{{ socle_gitops.argocd_values_file | default('values-lasuite-gitops.yaml') }}" # PLACEHOLDER: name in the draft
 gitops_pass2_values:
   argocd:
     enabled: true
-    resourceTrackingMethod: annotation # PLACEHOLDER: key planned in cluster-argocd, ignored until it exists
 # More values for both passes, from the environment file (merged last).
 gitops_argocd_values: "{{ socle_gitops.argocd_values | default({}) }}"
 
-# The root Application: cluster-argocd again, with the "app of apps" values of the suite.
-gitops_project: lasuite
+# The root Application: cluster-argocd again, with the "app of apps" values of the suite. Its own
+# AppProject scopes the root only: the chart defines the AppProject lasuite of the other Applications.
+gitops_project: lsn-socle-root
 gitops_root_name: lsn-socle-root
 gitops_root_chart: "{{ socle_gitops.root_chart | default(gitops_argocd_chart) }}"
 gitops_root_chart_version: "{{ socle_gitops.root_chart_version | default(gitops_argocd_chart_version) }}" # required by apply
 gitops_root_value_files: "{{ socle_gitops.root_value_files | default(['values-aoa-lasuite.yaml']) }}"
-# Parameters of the stack: domain, namespaces, S3 Secret name, SuitePlatform name (keys to come with the draft).
-gitops_root_values: "{{ socle_gitops.root_values | default({}) }}" # PLACEHOLDER
+# The six parameters of the stack, application.vars of the root chart (helm-hachley, PLACEHOLDER until the draft).
+gitops_platform_name: "{{ socle_gitops.suiteplatform.name | default('') }}"
+gitops_platform_namespace: "{{ socle_gitops.platform_namespace | default('lasuite-dev') }}"
+gitops_suite_namespace: "{{ socle_gitops.suite_namespace | default('lasuite-dev-allinone') }}"
+gitops_s3_secret_name: "{{ socle_gitops.s3_secret_name | default('lasuite-s3') }}"
+gitops_apps_domain: "{{ socle_gitops.domain | default('apps.' ~ gitops_cluster ~ '.' ~ (socle_dns.base_domain | default('example.invalid'))) }}"
+# CloudNativePG: the certified build on OpenShift, the community one on OKD.
+gitops_cnpg_source: >-
+  {{ socle_gitops.cnpg_source | default('community-operators'
+     if (socle_openshift.distribution | default('ocp')) == 'okd' else 'certified-operators') }}
+gitops_root_vars:
+  domain: "{{ gitops_apps_domain }}"
+  platformNamespace: "{{ gitops_platform_namespace }}"
+  suiteNamespace: "{{ gitops_suite_namespace }}"
+  platformName: "{{ gitops_platform_name }}"
+  s3SecretName: "{{ gitops_s3_secret_name }}"
+  cnpgSource: "{{ gitops_cnpg_source }}"
+# More root values, merged over application.vars.
+gitops_root_values: "{{ socle_gitops.root_values | default({}) }}"
 gitops_root_prune: true
 
 # Secrets Argo CD must not carry, created from local KEY=VALUE files (paths only, ADR-0004), for example
@@ -70,7 +90,7 @@ gitops_secrets: "{{ socle_gitops.secrets | default([]) }}"
 
 # What to wait for at the end: every Application Healthy and Synced, then this SuitePlatform Available.
 # SuitePlatform is cluster-scoped: a name, no namespace.
-gitops_suiteplatform_name: "{{ socle_gitops.suiteplatform.name | default('') }}"
+gitops_suiteplatform_name: "{{ gitops_platform_name }}"
 gitops_wait_retries: 120
 gitops_wait_delay: 15
 

@@ -35,7 +35,13 @@ socle_gitops:                           # day 2 on OpenShift through Argo CD (AD
   # operator_version: v1.22.6
   # operator_infra_nodes: false         # true only with infra nodes (never on SNO or compact)
   # argocd_values: {}                   # more values for both passes
-  root_values: {}                       # parameters of the stack (keys to come with values-aoa-lasuite.yaml)
+  # argocd_values_file: values-lasuite-gitops.yaml  # pass 2, shipped in the pinned chart
+  platform_namespace: lasuite-dev       # the six parameters of the stack (application.vars of the root)
+  suite_namespace: lasuite-dev-allinone
+  s3_secret_name: lasuite-s3
+  # domain: apps.<cluster>.<base_domain>
+  # cnpg_source: certified-operators    # community-operators on OKD (socle_openshift.distribution: okd)
+  root_values: {}                       # more root values, merged over application.vars
   secrets:                              # paths only; the files hold KEY=VALUE lines
     - name: lasuite-s3
       namespace: lasuite-dev

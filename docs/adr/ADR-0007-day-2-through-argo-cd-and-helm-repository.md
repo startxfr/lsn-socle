@@ -41,15 +41,24 @@ Chosen option 2.
        (`config.infra: false`, an environment setting; a cluster without infra nodes, SNO or compact,
        would leave the operator Pending); then wait for the CSV `Succeeded` and the CRD;
      - pass 2: the `ArgoCD` instance, which takes over the default `openshift-gitops` created by the
-       operator, tracking resources by annotation;
+       operator, from `values-lasuite-gitops.yaml`, a values file shipped in the pinned chart (the
+       operator pinned, tracking by annotation, the Lua health checks of `Application`,
+       `SuitePlatform` and `Suite`); the role pulls the chart to pass that file, as `helm -f` cannot
+       read a file inside a chart package;
      - a cluster that already has a GitOps operator Subscription that this release did not create
        (the STARTX lab has one) keeps it: the role **adopts** it and pass 1 installs no second
        Subscription for the same package;
   2. create the Secrets that Argo CD must never carry: the S3 Secret `lasuite-s3` from the local
-     files of [ADR-0004](ADR-0004-secrets-and-who-runs-what.md), and repository credentials if any;
-  3. apply one `AppProject` and one root `Application`: the chart `cluster-argocd` again, at the
-     pinned version that ships `values-aoa-lasuite.yaml`, with that value file and a few parameters
-     (domain, namespaces, S3 Secret name, SuitePlatform name);
+     files of [ADR-0004](ADR-0004-secrets-and-who-runs-what.md), and repository credentials if any,
+     with their namespaces; the platform namespace gets the label
+     `lasuite.startx.fr/platform=<platformName>`, as the chart and `lsn-operator` set it, and the
+     Applications adopt these namespaces;
+  3. apply one `AppProject` `lsn-socle-root`, which scopes the root `Application` alone (the chart
+     defines the AppProject `lasuite` of all the other Applications, in `openshift-gitops`), and the
+     root `Application`: the chart `cluster-argocd` again, at the pinned version that ships
+     `values-aoa-lasuite.yaml`, with that value file and six `application.vars`: `domain`,
+     `platformNamespace`, `suiteNamespace`, `platformName`, `s3SecretName`, `cnpgSource`
+     (`certified-operators`, `community-operators` on OKD);
   4. wait for health: every `Application` `Healthy`, then the `SuitePlatform` `Available`.
 - **Charts** (helm-repository, GPL-3.0, written by the user's helm-repository session, not by
   lsn-socle), from its release index `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable`:
@@ -62,10 +71,9 @@ Chosen option 2.
   `CatalogSource` of `lsn-operator` is pinned by digest, which fixes its version.
 - **Licence:** the GPL charts are consumed at run time; their templates are never copied into
   lsn-socle, whose code stays MIT.
-- **Still placeholders** (2026-12-10), in the role defaults and the environment file: the version of
-  `cluster-argocd` that ships `values-aoa-lasuite.yaml`, the keys of its parameters, and the value
-  that sets tracking by annotation (planned `argocd.resourceTrackingMethod`; a consumer that sets
-  `argocd.spec` replaces the whole spec and must set the field there).
+- **Still placeholders** (2026-12-10), until the drafts of the helm-repository session: the version
+  of `cluster-argocd` that ships `values-aoa-lasuite.yaml` and `values-lasuite-gitops.yaml`, and the
+  exact names of those files and of the `application.vars`.
 - **The `check` role stays:** read-only checks of the cluster against `lsn-operator`'s
   compatibility matrix, after the bootstrap.
 
