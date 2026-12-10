@@ -125,15 +125,22 @@ make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|tofu> ENV=<environment file> ST
 What `make run` does for you:
 
 - It mounts, **at the same absolute paths** as on the host, so that every printed path stays valid: the environment
-  file (read-only), `~/.config/lsn/secrets/` and `~/.aws/` (read-only, when they exist), and `~/.local/share/lsn-socle/`
-  (outputs) and `~/.cache/lsn-socle/` (installer cache), read-write. Pass `AWS_PROFILE` and `AWS_REGION` as usual.
+  file (read-only), `~/.config/lsn/secrets/` (read-only, when it exists), and `~/.local/share/lsn-socle/`
+  (outputs) and `~/.cache/lsn-socle/` (installer cache), read-write.
+- **AWS credentials come from a profile.** `~/.aws/` is mounted read-only at its host path and also at `/root/.aws`
+  (the home inside the container, where the SSO token cache is looked up), with `AWS_CONFIG_FILE` and
+  `AWS_SHARED_CREDENTIALS_FILE` set to the host files. Select the profile with `AWS_PROFILE` (and `AWS_REGION`) on the host.
+  **Credentials given only as environment variables are not passed into the container.** For an SSO profile, run
+  `aws sso login --profile <profile>` on the host first: a read-only mount cannot refresh a token, and `make run` checks
+  the profile on the host before it starts (it skips that check with `EXTRA='--check'`).
 - It passes the host home as `LSN_SOCLE_HOME`: a **leading `~` in a path of the file means the host home**, so
   `~/.config/lsn/secrets/pull-secret.json` is the file on your machine.
 - It **refuses an output directory inside a Git repository**, and the roles refuse one outside
   `~/.local/share/lsn-socle`, whose files would be lost with the container.
 
 The image comes from `make ee-build` (a change of a role needs a rebuild) or from `quay.io/startx_lsn/lsn-socle-ee`
-once published; `make ee-check` prints its tool versions. The host needs only podman, ansible-navigator and
+once published (Quay is not configured yet); `make ee-check` prints its tool versions and ends with
+`AWS profile mounts: ok` when a profile is seen inside the image. The host needs only podman, ansible-navigator and
 ansible-builder.
 
 ## The steps
@@ -206,5 +213,5 @@ the role `tofu`:
 ## What an environment file never holds
 
 - A cloud credential, a pull secret, an SSH key, a token, a kubeconfig or a password. Give the **path** of
-  the file in `~/.config/lsn/secrets/`, not its content. AWS credentials come from `AWS_PROFILE` and `~/.aws/`.
+  the file in `~/.config/lsn/secrets/`, not its content. AWS credentials come from an AWS profile (`AWS_PROFILE`, `~/.aws/`), never from the file.
 - A value that depends on a run and belongs to the outputs: those go to the output directory.

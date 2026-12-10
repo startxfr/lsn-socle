@@ -81,8 +81,9 @@ All decisions: [docs/adr](docs/adr/README.md); planned work: [docs/wp](docs/wp/R
 For OpenShift on AWS. **Nothing here has been run against AWS yet**; a person runs each step that calls the cloud,
 and reads every plan before it is applied.
 
-1. **Prepare the inputs, outside the repository:** an AWS account and credentials (`AWS_PROFILE`, `~/.aws`), a Red Hat pull
-   secret and an SSH public key in `~/.config/lsn/secrets/`.
+1. **Prepare the inputs, outside the repository:** an AWS account and a **profile** in `~/.aws` (select it with `AWS_PROFILE`; for
+   an SSO profile run `aws sso login --profile <profile>` first), a Red Hat pull secret and an SSH public key in
+   `~/.config/lsn/secrets/`.
 2. **Build the execution environment:** `make ee-build`.
 3. **Write an environment file** from [examples/environment.yml.example](examples/environment.yml.example), outside the
    repository. Every key is in [docs/environment-file.md](docs/environment-file.md); it holds paths, never a secret.
