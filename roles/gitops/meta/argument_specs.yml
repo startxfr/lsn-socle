@@ -63,7 +63,30 @@ argument_specs:
         type: str
         description: >-
           Prefix of the Suite buckets (C(socle_gitops.bucket_prefix), else the first set of C(socle_suite_s3)).
-      gitops_root_vars: {type: dict, description: "application.vars of the root chart, from the settings above; empty values are left out."}
+      gitops_root_vars:
+        type: dict
+        description: >-
+          application.vars of the root chart, from the settings above (empty values are left out), plus argocdNamespace,
+          the namespace the root puts in the label argocd.argoproj.io/managed-by of the La Suite namespaces.
+      gitops_rights_name:
+        type: str
+        default: lsn-socle-argocd-lasuite
+        description: Name of the ClusterRole, the Role and their bindings that hold the rights of Argo CD.
+      gitops_rights_controller:
+        type: str
+        description: ServiceAccount of the Argo CD application controller (<ArgoCD name>-argocd-application-controller).
+      gitops_rights_verbs:
+        type: list
+        elements: str
+        description: Verbs granted on each kind (the default ClusterRole grants the reads).
+      gitops_rights_cluster:
+        type: list
+        elements: dict
+        description: "Cluster-scoped kinds Argo CD writes for La Suite: group and resources (ADR-0009)."
+      gitops_rights_namespaced:
+        type: list
+        elements: dict
+        description: "Namespaced kinds outside the La Suite namespaces: namespace, group and resources (ADR-0009)."
       gitops_wait_retries: {type: int, default: 120, description: Retries of each wait.}
       gitops_wait_delay: {type: int, default: 15, description: Seconds between retries.}
       gitops_reserved_names: {type: list, elements: str, description: Application names that are refused.}

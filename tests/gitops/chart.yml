@@ -1,7 +1,8 @@
 ---
 # Test of the role gitops against the published chart (make test-gitops-chart): pulls the pinned
 # cluster-argocd from the helm-repository (network, read-only) and renders the two passes and the root
-# with helm template, as the role computes them. No cluster.
+# with helm template, as the role computes them, then every child chart of the root, to check that Argo CD may
+# write each object they render (ADR-0009). No cluster.
 - name: Render the pinned cluster-argocd as the role installs it
   hosts: localhost
   connection: local
@@ -16,10 +17,22 @@
     socle_gitops:
       suiteplatform: {name: dev}
     test_forbidden_names: [docs, drive, messages, filescanner]
+    # Namespaced objects of La Suite that Argo CD may write only once cluster-argocd sets the label
+    # argocd.argoproj.io/managed-by on their namespace (asked to helm-repository, 2026-12-11). An entry
+    # counts only while its namespace is not labelled; the test fails on anything else not covered.
+    test_pending_managed_by:
+      - {object: apps/Deployment opensearch-operator, namespace: opensearch-operator}
+      - {object: cert-manager.io/Certificate opensearch-operator, namespace: opensearch-operator}
+      - {object: cert-manager.io/Issuer opensearch-operator, namespace: opensearch-operator}
+      - {object: core/Service opensearch-operator, namespace: opensearch-operator}
+      - {object: core/ServiceAccount opensearch-operator, namespace: opensearch-operator}
+      - {object: core/ServiceAccount lasuite-dev, namespace: lasuite-dev}
+      - {object: lasuite.startx.fr/Suite lasuite-dev-allinone, namespace: lasuite-dev-allinone}
   tasks:
     - name: Render the root with the defaults of the role
       ansible.builtin.include_role:
         name: startx.lasuite_socle.gitops
+        public: true # the rights of Argo CD, for the coverage below
       vars:
         gitops_action: render
 
@@ -119,3 +132,40 @@
           - test_names | intersect(test_forbidden_names) | length == 0
           - test_names | select('search', '-valkey-') | list | length == 0
         fail_msg: "{{ test_objects.root | length }} objects: {{ test_names }}"
+
+    # ADR-0009: every object a child Application renders is writable by Argo CD.
+    - name: Write the root render and the rights of the role
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/{{ item.key }}"
+        content: "{{ item.value }}"
+        mode: "0600"
+      loop:
+        - {key: root-render.yaml, value: "{{ (test_render.results | selectattr('item.name', 'equalto', 'root') | first).stdout }}"}
+        - key: rights.json
+          value: >-
+            {{ {'argocd_namespace': gitops_argocd_namespace, 'cluster': gitops_rights_cluster,
+                'namespaced': gitops_rights_namespaced} | to_json }}
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Render every child Application and list what Argo CD may not write (pulls each child chart)
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/coverage.py", "{{ test_out }}/root-render.yaml",
+               "{{ test_out }}/pull", "{{ test_out }}/rights.json"]
+      register: test_coverage_run
+      changed_when: false
+
+    - name: Nothing is left uncovered but what waits for the managed-by label
+      vars:
+        test_coverage: "{{ test_coverage_run.stdout | from_json }}"
+        test_pending: >-
+          {{ test_pending_managed_by | rejectattr('namespace', 'in', test_coverage.managed_by)
+             | map(attribute='object') | sort }}
+      ansible.builtin.assert:
+        that:
+          - test_coverage.objects > 30
+          - test_coverage.uncovered == test_pending
+        fail_msg: >-
+          Not covered: {{ test_coverage.uncovered | difference(test_pending) }}; listed as pending but covered:
+          {{ test_pending | difference(test_coverage.uncovered) }}. Extend gitops_rights_cluster or
+          gitops_rights_namespaced (ADR-0009), or have the namespace labelled managed-by.

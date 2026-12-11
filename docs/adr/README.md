@@ -12,3 +12,4 @@ Decisions of `lsn-socle` ([ADR-0001](ADR-0001-record-decisions.md)). New ADR: co
 | [ADR-0005](ADR-0005-openshift-baseline-from-lsn-startx-context.md) | The OpenShift baseline moves here from lsn-startx-context | accepted |
 | [ADR-0006](ADR-0006-execution-environment-and-ansible-navigator.md) | An execution environment, and ansible-navigator to run every playbook | accepted |
 | [ADR-0007](ADR-0007-day-2-through-argo-cd-and-helm-repository.md) | Day 2 through Argo CD and the STARTX helm-repository | accepted |
+| [ADR-0009](ADR-0009-argo-cd-rights-for-la-suite.md) | The rights Argo CD needs for La Suite, granted by kind | proposed |

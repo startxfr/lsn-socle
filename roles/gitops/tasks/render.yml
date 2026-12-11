@@ -10,7 +10,7 @@
     src: "{{ item }}.yaml.j2"
     dest: "{{ gitops_output_path }}/gitops/{{ item }}.yaml"
     mode: "0600"
-  loop: [appproject, root-application]
+  loop: [argocd-rights, appproject, root-application]
 
 - name: Tell the person what to read
   ansible.builtin.debug:

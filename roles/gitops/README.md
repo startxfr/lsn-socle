@@ -6,8 +6,8 @@ lsn-socle bootstraps Argo CD and one root Application; Argo CD installs the oper
 
 | `gitops_action` | What it does | Touches the cluster |
 |---|---|---|
-| `render` | Writes the AppProject and the root Application to `<output dir>/gitops/`. | no |
-| `apply` | `render`; then pull the pinned chart for `values-lasuite-gitops.yaml`, the values file of both passes; **pass 1** of `cluster-argocd` with `operator.enabled`: the OpenShift GitOps operator in its own namespace (created by the role), Automatic, pinned (`gitops-1.22`, `v1.22.6`), no infra nodeSelector by default; wait for the CSV and the `ArgoCD` CRD; **pass 2** adds `argocd.enabled`: the `ArgoCD` instance, annotation tracking and the health checks of Application, Subscription, SuitePlatform and Suite. It takes over the default `openshift-gitops` of the operator: the role sets the Helm ownership on it first, and refuses an instance that another release owns. So `helm uninstall lsn-socle-argocd` deletes that instance (and the Applications it runs stop being reconciled); the operator then recreates a default one without Helm ownership, and the next `apply` takes it over again. A GitOps Subscription that this release did not create is **adopted**: pass 1 installs no second one. Then the Secrets Argo CD must not carry, the manifests, and the waits (each Application `Healthy`, and `Synced` or `OutOfSync` after a last sync that `Succeeded`, which is reported as a WARN with the list; `SuitePlatform` `Available`). On a timeout, the step prints the sync, health and last operation of each Application not done. | yes |
+| `render` | Writes the rights of Argo CD (`argocd-rights.yaml`), the AppProject and the root Application to `<output dir>/gitops/`. | no |
+| `apply` | `render`; then pull the pinned chart for `values-lasuite-gitops.yaml`, the values file of both passes; **pass 1** of `cluster-argocd` with `operator.enabled`: the OpenShift GitOps operator in its own namespace (created by the role), Automatic, pinned (`gitops-1.22`, `v1.22.6`), no infra nodeSelector by default; wait for the CSV and the `ArgoCD` CRD; **pass 2** adds `argocd.enabled`: the `ArgoCD` instance, annotation tracking and the health checks of Application, Subscription, SuitePlatform and Suite. It takes over the default `openshift-gitops` of the operator: the role sets the Helm ownership on it first, and refuses an instance that another release owns. So `helm uninstall lsn-socle-argocd` deletes that instance (and the Applications it runs stop being reconciled); the operator then recreates a default one without Helm ownership, and the next `apply` takes it over again. A GitOps Subscription that this release did not create is **adopted**: pass 1 installs no second one. Then the Secrets Argo CD must not carry, the manifests (the rights of Argo CD first, [ADR-0009](../../docs/adr/ADR-0009-argo-cd-rights-for-la-suite.md)), and the waits (each Application `Healthy`, and `Synced` or `OutOfSync` after a last sync that `Succeeded`, which is reported as a WARN with the list; `SuitePlatform` `Available`). On a timeout, the step prints the sync, health and last operation of each Application not done. | yes |
 
 - **Two passes:** Helm validates the `ArgoCD` kind before OLM has created its CRD, so the operator
   comes first (helm-hachley, 2026-12-10).
@@ -28,3 +28,22 @@ lsn-socle bootstraps Argo CD and one root Application; Argo CD installs the oper
   logged. For example `lasuite-s3` from a file with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
 
 All options: [meta/argument_specs.yml](meta/argument_specs.yml).
+
+## The rights of Argo CD ([ADR-0009](../../docs/adr/ADR-0009-argo-cd-rights-for-la-suite.md))
+
+The default ClusterRole of the OpenShift GitOps controller does not write what the La Suite charts create. `apply`
+grants the rest, by kind:
+- ClusterRole and ClusterRoleBinding `lsn-socle-argocd-lasuite` (`gitops_rights_cluster`): CRDs, validating webhook
+  configurations, SCCs, SuitePlatforms;
+- a Role and RoleBinding of the same name in `openshift-cluster-node-tuning-operator` (`gitops_rights_namespaced`):
+  `tuneds`.
+
+The La Suite namespaces get their rights from the label `argocd.argoproj.io/managed-by`, set by the root with the var
+`argocdNamespace` that the role passes (from `cluster-argocd` versions that use it). All four objects carry
+`app.kubernetes.io/managed-by: lsn-socle`:
+`oc get clusterrole,clusterrolebinding,role,rolebinding -A -l app.kubernetes.io/managed-by=lsn-socle` lists them.
+
+This is not a security boundary: the default ClusterRole already grants every verb on RBAC objects. The boundary is who
+may change the chart source and the AppProject `lasuite`. `make test-gitops-chart` fails when a child chart renders an
+object that nothing covers.
+

@@ -27,6 +27,7 @@
       ansible.builtin.set_fact:
         test_project: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/gitops/appproject.yaml') | from_yaml }}"
         test_root: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/gitops/root-application.yaml') | from_yaml }}"
+        test_rights: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/gitops/argocd-rights.yaml') | from_yaml_all | select | list }}"
 
     - name: The root Application is pinned, in its project, and prunes
       ansible.builtin.assert:
@@ -55,7 +56,33 @@
           - test_root.spec.source.repoURL == 'https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable'
           - test_root.spec.source.helm.valuesObject.suite.name == 'allinone'
           - test_root.spec.syncPolicy.automated.prune is true
+          - test_root.spec.source.helm.valuesObject.application.vars.argocdNamespace == 'openshift-gitops'
         quiet: true
+
+    - name: The rights of Argo CD are the listed kinds, bound to its controller, labelled as lsn-socle's (ADR-0009)
+      vars:
+        test_cr: "{{ test_rights | selectattr('kind', 'equalto', 'ClusterRole') | first }}"
+        test_crb: "{{ test_rights | selectattr('kind', 'equalto', 'ClusterRoleBinding') | first }}"
+        test_role: "{{ test_rights | selectattr('kind', 'equalto', 'Role') | first }}"
+        test_rb: "{{ test_rights | selectattr('kind', 'equalto', 'RoleBinding') | first }}"
+        test_subject: {kind: ServiceAccount, name: openshift-gitops-argocd-application-controller, namespace: openshift-gitops}
+      ansible.builtin.assert:
+        that:
+          - test_rights | map(attribute='kind') | sort == ['ClusterRole', 'ClusterRoleBinding', 'Role', 'RoleBinding']
+          - test_rights | map(attribute='metadata.name') | unique == ['lsn-socle-argocd-lasuite']
+          - test_rights | map(attribute='metadata.labels') | unique | length == 1
+          - test_rights[0].metadata.labels['app.kubernetes.io/managed-by'] == 'lsn-socle'
+          - test_cr.rules | map(attribute='resources') | flatten | sort
+            == ['customresourcedefinitions', 'securitycontextconstraints', 'suiteplatforms', 'validatingwebhookconfigurations']
+          - test_cr.rules | map(attribute='verbs') | unique == [['create', 'update', 'patch', 'delete']]
+          - test_cr.rules | selectattr('resourceNames', 'defined') | list == []
+          - test_crb.roleRef.name == 'lsn-socle-argocd-lasuite' and test_crb.subjects == [test_subject]
+          - test_role.metadata.namespace == 'openshift-cluster-node-tuning-operator'
+          - test_role.rules | length == 1
+          - test_role.rules[0].apiGroups == ['tuned.openshift.io'] and test_role.rules[0].resources == ['tuneds']
+          - test_role.rules[0].verbs == ['create', 'update', 'patch', 'delete']
+          - test_rb.metadata.namespace == test_role.metadata.namespace and test_rb.subjects == [test_subject]
+        fail_msg: "{{ test_rights | to_json }}"
 
     - name: Write a fake KEY=VALUE file
       ansible.builtin.copy:

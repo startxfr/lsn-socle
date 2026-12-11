@@ -1,0 +1,63 @@
+# Written by the role gitops of startx.lasuite_socle (ADR-0009): the writes the Argo CD application
+# controller needs for La Suite beyond the default ClusterRole of OpenShift GitOps. Not a security
+# boundary: that ClusterRole already grants every verb on RBAC objects.
+{% set labels = {'app.kubernetes.io/managed-by': 'lsn-socle', 'app.kubernetes.io/part-of': 'lsn-socle-gitops'} %}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ gitops_rights_name }}
+  labels:
+    {{ labels | to_nice_yaml(indent=2) | indent(4) | trim }}
+rules:
+{% for rule in gitops_rights_cluster %}
+  - apiGroups: ["{{ rule.group }}"]
+    resources: {{ rule.resources | to_json }}
+    verbs: {{ gitops_rights_verbs | to_json }}
+{% endfor %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ gitops_rights_name }}
+  labels:
+    {{ labels | to_nice_yaml(indent=2) | indent(4) | trim }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ gitops_rights_name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ gitops_rights_controller }}
+    namespace: {{ gitops_argocd_namespace }}
+{% for ns in gitops_rights_namespaced | map(attribute='namespace') | unique %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ gitops_rights_name }}
+  namespace: {{ ns }}
+  labels:
+    {{ labels | to_nice_yaml(indent=2) | indent(4) | trim }}
+rules:
+{% for rule in gitops_rights_namespaced | selectattr('namespace', 'equalto', ns) %}
+  - apiGroups: ["{{ rule.group }}"]
+    resources: {{ rule.resources | to_json }}
+    verbs: {{ gitops_rights_verbs | to_json }}
+{% endfor %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ gitops_rights_name }}
+  namespace: {{ ns }}
+  labels:
+    {{ labels | to_nice_yaml(indent=2) | indent(4) | trim }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ gitops_rights_name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ gitops_rights_controller }}
+    namespace: {{ gitops_argocd_namespace }}
+{% endfor %}

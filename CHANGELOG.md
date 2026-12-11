@@ -6,6 +6,10 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `gitops` (ADR-0009, proposed): the rights Argo CD needs for La Suite, by kind, applied before the root
+  (ClusterRole and binding `lsn-socle-argocd-lasuite` for CRDs, validating webhook configurations, SCCs and
+  SuitePlatforms; a Role for `tuneds`); the root gets `argocdNamespace` for the label `argocd.argoproj.io/managed-by` of
+  the La Suite namespaces. `make test-gitops-chart` renders every child chart and fails on an object nothing covers.
 - Roles `gitops` and `check`: an Application is done when it is `Healthy` and `Synced`, or `OutOfSync` after a last
   sync that `Succeeded` (a field the API server changes, such as the SCC `lsn-opensearch`): a WARN with the list, no
   longer a failure. `Healthy` alone is not enough (an Application whose sync failed can show it). On a timeout, `gitops`

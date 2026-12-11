@@ -175,12 +175,13 @@
     loop_var: gitops_secret
     label: "{{ gitops_secret.namespace }}/{{ gitops_secret.name }}"
 
-- name: Apply the AppProject and the root Application
+# Before the root: an Application whose first syncs are refused stays Failed after its retries (ADR-0009).
+- name: Apply the rights Argo CD needs for La Suite, then the AppProject and the root Application
   kubernetes.core.k8s:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
     state: present
     src: "{{ gitops_output_path }}/gitops/{{ item }}.yaml"
-  loop: [appproject, root-application]
+  loop: [argocd-rights, appproject, root-application]
 
 # Done: Healthy, and Synced or OutOfSync after a successful last sync (vars/main.yml).
 - name: Wait for the Applications
