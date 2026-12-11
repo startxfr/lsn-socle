@@ -6,6 +6,8 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `teardown_check`: an EC2 resource that the tagging index still lists but that EC2 no longer knows (`describe-tags`)
+  is not a leftover; the detail names it. Found at the first teardown: a deleted VPC endpoint stayed listed for hours.
 - Role `gitops` (ADR-0009, proposed): the rights Argo CD needs for La Suite, by kind, applied before the root
   (ClusterRole and binding `lsn-socle-argocd-lasuite` for CRDs, validating webhook configurations, SCCs and
   SuitePlatforms; a Role for `tuneds`); the root gets `argocdNamespace` for the label `argocd.argoproj.io/managed-by` of

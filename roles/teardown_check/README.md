@@ -13,4 +13,6 @@ calls AWS (read-only), so a person runs it ([ADR-0004](../../docs/adr/ADR-0004-s
 | The NS delegation in the parent zone, when `socle_dns.parent_zone` is set | still there |
 
 The report goes to `<output dir>/teardown-report.txt`; the role fails on a FAIL. The tagging API can
-lag a few minutes after a teardown: run the step again before you look for leftovers.
+lag after a teardown, for hours for some kinds: an EC2 resource it lists is asked to EC2 (`describe-tags`,
+read-only), and one that EC2 no longer knows is not a leftover; the detail names it as listed by the tagging
+index only. For the other services, run the step again before you look for leftovers.

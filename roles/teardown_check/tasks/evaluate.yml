@@ -7,22 +7,33 @@
          | select('search', '(^|[.])' ~ (teardown_check_cluster ~ '.' ~ teardown_check_base_domain ~ '.') | regex_escape ~ '$')
          | list }}
 
+- name: Leave out what only the tagging index still lists (EC2 no longer knows it)
+  ansible.builtin.set_fact:
+    teardown_check_cluster_left: "{{ teardown_check_facts.cluster_tagged | reject('in', teardown_check_facts.ec2_gone | default([])) | list }}"
+    teardown_check_infra_left: "{{ teardown_check_facts.infra_tagged | reject('in', teardown_check_facts.ec2_gone | default([])) | list }}"
+    teardown_check_cluster_gone: "{{ teardown_check_facts.cluster_tagged | select('in', teardown_check_facts.ec2_gone | default([])) | list }}"
+    teardown_check_infra_gone: "{{ teardown_check_facts.infra_tagged | select('in', teardown_check_facts.ec2_gone | default([])) | list }}"
+
 - name: Judge
   ansible.builtin.set_fact:
     teardown_check_results: >-
       {{ [
            {'name': 'Resources tagged lsn-socle=' ~ teardown_check_cluster,
-            'status': 'PASS' if teardown_check_facts.cluster_tagged | length == 0 else 'FAIL',
-            'detail': 'none' if teardown_check_facts.cluster_tagged | length == 0
-                      else (teardown_check_facts.cluster_tagged | length) ~ ' left: '
-                           ~ (teardown_check_facts.cluster_tagged[:teardown_check_list_max] | join(', '))},
+            'status': 'PASS' if teardown_check_cluster_left | length == 0 else 'FAIL',
+            'detail': ('none' if teardown_check_cluster_left | length == 0
+                       else (teardown_check_cluster_left | length) ~ ' left: '
+                            ~ (teardown_check_cluster_left[:teardown_check_list_max] | join(', ')))
+                      ~ (('; ' ~ (teardown_check_cluster_gone | length) ~ ' listed by the tagging index only (gone from EC2, the index lags): '
+                         ~ (teardown_check_cluster_gone[:teardown_check_list_max] | join(', '))) if teardown_check_cluster_gone | length > 0 else '')},
            {'name': 'Resources of the installer (infraID ' ~ (teardown_check_facts.infra_id | default('unknown', true)) ~ ')',
             'status': 'WARN' if not teardown_check_facts.infra_id
-                      else ('PASS' if teardown_check_facts.infra_tagged | length == 0 else 'FAIL'),
+                      else ('PASS' if teardown_check_infra_left | length == 0 else 'FAIL'),
             'detail': 'no metadata.json: the installer tag was not checked' if not teardown_check_facts.infra_id
-                      else ('none' if teardown_check_facts.infra_tagged | length == 0
-                            else (teardown_check_facts.infra_tagged | length) ~ ' left: '
-                                 ~ (teardown_check_facts.infra_tagged[:teardown_check_list_max] | join(', ')))},
+                      else ('none' if teardown_check_infra_left | length == 0
+                            else (teardown_check_infra_left | length) ~ ' left: '
+                                 ~ (teardown_check_infra_left[:teardown_check_list_max] | join(', ')))
+                           ~ (('; ' ~ (teardown_check_infra_gone | length) ~ ' listed by the tagging index only (gone from EC2, the index lags): '
+                         ~ (teardown_check_infra_gone[:teardown_check_list_max] | join(', '))) if teardown_check_infra_gone | length > 0 else '')},
            {'name': 'Records of the cluster in ' ~ teardown_check_base_domain,
             'status': 'PASS' if teardown_check_cluster_records | length == 0 else 'FAIL',
             'detail': 'none' if teardown_check_cluster_records | length == 0

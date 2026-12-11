@@ -90,3 +90,27 @@
           - teardown_check_results | length == 4
           - (teardown_check_results | selectattr('name', 'search', 'installer') | first).status == 'WARN'
         quiet: true
+
+    # lsnsocle-t1, 2026-12-11: a deleted VPC endpoint stayed in the tagging index for hours.
+    - name: Judge a resource that only the tagging index still lists, next to a real leftover
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.teardown_check
+        tasks_from: evaluate.yml
+      vars:
+        teardown_check_facts: >-
+          {{ test_clean | combine({'cluster_tagged': [test_ghost], 'infra_tagged': [test_ghost, test_real],
+                                   'ec2_gone': [test_ghost]}) }}
+        test_ghost: "arn:aws:ec2:eu-north-1:000000000000:vpc-endpoint/vpce-0ghost"
+        test_real: "arn:aws:ec2:eu-north-1:000000000000:natgateway/nat-0real"
+
+    - name: The ghost passes and is named, the real one fails
+      vars:
+        test_cluster: "{{ teardown_check_results | selectattr('name', 'search', 'tagged') | first }}"
+        test_infra: "{{ teardown_check_results | selectattr('name', 'search', 'installer') | first }}"
+      ansible.builtin.assert:
+        that:
+          - test_cluster.status == 'PASS'
+          - test_cluster.detail is search('^none; 1 listed by the tagging index only .*vpce-0ghost$')
+          - test_infra.status == 'FAIL'
+          - "test_infra.detail is search('^1 left[:] .*nat-0real; 1 listed by the tagging index only .*vpce-0ghost$')"
+        fail_msg: "{{ teardown_check_results | to_json }}"
