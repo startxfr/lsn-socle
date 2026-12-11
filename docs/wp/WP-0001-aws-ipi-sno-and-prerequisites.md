@@ -96,7 +96,7 @@ installs and a `Suite` becomes available.
       `openshift-gitops-operator` (created by the role), `config.infra: false`, adoption of an existing
       GitOps Subscription, root = `cluster-argocd` with `values-aoa-lasuite.yaml`.
       On the published charts 2026-12-11 (3d855ef, 5f41b9d): default `cluster-argocd` 21.3.440, whose
-      root installs `lsn-operator` v0.8.0; both passes on `values-lasuite-gitops.yaml`; takeover of the
+      root installs `lsn-operator` v0.8.0, then 21.3.467 (`lsn-operator` v0.8.1); both passes on `values-lasuite-gitops.yaml`; takeover of the
       operator's ArgoCD with the Helm ownership; `make test-gitops-chart` renders the published chart.
 - [ ] **T6 `check` role.** The read-only checks of `preflight.sh`, plus the cluster
       requirements of lsn-operator `compatibility.md` and the health of the Argo CD `Application`s;

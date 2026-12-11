@@ -6,6 +6,7 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `gitops`: default `cluster-argocd` 21.3.467, whose root installs `lsn-operator` v0.8.1 (security fix).
 - Role `gitops`: default `cluster-argocd` 21.3.440, whose root installs `lsn-operator` v0.8.0 (`cluster-lasuite` 21.3.439).
 - Role `gitops` on the published charts (tag 21.3.438): default `cluster-argocd` 21.3.438; both passes install
   `values-lasuite-gitops.yaml` (the chart's defaults rendered another OperatorGroup, a ConsolePlugin and the Namespace

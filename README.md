@@ -9,7 +9,7 @@ La Suite numérique (Docs, Drive, Messages, …) right away. *Socle* is French f
 > **OpenShift on AWS (IPI)**, exists as code: the state bucket, the DNS zone, the suite S3 buckets, the
 > installer role, and the execution environment that runs them. It is tested **offline only**: nobody has run it
 > against AWS yet, so nothing is `tested` ([compatibility](docs/compatibility.md)). The day-2 role (Argo CD and the
-> helm-repository charts) is written against the published `cluster-argocd` 21.3.440, not run yet. The read-only `check`
+> helm-repository charts) is written against the published `cluster-argocd` 21.3.467, not run yet. The read-only `check`
 > role, OKD, the compact shape and the port 25 test through the load balancer are written too. To run it, follow the
 > [first run](docs/user-guide/first-run-aws-ipi.md). The work is
 > [WP-0001](docs/wp/WP-0001-aws-ipi-sno-and-prerequisites.md); see the [Roadmap](#roadmap).
@@ -104,7 +104,7 @@ and reads every plan before it is applied.
    [docs/environment-file.md](docs/environment-file.md#the-steps). The cluster, its kubeconfig and its `kubeadmin` password
    end up in `~/.local/share/lsn-socle/clusters/<cluster>/`.
 5. **Day 2:** `STEP=gitops-render` writes the Argo CD manifests for you to read, then `STEP=gitops` installs Argo CD and the
-   root `Application` ([role](roles/gitops/README.md)), from the published `cluster-argocd` 21.3.440.
+   root `Application` ([role](roles/gitops/README.md)), from the published `cluster-argocd` 21.3.467.
 6. **Tear down** a throwaway cluster with `destroy-cluster`, then `destroy-plan` and `destroy-apply`.
 
 ## Roadmap
