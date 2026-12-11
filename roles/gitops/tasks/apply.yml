@@ -182,20 +182,38 @@
     src: "{{ gitops_output_path }}/gitops/{{ item }}.yaml"
   loop: [appproject, root-application]
 
-- name: Wait for every Application Healthy and Synced
-  kubernetes.core.k8s_info:
-    kubeconfig: "{{ gitops_kubeconfig_path }}"
-    api_version: argoproj.io/v1alpha1
-    kind: Application
-    namespace: "{{ gitops_argocd_namespace }}"
-  register: gitops_apps
-  until: >-
-    gitops_apps.resources | length > 0
-    and gitops_apps.resources | rejectattr('status.health.status', 'defined') | list | length == 0
-    and gitops_apps.resources | map(attribute='status.health.status') | reject('equalto', 'Healthy') | list | length == 0
-    and gitops_apps.resources | map(attribute='status.sync.status') | reject('equalto', 'Synced') | list | length == 0
-  retries: "{{ gitops_wait_retries }}"
-  delay: "{{ gitops_wait_delay }}"
+# Done: Healthy, and Synced or OutOfSync after a successful last sync (vars/main.yml).
+- name: Wait for the Applications
+  block:
+    - name: Wait for every Application Healthy, and Synced or synced successfully
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ gitops_kubeconfig_path }}"
+        api_version: argoproj.io/v1alpha1
+        kind: Application
+        namespace: "{{ gitops_argocd_namespace }}"
+      register: gitops_apps
+      until: gitops_app_list | length > 0 and gitops_apps_pending | length == 0
+      retries: "{{ gitops_wait_retries }}"
+      delay: "{{ gitops_wait_delay }}"
+  rescue:
+    - name: Show each Application not done (sync, health, last operation)
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.status.sync.status | default('no sync status') }}, {{ item.status.health.status | default('no health') }},
+          operation {{ item.status.operationState.phase | default('none') }}:
+          {{ (item.status.operationState.message | default(''))[:400] }}
+      loop: "{{ gitops_app_list | selectattr('metadata.name', 'in', gitops_apps_pending) | list }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+
+    - name: Fail with what to do
+      ansible.builtin.fail:
+        msg:
+          - "{{ 'No Application in ' ~ gitops_argocd_namespace ~ ': the root ' ~ gitops_root_name ~ ' created none.'
+                if gitops_app_list | length == 0
+                else 'Applications not done after the wait: ' ~ gitops_apps_pending | join(', ') ~ ' (their state is above).' }}"
+          - "An Application whose sync Failed after its retries does not sync again by itself: start a new sync that carries
+            its syncOptions (troubleshooting, Day 2), then run the step again."
 
 - name: Wait for the SuitePlatform
   kubernetes.core.k8s_info:
@@ -217,3 +235,5 @@
     msg:
       - "Argo CD and the root Application {{ gitops_root_name }} are healthy on {{ gitops_cluster }}."
       - "{{ ('SuitePlatform ' ~ gitops_suiteplatform_name ~ ' is Available.') if gitops_suiteplatform_name else 'No SuitePlatform waited for.' }}"
+      - "{{ ('WARN: OutOfSync after a successful sync (a field the API server changes; see troubleshooting, Day 2): '
+            ~ gitops_apps_drift | join(', ')) if gitops_apps_drift | length > 0 else 'Every Application is Synced.' }}"

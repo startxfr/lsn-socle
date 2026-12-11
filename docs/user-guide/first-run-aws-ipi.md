@@ -233,7 +233,7 @@ socle_gitops:
 1. `make run PLAYBOOK=aws_ipi ENV=$E STEP=gitops-render`, then read
    `~/.local/share/lsn-socle/clusters/lsnsocle-t1/gitops/*.yaml`.
 2. `make run PLAYBOOK=aws_ipi ENV=$E STEP=gitops`: the GitOps operator, Argo CD, the Secret, the root
-   Application; it waits for every Application `Healthy` and `Synced` and the `SuitePlatform`
+   Application; it waits for every Application `Healthy` and synced (a drift after a successful sync is a WARN) and the `SuitePlatform`
    `Available` (about 15 to 30 minutes).
 3. `make run PLAYBOOK=aws_ipi ENV=$E STEP=check`: the 8 checks of the cluster plus those of day 2 (user workload
    monitoring, the SCC, the CRDs, the Argo CD Applications, the `SuitePlatform`). Expect no `FAIL`; read every

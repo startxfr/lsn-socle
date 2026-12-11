@@ -1,6 +1,6 @@
 ---
-# Offline test of the role gitops (make test-gitops): render, the env-file parsing, and the refusals.
-# No cluster, no network.
+# Offline test of the role gitops (make test-gitops): render, the env-file parsing, the refusals, and the
+# judgement of the wait for the Applications. No cluster, no network.
 - name: Test the role gitops
   hosts: localhost
   connection: local
@@ -180,3 +180,40 @@
       loop_control:
         loop_var: test_case
         label: "{{ test_case.name }}"
+
+    # The judgement of the wait for the Applications (roles/gitops/vars/main.yml), on the states of the
+    # first real run: done = Healthy and Synced, or Healthy and OutOfSync after a sync that Succeeded.
+    - name: Load the judgement of the wait
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../../roles/gitops/vars/main.yml"
+
+    - name: Fake Applications
+      ansible.builtin.set_fact:
+        gitops_apps:
+          resources:
+            - {metadata: {name: synced}, status: {health: {status: Healthy}, sync: {status: Synced}, operationState: {phase: Succeeded}}}
+            - {metadata: {name: synced-never-operated}, status: {health: {status: Healthy}, sync: {status: Synced}}}
+            - {metadata: {name: scc-drift}, status: {health: {status: Healthy}, sync: {status: OutOfSync}, operationState: {phase: Succeeded}}}
+            - {metadata: {name: rbac-failed}, status: {health: {status: Healthy}, sync: {status: OutOfSync}, operationState: {phase: Failed}}}
+            - {metadata: {name: retrying}, status: {health: {status: Healthy}, sync: {status: OutOfSync}, operationState: {phase: Running}}}
+            - {metadata: {name: never-synced}, status: {health: {status: Healthy}, sync: {status: OutOfSync}}}
+            - {metadata: {name: missing}, status: {health: {status: Missing}, sync: {status: OutOfSync}, operationState: {phase: Succeeded}}}
+            - {metadata: {name: degraded}, status: {health: {status: Degraded}, sync: {status: Synced}, operationState: {phase: Succeeded}}}
+            - {metadata: {name: no-status}}
+
+    - name: Only Synced, or a drift after a successful sync, is done
+      ansible.builtin.assert:
+        that:
+          - gitops_apps_synced == ['synced', 'synced-never-operated']
+          - gitops_apps_drift == ['scc-drift']
+          - gitops_apps_pending | sort == ['degraded', 'missing', 'never-synced', 'no-status', 'rbac-failed', 'retrying']
+        quiet: true
+
+    - name: Fake Applications, all done
+      ansible.builtin.set_fact:
+        gitops_apps: {resources: [{metadata: {name: a}, status: {health: {status: Healthy}, sync: {status: Synced}}}]}
+
+    - name: Nothing is pending when every Application is done
+      ansible.builtin.assert:
+        that: gitops_apps_pending == [] and gitops_apps_drift == []
+        quiet: true

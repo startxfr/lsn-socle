@@ -81,24 +81,33 @@
       loop_control:
         label: "{{ item.key }}"
 
+    # Done as in the wait of the role gitops: Healthy, and Synced, or OutOfSync after a last sync that
+    # Succeeded (a field the API server changes): that drift is a WARN with the list, never a PASS.
     - name: The Argo CD Applications of La Suite
       ansible.builtin.set_fact:
         check_results: >-
           {{ check_results + [{'name': 'Argo CD Applications',
              'status': 'FAIL' if not check_facts.apps_api
                        else ('FAIL' if check_lasuite_apps | length == 0
-                       else ('PASS' if check_apps_bad | length == 0 else 'FAIL')),
+                       else ('FAIL' if check_apps_bad | length > 0
+                       else ('WARN' if check_apps_drift | length > 0 else 'PASS'))),
              'detail': 'Argo CD is not installed' if not check_facts.apps_api
                        else ('none of the projects ' ~ check_argocd_projects | join(', ') ~ ' in ' ~ check_argocd_namespace
                              if check_lasuite_apps | length == 0
-                       else (check_lasuite_apps | length ~ ' Healthy and Synced' if check_apps_bad | length == 0
-                       else 'not Healthy or not Synced: ' ~ check_apps_bad | join(', ')))}] }}
+                       else ('not Healthy, or not Synced after a sync that Succeeded: ' ~ check_apps_bad | join(', ')
+                             if check_apps_bad | length > 0
+                       else ('OutOfSync after a sync that Succeeded (a field the API server changes): '
+                             ~ check_apps_drift | join(', ') if check_apps_drift | length > 0
+                       else check_lasuite_apps | length ~ ' Healthy and Synced')))}] }}
       vars:
         check_lasuite_apps: "{{ check_facts.applications | selectattr('project', 'in', check_argocd_projects) | list }}"
+        check_apps_drift: >-
+          {{ check_lasuite_apps | selectattr('health', 'equalto', 'Healthy') | selectattr('sync', 'equalto', 'OutOfSync')
+             | selectattr('phase', 'defined') | selectattr('phase', 'equalto', 'Succeeded') | map(attribute='name') | list }}
         check_apps_bad: >-
           {{ check_lasuite_apps | rejectattr('health', 'equalto', 'Healthy') | map(attribute='name') | list
-             + check_lasuite_apps | selectattr('health', 'equalto', 'Healthy') | rejectattr('sync', 'equalto', 'Synced')
-             | map(attribute='name') | list }}
+             + (check_lasuite_apps | selectattr('health', 'equalto', 'Healthy') | rejectattr('sync', 'equalto', 'Synced')
+                | map(attribute='name') | list | difference(check_apps_drift)) }}
 
     - name: The SuitePlatform
       ansible.builtin.set_fact:

@@ -1,0 +1,17 @@
+---
+# One case of the judgement of the Argo CD Applications: test_case.apps, the expected status and detail.
+- name: "Judge: {{ test_case.name }}"
+  ansible.builtin.include_role:
+    name: startx.lasuite_socle.check
+    tasks_from: evaluate.yml
+  vars:
+    check_facts: "{{ test_good | combine({'applications': test_case.apps}) }}"
+
+- name: "Status and detail: {{ test_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - test_apps_result.status == test_case.status
+      - test_apps_result.detail is search(test_case.detail)
+    fail_msg: "{{ test_apps_result | to_json }}"
+  vars:
+    test_apps_result: "{{ check_results | selectattr('name', 'equalto', 'Argo CD Applications') | first }}"

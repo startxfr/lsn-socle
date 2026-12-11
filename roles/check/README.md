@@ -12,7 +12,7 @@ check is `FAIL`.
 | Scope | Checks |
 |---|---|
 | `cluster` | OpenShift minor (default the one of `socle_openshift.version`), cluster version Available and not Failing, cluster operators, nodes Ready, allocatable capacity (default 15 vCPU and 55 GiB, the MVP on one node, a WARN only), one default StorageClass, the router domain, the catalogs READY |
-| `day2` | the above, plus user workload monitoring, the SCC `lsn-opensearch`, the CRDs and the version each must serve (Keycloak `v2beta1`, CloudNativePG `v1`, cert-manager `v1`, OpenSearch `v1`, SuitePlatform `v1alpha1`), the Argo CD Applications Healthy and Synced, the `SuitePlatform` Available |
+| `day2` | the above, plus user workload monitoring, the SCC `lsn-opensearch`, the CRDs and the version each must serve (Keycloak `v2beta1`, CloudNativePG `v1`, cert-manager `v1`, OpenSearch `v1`, SuitePlatform `v1alpha1`), the Argo CD Applications Healthy and Synced (`OutOfSync` after a last sync that `Succeeded` is a WARN with the list), the `SuitePlatform` Available |
 
 The reads are in `gather.yml`; the judgement, in `evaluate.yml`, works on plain facts and is tested
 offline (`make test-check`).

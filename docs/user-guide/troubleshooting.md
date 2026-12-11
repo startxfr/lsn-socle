@@ -81,6 +81,8 @@ every entry starts from the message that the code prints.
 | `WARN` on user workload monitoring | Not enabled on a fresh cluster | Not a failure. It matters when you want the metrics of the apps. |
 | `WARN` on capacity | The nodes together have less than 15 vCPU and 55 GiB allocatable | The suite needs that much on a single node. Use a bigger instance type or a compact cluster. |
 | `FAIL` on a CRD, the SCC `lsn-opensearch` or the `SuitePlatform` | Day 2 is not done, or not finished | Run `gitops`, wait for the Applications, then `check` again. |
+| `WARN` on Argo CD Applications: `OutOfSync after a sync that Succeeded (a field the API server changes): <names>` | The last sync of these Applications succeeded, but the API server stores an object differently from the chart (defaulting, sorting), so Argo CD still sees a difference. Known: `lasuite-opensearch-app`, the SCC `lsn-opensearch` of `cluster-opensearch` 21.3.430 (the order of `volumes`, `userNamespaceLevel`); a chart fix is asked | Not a failure. To see which objects differ: `oc -n openshift-gitops get application <name> -o jsonpath='{range .status.resources[?(@.status!="Synced")]}{.kind}/{.name}{"\n"}{end}'`. Report a new one. |
+| `FAIL` on Argo CD Applications: `not Healthy, or not Synced after a sync that Succeeded: <names>` | An Application is not `Healthy`, or its last sync did not succeed. An Application can show `Healthy` while its sync failed: the objects it could not create are not counted | Read its last operation, as the next section says. |
 | `Invalid input: the scope is cluster or day2, ...` | The `check` playbook got another step | Use `STEP=cluster` or `STEP=day2` with `PLAYBOOK=check`, or `check-cluster` and `check` with `aws_ipi`. |
 
 ## Day 2 (B5)
@@ -93,8 +95,27 @@ every entry starts from the message that the code prints.
 | After `helm uninstall lsn-socle-argocd`, an `openshift-gitops` ArgoCD is back, with the default settings | The release owned the instance, so the uninstall deleted it; the GitOps operator then recreates a default one, without the settings of `values-lasuite-gitops.yaml` (the health checks the sync waves need) | Expected. Run `gitops` again: it takes the new instance over and restores those settings. |
 | The wait for the default Argo CD instance fails | The GitOps operator did not create `openshift-gitops` (for example, an adopted operator with the default instance disabled) | `oc -n openshift-gitops get argocd`. Report it with the Subscription of the operator. |
 | `<output dir> is outside the output root mounted from the host: its files would be lost.` | `socle_output_dir` outside `~/.local/share/lsn-socle` | As above. |
-| The step waits, then fails after about 30 minutes | Each wait is 120 tries, 15 seconds apart, so up to 30 minutes. Day 2 has several in a row (the GitOps CSV, the `ArgoCD` CRD, the ArgoCD instance, the Applications, the `SuitePlatform`): one of them did not reach its state in time | In another terminal, with the kubeconfig of the cluster: `oc get csv -A`, `oc -n openshift-gitops get applications`, `oc get suiteplatform`. The Application that is not `Healthy` and `Synced` says why. Then run `gitops` again: it adopts what is there. |
+| The step waits, then fails after about 30 minutes | Each wait is 120 tries, 15 seconds apart, so up to 30 minutes. Day 2 has several in a row (the GitOps CSV, the `ArgoCD` CRD, the ArgoCD instance, the Applications, the `SuitePlatform`): one of them did not reach its state in time | In another terminal, with the kubeconfig of the cluster: `oc get csv -A`, `oc -n openshift-gitops get applications`, `oc get suiteplatform`. For the Applications, the step prints the state of each one that is not done (see above). Then run `gitops` again: it adopts what is there. |
+| `Applications not done after the wait: <names>`, after one line per Application: its sync status, its health, `operation <phase>:` and the message of its last operation | These Applications are not `Healthy`, or their last sync did not succeed. An Application whose sync failed 10 times (the retry limit of the charts) stays `Failed` and does not sync again by itself, even when the cause is gone | Read the message: it names the object and the reason. Fix the cause, then start a new sync [that keeps its syncOptions](#start-a-new-sync-of-an-application), and run `gitops` again: it adopts what is there. |
+| `metadata.annotations: Too long: may not be more than 262144 bytes` on a `CustomResourceDefinition` | The sync applied the CRD on the client side. The charts set `ServerSideApply=true` on the Applications whose CRDs are that large; a sync started by hand without the syncOptions of the Application does not use them | Start a new sync [that keeps its syncOptions](#start-a-new-sync-of-an-application). |
 | An OpenShift GitOps operator was already on the cluster | Normal | The role adopts it and creates no second `Subscription`. |
+
+### Start a new sync of an Application
+
+A refresh does not restart a sync that failed: start a new sync operation. Give it the `syncOptions` of the Application
+(`ServerSideApply=true`, for example), or it applies on the client side. With the kubeconfig of the cluster:
+
+```sh
+app=<the Application>
+opts=$(oc -n openshift-gitops get application "$app" -o jsonpath='{.spec.syncPolicy.syncOptions}')
+echo "$opts"   # a JSON list, for example ["CreateNamespace=false","RespectIgnoreDifferences=true","ServerSideApply=true"]
+oc -n openshift-gitops patch application "$app" --type merge \
+  -p "{\"operation\":{\"initiatedBy\":{\"username\":\"$USER\"},\"sync\":{\"syncOptions\":${opts:-[]}}}}"
+```
+
+It writes only that Application's `operation`; Argo CD syncs to the revision the Application already targets. With the
+`argocd` CLI logged in, `argocd app sync openshift-gitops/<the Application>` does the same. Never sync with
+`{"operation":{"sync":{}}}` alone: it drops the syncOptions.
 
 ## Port 25 test (B6)
 

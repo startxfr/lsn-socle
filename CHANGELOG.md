@@ -6,6 +6,11 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Roles `gitops` and `check`: an Application is done when it is `Healthy` and `Synced`, or `OutOfSync` after a last
+  sync that `Succeeded` (a field the API server changes, such as the SCC `lsn-opensearch`): a WARN with the list, no
+  longer a failure. `Healthy` alone is not enough (an Application whose sync failed can show it). On a timeout, `gitops`
+  prints the sync, health and last operation of each Application not done. Troubleshooting: how to start a new sync that
+  keeps the Application's syncOptions.
 - Role `openshift_install`: `destroy-cluster` keeps `metadata.json` next to the outputs *before* the destroy (a successful
   destroy removes it, so the step failed after destroying the cluster) and then sets the installer directory aside;
   `make test-openshift-install` destroys with a fake installer. The rescue of a failed install no longer stops on a

@@ -133,7 +133,8 @@
            'name': item.metadata.name,
            'project': item.spec.project | default(''),
            'health': item.status.health.status | default('Unknown'),
-           'sync': item.status.sync.status | default('Unknown')}]}) }}
+           'sync': item.status.sync.status | default('Unknown'),
+           'phase': item.status.operationState.phase | default('')}]}) }}
   loop: "{{ check_d.apps.resources | default([]) }}"
   loop_control:
     label: "{{ item.metadata.name }}"

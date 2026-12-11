@@ -128,6 +128,27 @@
           - (check_results | selectattr('name', 'equalto', 'Argo CD Applications') | first).detail is search('none of the projects')
         quiet: true
 
+    - name: The Applications of the first real run (lsnsocle-t1, 2026-12-11)
+      ansible.builtin.include_tasks: apps-case.yml
+      loop:
+        - name: the SCC drift after a sync that Succeeded
+          apps: [{name: lasuite-opensearch-app, project: lasuite, health: Healthy, sync: OutOfSync, phase: Succeeded}]
+          status: WARN
+          detail: OutOfSync after a sync that Succeeded.*lasuite-opensearch-app
+        - name: a Healthy Application whose sync Failed (its CRDs missing)
+          apps:
+            - {name: lasuite-opensearch-app, project: lasuite, health: Healthy, sync: OutOfSync, phase: Succeeded}
+            - {name: lasuite-opensearch-operator, project: lasuite, health: Healthy, sync: OutOfSync, phase: Failed}
+          status: FAIL
+          detail: "not Synced after a sync that Succeeded: lasuite-opensearch-operator$"
+        - name: an OutOfSync Application without any operation
+          apps: [{name: lasuite-operator, project: lasuite, health: Healthy, sync: OutOfSync, phase: ""}]
+          status: FAIL
+          detail: lasuite-operator
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
     - name: Judge an OKD cluster, which has the community catalog only
       ansible.builtin.include_role:
         name: startx.lasuite_socle.check
