@@ -139,6 +139,7 @@ The suite prerequisites are written once and work on every target, starting with
 | [docs/compatibility.md](docs/compatibility.md) | Targets, versions and status of each (none run yet) |
 | [docs/glossary.md](docs/glossary.md) | The terms used here (SNO, IPI, ABI, SCC, CNPG, …) |
 | [docs/adr](docs/adr/README.md), [docs/wp](docs/wp/README.md) | Decisions and planned work |
+| [docs/reports](docs/reports/) | Reports of the work and of the real runs, for the team |
 
 ## Contributing
 
