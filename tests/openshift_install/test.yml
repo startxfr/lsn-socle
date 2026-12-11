@@ -76,7 +76,7 @@
       ansible.builtin.include_tasks: refused.yml
       loop:
         - {name: install-config over an existing cluster, vars: {openshift_install_action: install-config}, msg: already holds a cluster}
-        - {name: install over an existing cluster, vars: {openshift_install_action: install}, msg: already holds a cluster}
+        - {name: install over an existing cluster, vars: {openshift_install_action: install}, msg: running in another terminal, let it finish}
         - {name: destroy without the confirmation, vars: {openshift_install_action: destroy}, msg: openshift_install_confirm_destroy}
         - name: destroy with another name
           vars: {openshift_install_action: destroy, openshift_install_confirm_destroy: other}

@@ -1,8 +1,8 @@
 # WP-0001: OpenShift single node on AWS (IPI) and the suite prerequisites
 
-- Status: in progress (T1 to T4 and the execution environment written, not run; target 2027-01-15)
+- Status: in progress (T3 run by the user; T7 started 2026-12-11: B2 applied, the install of `lsnsocle-t1` running; target 2027-01-15)
 - Owner: lsn-socle (Claude session, coordinated by lsn-main); cloud runs by Christophe Larue
-- Created: 2026-12-10 · Updated: 2026-12-10
+- Created: 2026-12-10 · Updated: 2026-12-11
 - Related: [ADR-0002](../adr/ADR-0002-ansible-collection-layout.md), [ADR-0003](../adr/ADR-0003-opentofu-state-on-s3.md),
   [ADR-0004](../adr/ADR-0004-secrets-and-who-runs-what.md), [ADR-0005](../adr/ADR-0005-openshift-baseline-from-lsn-startx-context.md),
   lsn-startx-context [WP-0003](https://github.com/startxfr/lsn-startx-context/blob/main/docs/wp/WP-0003-openshift-platform-baseline.md)
@@ -44,20 +44,27 @@ installs and a `Suite` becomes available.
       Done 2026-12-10: `roles/tofu` calls `tofu` directly (ADR-0002), runs in
       `<output dir>/tofu/`, binds apply to the plan's SHA-256; playbook `tofu.yml`; offline
       test `make test-tofu` (plan, refused apply, refused output dir in Git), also in CI.
-- [ ] **T2b Execution environment** ([ADR-0006](../adr/ADR-0006-execution-environment-and-ansible-navigator.md),
+- [x] **T2b Execution environment** ([ADR-0006](../adr/ADR-0006-execution-environment-and-ansible-navigator.md),
       user decision of 2026-12-10, before the first run by the user). `execution-environment.yml`
       (UBI 10 minimal, Python 3.14, ansible-core 2.22, the collection and `kubernetes.core`, pinned
       OpenTofu, `oc`, `openshift-install`, AWS CLI), `ansible-navigator.yml`, `make ee-build`,
       `ee-check`, `run`, the role tests in the EE, a CI workflow that builds the EE and publishes it to
       `quay.io/startx_lsn/lsn-socle-ee` from `devel`. *(lsn-socle, 1.5 d)*
-- [ ] **T3 State bucket.** Module `state_bucket` and the bootstrap procedure; the user runs it
+      Done 2026-12-10: published from `devel`, pinned by digest in `ansible-navigator.yml` and moved
+      with `make ee-pin` after each green CI; the user's runs use it.
+- [x] **T3 State bucket.** Module `state_bucket` and the bootstrap procedure; the user runs it
       once for the STARTX lab account. *(lsn-socle 0.5 d, user run)*
       Code done 2026-12-10: module `state_bucket` (versioning, SSE-S3 or KMS, public access
       blocked, TLS only, old versions expired after 365 days, `prevent_destroy`), root
       `targets/state-bucket` (provider limited to `socle_aws.account_id`, tag
       `lsn-socle-environment`), playbook `state_bucket.yml` (steps `bootstrap-plan`,
       `bootstrap-apply`, `migrate`, then `plan` / `apply` / `output`),
-      `examples/environment.yml.example`. **Waiting for the user's run** on the lab account.
+      `examples/environment.yml.example`. **Run by the user on the lab account, 2026-12-10/11**
+      (Part A of the first-run guide, each plan reviewed before its apply): bucket
+      `startx-lsn-socle-state-lab` in eu-north-1 (7 resources), state migrated into it, then the DNS
+      zone `lsnsocle.startx.fr` with its NS delegation in `startx.fr` (2 resources; nothing else in the
+      parent zone), resolving. The first try found two gaps, fixed in 04ea846: an account ID with dashes
+      passed the dry run, and an unset `AWS_PROFILE` skipped the credential check silently.
 - [ ] **T4 Target `aws-ipi`.** OpenTofu root (DNS if the base domain zone needs it, suite S3
       buckets, CORS, IAM user and policy from `environments/openshift/s3/`); role
       `openshift_install`: pinned 4.22.z installer, `install-config.yaml` from the environment
@@ -73,6 +80,8 @@ installs and a `Suite` becomes available.
       `openshift_install_confirm_destroy=<cluster>`, `no_log` on the pull secret and the installer
       output), playbook `aws_ipi.yml` (steps plan, apply, install-config, install, destroy-cluster,
       destroy-plan, destroy-apply), offline test `make test-openshift-install`.
+      First run 2026-12-11 (T7): plan reviewed (22 to add: 3 buckets, 2 CORS, the IAM user and its
+      policy) and applied; `install-config.yaml` reviewed without its pull secret; install started.
 - [ ] **T5 `gitops` role** ([ADR-0007](../adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md),
       replaces the `prerequisites` role). Install `cluster-argocd` pinned and wait for it; create
       the Secrets Argo CD must not carry (`lasuite-s3` from local files); apply one `AppProject` and
@@ -86,6 +95,9 @@ installs and a `Suite` becomes available.
       helm-hachley: S3 release index, two passes, operator `gitops-1.22` / `v1.22.6` Automatic in
       `openshift-gitops-operator` (created by the role), `config.infra: false`, adoption of an existing
       GitOps Subscription, root = `cluster-argocd` with `values-aoa-lasuite.yaml`.
+      On the published charts 2026-12-11 (3d855ef, 5f41b9d): default `cluster-argocd` 21.3.440, whose
+      root installs `lsn-operator` v0.8.0; both passes on `values-lasuite-gitops.yaml`; takeover of the
+      operator's ArgoCD with the Helm ownership; `make test-gitops-chart` renders the published chart.
 - [ ] **T6 `check` role.** The read-only checks of `preflight.sh`, plus the cluster
       requirements of lsn-operator `compatibility.md` and the health of the Argo CD `Application`s;
       code done 2026-12-10, not run: role `check` (scopes `cluster` and `day2`, reads with `k8s_info`

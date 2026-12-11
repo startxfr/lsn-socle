@@ -2,7 +2,10 @@
 - name: Refuse to install over an existing cluster
   ansible.builtin.assert:
     that: not openshift_install_metadata.stat.exists
-    fail_msg: "{{ openshift_install_dir }} already holds a cluster (metadata.json)."
+    fail_msg: >-
+      {{ openshift_install_dir }} already holds a cluster (metadata.json). If an install step is running in
+      another terminal, let it finish: never start a second one, and never destroy it meanwhile. Otherwise
+      the cluster exists, or an install failed after it started: see troubleshooting, "The install".
     quiet: true
 
 - name: Read install-config.yaml
