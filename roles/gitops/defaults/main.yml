@@ -18,6 +18,9 @@ gitops_argocd_release: lsn-socle-argocd
 gitops_argocd_release_namespace: openshift-gitops
 # The Argo CD instance: the operator creates openshift-gitops in openshift-gitops; pass 2 takes it over.
 gitops_argocd_namespace: openshift-gitops
+# ocp or okd (the same key as the role openshift_install). OKD has no Red Hat catalog: apply is refused until the
+# OKD variants of the charts exist (WP-0002 T3, ADR-0010); render works.
+gitops_distribution: "{{ socle_openshift.distribution | default('ocp') }}"
 gitops_argocd_name: openshift-gitops
 
 # The OpenShift GitOps operator, installed by pass 1 in its own namespace (not openshift-operators: no

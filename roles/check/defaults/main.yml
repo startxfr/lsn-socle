@@ -10,6 +10,10 @@ check_kubeconfig: "{{ socle_kubeconfig | default(check_output_dir ~ '/installer/
 # The cluster.
 check_openshift_minor: "{{ (socle_openshift.version | default('4.22')).split('.')[:2] | join('.') }}"
 # Allocatable capacity of all the nodes, sized for the MVP on one node (lsn-startx-context WP-0003).
+# The nodes of the shape the environment file asks for; 0 when it names none (a cluster built by hand).
+check_expected_nodes: >-
+  {{ (socle_openshift.control_plane_replicas | int + socle_openshift.compute_replicas | default(0) | int)
+     if socle_openshift.control_plane_replicas is defined else 0 }}
 check_min_cpu: 15
 check_min_memory_gib: 55
 # OKD has the community catalog only (WP-0002).

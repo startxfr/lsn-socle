@@ -17,6 +17,7 @@ argument_specs:
       check_output_dir: {type: path, description: "Outputs of the cluster, where the report is written."}
       check_kubeconfig: {type: path, description: "Kubeconfig path (C(socle_kubeconfig)); defaults to the installer's."}
       check_openshift_minor: {type: str, description: "Expected OpenShift minor, for example C(4.22) (from C(socle_openshift.version))."}
+      check_expected_nodes: {type: int, default: 0, description: "Nodes expected: control_plane_replicas plus compute_replicas of C(socle_openshift); 0 skips."}
       check_min_cpu: {type: int, default: 15, description: Minimum allocatable vCPU of all the nodes.}
       check_min_memory_gib: {type: int, default: 55, description: "Minimum allocatable memory of all the nodes, in GiB."}
       check_catalogs: {type: list, elements: str, description: "CatalogSources of openshift-marketplace that must be READY (OKD: community-operators only)."}

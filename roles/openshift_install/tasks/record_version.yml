@@ -1,0 +1,15 @@
+---
+# What the installer is about to install: its version line and the release image with its digest (the installer
+# carries the pointer: pinning the installer pins the release, ADR-0010). Kept next to metadata.json for the audit.
+- name: Read what the installer will install
+  ansible.builtin.command:
+    argv: ["{{ openshift_install_bin }}", version]
+  register: openshift_install_recorded
+  changed_when: false
+
+- name: Keep it next to the outputs
+  ansible.builtin.copy:
+    content: |
+      {{ openshift_install_distribution }} {{ openshift_install_recorded.stdout }}
+    dest: "{{ openshift_install_output_path }}/installer-version.txt"
+    mode: "0600"

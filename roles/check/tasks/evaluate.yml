@@ -13,12 +13,18 @@
       {{ check_memory_gib | float
          + (item.memory | regex_replace('[KMGT]i?$', '') | float)
          * check_memory_units[item.memory | regex_search('[KMGT]i?$') | default('', true)] }}
-  loop: "{{ check_facts.nodes }}"
+  # Only nodes that accept pods count: a tainted control plane carries no suite pod (a node fact without
+  # the key counts; gather always sets it).
+  loop: "{{ check_facts.nodes | rejectattr('schedulable', 'equalto', false) | list }}"
   loop_control:
     label: "{{ item.name }}"
   vars:
     check_memory_units: {"": 9.313225746154785e-10, "K": 9.313225746154785e-07, "Ki": 9.5367431640625e-07,
                          "M": 0.0009313225746154785, "Mi": 0.0009765625, "G": 0.9313225746154785, "Gi": 1.0, "T": 931.3225746154785, "Ti": 1024.0}
+
+- name: Keep the nodes that accept pods
+  ansible.builtin.set_fact:
+    check_schedulable: "{{ check_facts.nodes | rejectattr('schedulable', 'equalto', false) | list }}"
 
 - name: Judge the cluster
   ansible.builtin.set_fact:
@@ -34,9 +40,18 @@
         detail: >-
           {{ 'all Available, none Degraded' if check_facts.operators_bad | length == 0
              else 'not Available or Degraded: ' ~ check_facts.operators_bad | join(', ') }}
+      # The shape the environment file asks for (control_plane_replicas + compute_replicas, 0: unknown) is the
+      # number of nodes expected; fewer is a FAIL, more a WARN. A node that does not accept pods does not count
+      # for the capacity (a compact cluster must have its three control plane nodes schedulable).
       - name: Nodes Ready
-        status: "{{ 'PASS' if (check_facts.nodes | length > 0 and check_facts.nodes | rejectattr('ready') | list | length == 0) else 'FAIL' }}"
-        detail: "{{ check_facts.nodes | selectattr('ready') | list | length }} of {{ check_facts.nodes | length }} Ready"
+        status: >-
+          {{ 'FAIL' if (check_facts.nodes | length == 0 or check_facts.nodes | rejectattr('ready') | list | length > 0
+                        or check_schedulable | length == 0 or check_facts.nodes | length < check_expected_nodes | int)
+             else ('WARN' if (check_expected_nodes | int > 0 and check_facts.nodes | length > check_expected_nodes | int
+                              or check_schedulable | length < check_facts.nodes | length) else 'PASS') }}
+        detail: >-
+          {{ check_facts.nodes | selectattr('ready') | list | length }} of {{ check_facts.nodes | length }} Ready,
+          {{ check_schedulable | length }} schedulable{{ (', ' ~ check_expected_nodes ~ ' expected') if check_expected_nodes | int > 0 else '' }}
       - name: Allocatable capacity
         status: "{{ 'PASS' if (check_cpu | float >= check_min_cpu and check_memory_gib | float >= check_min_memory_gib) else 'WARN' }}"
         detail: >-

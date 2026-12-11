@@ -9,6 +9,7 @@
         gitops_root_name: "{{ test_case.vars.gitops_root_name | default('lsn-socle-root') }}"
         gitops_project: "{{ test_case.vars.gitops_project | default('lsn-socle-root') }}"
         gitops_root_chart_version: "{{ test_case.vars.gitops_root_chart_version | default('0.0.0-test') }}"
+        gitops_distribution: "{{ test_case.vars.gitops_distribution | default('ocp') }}"
         gitops_output_dir: "{{ test_case.vars.gitops_output_dir | default(socle_output_dir) }}"
 
     - name: Not reached

@@ -12,7 +12,7 @@
       cv_available: true
       cv_failing: false
       operators_bad: []
-      nodes: [{name: n1, ready: true, cpu: 15500m, memory: 62914560Ki}]
+      nodes: [{name: n1, ready: true, schedulable: true, cpu: 15500m, memory: 62914560Ki}]
       default_storageclasses: [gp3-csi]
       apps_domain: apps.lsnsocle-test.socle.example.invalid
       catalogs: {redhat-operators: READY, certified-operators: READY, community-operators: READY}
@@ -35,7 +35,7 @@
       cv_available: true
       cv_failing: true
       operators_bad: [ingress]
-      nodes: [{name: n1, ready: false, cpu: "8", memory: 32Gi}]
+      nodes: [{name: n1, ready: false, schedulable: true, cpu: "8", memory: 32Gi}]
       default_storageclasses: []
       apps_domain: ""
       catalogs: {redhat-operators: READY, certified-operators: CONNECTING}
@@ -145,6 +145,46 @@
           apps: [{name: lasuite-operator, project: lasuite, health: Healthy, sync: OutOfSync, phase: ""}]
           status: FAIL
           detail: lasuite-operator
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
+    # A compact cluster: three control plane nodes that must accept pods (WP-0002, ADR-0010).
+    - name: The nodes of a compact cluster
+      ansible.builtin.include_tasks: nodes-case.yml
+      loop:
+        - name: three schedulable nodes
+          nodes:
+            - {name: m1, ready: true, schedulable: true, cpu: 7500m, memory: 30Gi}
+            - {name: m2, ready: true, schedulable: true, cpu: 7500m, memory: 30Gi}
+            - {name: m3, ready: true, schedulable: true, cpu: 7500m, memory: 30Gi}
+          status: PASS
+          detail: "3 of 3 Ready, 3 schedulable, 3 expected"
+          cpu: 22.5
+        - name: one node missing
+          nodes:
+            - {name: m1, ready: true, schedulable: true, cpu: 7500m, memory: 30Gi}
+            - {name: m2, ready: true, schedulable: true, cpu: 7500m, memory: 30Gi}
+          status: FAIL
+          detail: "2 of 2 Ready, 2 schedulable, 3 expected"
+          cpu: 15.0
+        - name: control plane nodes that do not accept pods
+          nodes:
+            - {name: m1, ready: true, schedulable: false, cpu: 7500m, memory: 30Gi}
+            - {name: m2, ready: true, schedulable: false, cpu: 7500m, memory: 30Gi}
+            - {name: m3, ready: true, schedulable: false, cpu: 7500m, memory: 30Gi}
+          status: FAIL
+          detail: "3 of 3 Ready, 0 schedulable, 3 expected"
+          cpu: 0.0
+        - name: a fourth node
+          nodes:
+            - {name: m1, ready: true, schedulable: true, cpu: 7500m, memory: 30Gi}
+            - {name: m2, ready: true, schedulable: true, cpu: 7500m, memory: 30Gi}
+            - {name: m3, ready: true, schedulable: true, cpu: 7500m, memory: 30Gi}
+            - {name: w1, ready: true, schedulable: true, cpu: 7500m, memory: 30Gi}
+          status: WARN
+          detail: "4 of 4 Ready, 4 schedulable, 3 expected"
+          cpu: 30.0
       loop_control:
         loop_var: test_case
         label: "{{ test_case.name }}"

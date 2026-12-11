@@ -22,6 +22,9 @@
 - name: Get the pinned installer
   ansible.builtin.include_tasks: installer.yml
 
+- name: Record the version and the release image of the installer
+  ansible.builtin.include_tasks: record_version.yml
+
 # About 40 to 60 minutes; the progress is in <installer dir>/.openshift_install.log.
 - name: Create the cluster
   block:

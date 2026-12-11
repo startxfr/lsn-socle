@@ -110,6 +110,8 @@
       {{ check_facts | combine({'nodes': check_facts.nodes + [{
            'name': item.metadata.name,
            'ready': item.status.conditions | default([]) | selectattr('type', 'equalto', 'Ready') | selectattr('status', 'equalto', 'True') | list | length > 0,
+           'schedulable': not (item.spec.unschedulable | default(false))
+                          and (item.spec.taints | default([]) | selectattr('effect', 'equalto', 'NoSchedule') | list | length == 0),
            'cpu': item.status.allocatable.cpu | default('0'),
            'memory': item.status.allocatable.memory | default('0')}]}) }}
   loop: "{{ check_r.nodes }}"

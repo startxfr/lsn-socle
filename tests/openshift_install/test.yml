@@ -155,3 +155,18 @@
           - test_destroyed_dirs.files | length == 1
           - (test_destroyed_dirs.files[0].path | basename) is match('^installer[.]destroyed-[0-9]{8}T[0-9]{6}Z$')
         quiet: true
+
+    - name: Record the version and the release image of the installer, as before an install
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: record_version.yml
+      vars:
+        openshift_install_bin: "{{ test_out }}/bin/openshift-install"
+        openshift_install_distribution: okd
+        openshift_install_output_path: "{{ test_out }}/cluster"
+
+    - name: The record names the distribution and the installer line
+      ansible.builtin.assert:
+        that:
+          - lookup('ansible.builtin.file', test_out ~ '/cluster/installer-version.txt') is match('okd openshift-install 4[.]22[.]24')
+        quiet: true

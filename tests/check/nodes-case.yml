@@ -1,0 +1,20 @@
+---
+# One case of the judgement of the nodes of a compact cluster: test_case.nodes, the expected status and detail.
+- name: "Judge: {{ test_case.name }}"
+  ansible.builtin.include_role:
+    name: startx.lasuite_socle.check
+    tasks_from: evaluate.yml
+  vars:
+    socle_openshift: {version: 4.22.24, control_plane_replicas: 3, compute_replicas: 0}
+    check_expected_nodes: 3
+    check_facts: "{{ test_good | combine({'nodes': test_case.nodes}) }}"
+
+- name: "Status, detail and capacity: {{ test_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - test_nodes_result.status == test_case.status
+      - test_nodes_result.detail | trim == test_case.detail
+      - check_cpu | float == test_case.cpu
+    fail_msg: "{{ test_nodes_result | to_json }} cpu {{ check_cpu }}"
+  vars:
+    test_nodes_result: "{{ check_results | selectattr('name', 'equalto', 'Nodes Ready') | first }}"

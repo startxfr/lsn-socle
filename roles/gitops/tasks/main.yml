@@ -18,6 +18,17 @@
       and each secret needs name, namespace and env_file.
     quiet: true
 
+# The pass 1 values install openshift-gitops-operator from redhat-operators, which OKD does not have: without
+# this refusal the role would wait 30 minutes for a CSV that never comes.
+- name: Refuse an apply on OKD until its day 2 exists
+  ansible.builtin.assert:
+    that: gitops_action != 'apply' or gitops_distribution != 'okd'
+    fail_msg: >-
+      Day 2 on OKD is not supported yet: the GitOps operator and the other Red Hat operators are not in the OKD catalogs
+      (ADR-0010, WP-0002 T3). The step render works; install the OKD cluster and run check-cluster, then wait for the OKD
+      variants of the helm-repository charts.
+    quiet: true
+
 - name: Expand the paths (a leading ~ is the host home, ADR-0006)
   ansible.builtin.set_fact:
     gitops_output_path: "{{ gitops_output_dir | regex_replace('^~(?=/|$)', gitops_home) }}"

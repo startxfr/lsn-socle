@@ -202,6 +202,7 @@
         - {name: a root named after an app, vars: {gitops_root_name: drive}, msg: must not take an app name}
         - {name: a root named like a Valkey, vars: {gitops_root_name: allinone-valkey-yhub}, msg: must not take an app name}
         - {name: the AppProject of the chart, vars: {gitops_project: lasuite}, msg: must not be lasuite}
+        - {name: apply on OKD, vars: {gitops_action: apply, gitops_distribution: okd}, msg: Day 2 on OKD is not supported yet}
         - {name: apply without a pinned root chart, vars: {gitops_action: apply, gitops_root_chart_version: ""}, msg: pinned chart versions}
         - {name: outputs inside a Git repository, vars: {gitops_output_dir: "{{ playbook_dir }}/out"}, msg: inside the Git work tree}
       loop_control:
