@@ -8,6 +8,13 @@
 - name: Get the pinned installer
   ansible.builtin.include_tasks: installer.yml
 
+# Before the destroy: a successful `openshift-install destroy cluster` removes metadata.json itself.
+- name: Keep the metadata next to the outputs, for teardown-check
+  ansible.builtin.copy:
+    src: "{{ openshift_install_dir }}/metadata.json"
+    dest: "{{ openshift_install_output_path }}/metadata.json"
+    mode: "0600"
+
 - name: Destroy the cluster
   block:
     - name: Destroy the cluster, logs in the installer directory
@@ -28,13 +35,6 @@
           - "openshift-install destroy cluster failed: run the step again (it resumes). Full log: {{ openshift_install_dir }}/.openshift_install.log"
           - "Last lines (lines that could hold a secret are left out):"
           - "{{ openshift_install_log_excerpt }}"
-
-- name: Keep the metadata next to the outputs, for teardown-check
-  ansible.builtin.copy:
-    src: "{{ openshift_install_dir }}/metadata.json"
-    dest: "{{ openshift_install_output_path }}/metadata.json"
-    mode: "0600"
-  failed_when: false
 
 - name: Set the installer directory aside, so that the same name can be installed again
   ansible.builtin.command:

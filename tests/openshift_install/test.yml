@@ -1,6 +1,6 @@
 ---
 # Offline test of the role openshift_install (make test-openshift-install): only the steps that call
-# no cloud and download nothing - install-config and the refusals. Fake inputs in a temporary directory.
+# no cloud and download nothing - install-config, the refusals, and destroy-cluster with a fake installer. Fake inputs in a temporary directory.
 - name: Test the role openshift_install
   hosts: localhost
   connection: local
@@ -108,4 +108,50 @@
           - test_compact.compute[0].replicas == 0
           - test_compact.controlPlane.platform.aws.type == 'm6i.2xlarge'
           - test_compact.controlPlane.platform.aws.rootVolume.size == 150
+        quiet: true
+
+    # destroy-cluster with a fake installer first on the PATH. Like the real one, a successful
+    # `destroy cluster` removes metadata.json: the step must still keep it next to the outputs and succeed.
+    - name: Create the directory of the fake installer
+      ansible.builtin.file:
+        path: "{{ test_out }}/bin"
+        state: directory
+        mode: "0700"
+
+    - name: Create the fake installer
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/bin/openshift-install"
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          case "$1" in
+            version) echo "openshift-install 4.22.24" ;;
+            destroy) rm -f "$4/metadata.json"; echo "destroyed" > "$4/.openshift_install.log" ;;
+            *) exit 1 ;;
+          esac
+
+    - name: Destroy the pretended cluster with the fake installer
+      environment:
+        PATH: "{{ test_out }}/bin:{{ ansible_env.PATH | default(lookup('env', 'PATH')) }}"
+      block:
+        - name: Run the step destroy-cluster
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.openshift_install
+          vars:
+            openshift_install_action: destroy
+            openshift_install_confirm_destroy: lsnsocle-test
+
+    - name: Read what the destroy left
+      ansible.builtin.find:
+        paths: "{{ test_out }}/cluster"
+        patterns: "installer*"
+        file_type: directory
+      register: test_destroyed_dirs
+
+    - name: The metadata is kept, the installer directory is set aside
+      ansible.builtin.assert:
+        that:
+          - (lookup('ansible.builtin.file', test_out ~ '/cluster/metadata.json') | from_json).infraID == 'lsnsocle-test-abcde'
+          - test_destroyed_dirs.files | length == 1
+          - (test_destroyed_dirs.files[0].path | basename) is match('^installer[.]destroyed-[0-9]{8}T[0-9]{6}Z$')
         quiet: true

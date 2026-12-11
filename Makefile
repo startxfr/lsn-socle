@@ -166,7 +166,7 @@ test-tofu: ## Offline test of the role tofu in the EE (plan and apply of a root 
 	$(NAVIGATOR_TEST) tests/tofu/test.yml
 
 .PHONY: test-openshift-install
-test-openshift-install: ## Offline test of the role openshift_install in the EE (install-config and refusals)
+test-openshift-install: ## Offline test of the role openshift_install in the EE (install-config, refusals, destroy with a fake installer)
 	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_TEST) tests/openshift_install/test.yml
 	$(NAVIGATOR_TEST) tests/openshift_install/okd.yml

@@ -6,6 +6,10 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `openshift_install`: `destroy-cluster` keeps `metadata.json` next to the outputs *before* the destroy (a successful
+  destroy removes it, so the step failed after destroying the cluster) and then sets the installer directory aside;
+  `make test-openshift-install` destroys with a fake installer. The rescue of a failed install no longer stops on a
+  missing `metadata.json`.
 - Role `gitops`: default `cluster-argocd` 21.3.467, whose root installs `lsn-operator` v0.8.1 (security fix).
 - Role `gitops`: default `cluster-argocd` 21.3.440, whose root installs `lsn-operator` v0.8.0 (`cluster-lasuite` 21.3.439).
 - Role `gitops` on the published charts (tag 21.3.438): default `cluster-argocd` 21.3.438; both passes install
