@@ -3,6 +3,7 @@
 - Status: draft (target 2027-02-19, two weeks before the lsn-operator `v0.12` gate of 2027-03-05)
 - Owner: lsn-socle (Claude session, coordinated by lsn-main); cloud runs by Christophe Larue
 - Created: 2026-12-10 · Updated: 2026-12-10 (refined: reuse, new work, decisions)
+- Design: [ADR-0010](../adr/ADR-0010-compact-cluster-and-okd-on-aws.md) (2026-12-12): sizing, cost, sourcing, and what is not known.
 - Related: [WP-0001](WP-0001-aws-ipi-sno-and-prerequisites.md), [ADR-0005](../adr/ADR-0005-openshift-baseline-from-lsn-startx-context.md),
   [ADR-0007](../adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md),
   lsn-startx-context [WP-0012](https://github.com/startxfr/lsn-startx-context/blob/main/docs/wp/WP-0012-openshift-baseline-compact-okd.md)
@@ -104,6 +105,10 @@ the WP-0003 figures of the single node):
       (client CIDR /24 to /32 only, on the command line), `port25-read`, `port25-delete` of
       `aws_ipi.yml`; offline tests. Left: the run by the user.
 - [ ] T7 ODF and an `ObjectBucketClaim`, if T5 keeps ODF (lsn-operator WP-0009).
+- [x] T3a Guards for the OKD day 2 (2026-12-12, offline): `gitops apply` refused on OKD, with a test; `check` expects the
+      nodes of the shape and counts only schedulable ones; the installer's release image is recorded. The charts (T3) wait for
+      the catalog listing of the OKD run (ADR-0010).
+- [ ] T3b The OKD run, first action: `oc get packagemanifest -n openshift-marketplace` (read-only), recorded in ADR-0010.
 - [ ] T8 The compatibility page: the OKD and compact rows, with their dates.
 
 ## Done criteria

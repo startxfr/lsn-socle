@@ -110,6 +110,8 @@ See [How a playbook runs](#how-a-playbook-runs) and [The steps](#the-steps).
 | `compact` | 3 × `m6i.2xlarge`, schedulable | none | 150 GiB gp3, 6000 IOPS |
 | `standard` | 3 × `m6i.xlarge` | `m6i.2xlarge` | 150 GiB gp3, 3000 IOPS |
 
+The sizes of `compact` are an estimate until its first run ([ADR-0010](adr/ADR-0010-compact-cluster-and-okd-on-aws.md)): after the day 2, read `oc describe nodes | grep -A8 'Allocated resources'`; if the CPU requests of the cluster pass 85% of what is allocatable, set `instance_type: m6i.4xlarge`. When the file gives `control_plane_replicas`, `check` expects that many nodes in all (`control_plane_replicas` plus `compute_replicas`), counts only the nodes that accept pods for the capacity, and fails when none does.
+
 ### The inputs that are files
 
 | Key | Required | Meaning |
@@ -136,7 +138,7 @@ it in `~/.config/lsn/secrets/` ([ADR-0004](adr/ADR-0004-secrets-and-who-runs-wha
 
 ### Day 2 (Argo CD)
 
-Day 2 on OpenShift and OKD goes through the role `gitops`
+Day 2 on OpenShift goes through the role `gitops` (on OKD, `render` works and `apply` is refused until the OKD variants of the charts exist: [ADR-0010](adr/ADR-0010-compact-cluster-and-okd-on-aws.md))
 ([ADR-0007](adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)): `lsn-socle` installs Argo CD and one root
 `Application`, and Argo CD installs the operators and `lsn-operator` from the charts of the STARTX helm-repository.
 The block `socle_gitops` is optional for the other playbooks. The defaults follow the charts published with tag 21.3.467

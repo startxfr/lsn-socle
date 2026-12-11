@@ -6,6 +6,9 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Compact cluster and OKD (ADR-0010, proposed): `check` expects the nodes of the shape (fewer is a FAIL, more a WARN) and counts only
+  the nodes that accept pods; `gitops` refuses `apply` on OKD (its day 2 needs the OKD variants of the charts) instead of
+  waiting 30 minutes for a CSV; `install` records the installer's version and release image in `installer-version.txt`.
 - Role `teardown_check`: an EC2 resource that the tagging index still lists but that EC2 no longer knows (`describe-tags`)
   is not a leftover; the detail names it. Found at the first teardown: a deleted VPC endpoint stayed listed for hours.
 - Role `gitops` (ADR-0009, proposed): the rights Argo CD needs for La Suite, by kind, applied before the root
