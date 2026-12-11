@@ -35,7 +35,8 @@ in all) is the allocatable capacity of a `m6i.4xlarge` with headroom, not a requ
 Platform requests on a 3-node control plane are **not known**: the 9 to 10 vCPU is my estimate, the SNO figure of
 about 6 is also an estimate. They are measured at the first run, by the user, read-only:
 `oc describe nodes | grep -A8 'Allocated resources'`. If the CPU requests of the whole cluster pass 85% of the
-allocatable once the `Suite` is `Available`, move to the `m6i.4xlarge` row. This is the first test of this ADR.
+allocatable once the `Suite` is `Available`, move to the `m6i.4xlarge` row. The 85% is a rule of thumb (accepted by
+lsn-main as a technical rule, 2026-12-12), not a measured limit: it leaves room for the pods that restart together. This is the first test of this ADR.
 
 **Per node.** WP-0003 gives requests per component, not per pod. The largest component is Messages (about 2.5 vCPU
 and 5 GiB, spread over several pods) and the largest memory ask of one component is the file scanner (about 3 GiB).
