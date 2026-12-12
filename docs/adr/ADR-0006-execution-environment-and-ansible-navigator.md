@@ -44,7 +44,11 @@ with podman, and ansible-navigator handles the mounts, the environment and the o
   providers are not baked in either: `tofu init` downloads them as the committed lock files say.
 - **ansible-navigator** ([ansible-navigator.yml](../../ansible-navigator.yml)): mode `stdout`, the EE
   image, pull policy `missing`, **playbook artifacts off** (they hold task results), the log in
-  `~/.cache/lsn-socle/` (never in the repository), no SELinux relabelling of host files,
+  `~/.cache/lsn-socle/` (never in the repository), no SELinux relabelling of host files (`--security-opt=label=disable`:
+  a deliberate trade-off, kept after the review of 2026-12-12. A `:z` relabel of the lab AWS directory alone would not
+  be enough: the outputs, the cache, the secrets, the kubeconfig and the environment file are host directories of the
+  user too, and relabelling them changes labels that other tools rely on. No other container option is set: the
+  container is not privileged, and its inputs are read-only),
   `AWS_PROFILE` and `AWS_REGION` passed through.
 - **`make run PLAYBOOK=... ENV=... STEP=... [SHA=...]`** is the entry point for a person. It mounts, at
   the same absolute paths so that printed paths stay valid on the host:
