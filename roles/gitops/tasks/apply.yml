@@ -60,9 +60,7 @@
     release_name: "{{ gitops_argocd_release }}"
     release_namespace: "{{ gitops_argocd_release_namespace }}"
     create_namespace: true
-    chart_repo_url: "{{ gitops_chart_repo_url }}"
-    chart_ref: "{{ gitops_argocd_chart }}"
-    chart_version: "{{ gitops_argocd_chart_version }}"
+    chart_ref: "{{ gitops_verified_chart }}"
     values_files:
       - "{{ gitops_values_file_stat.stat.path }}"
     release_values: "{{ gitops_helm_pass1 }}"
@@ -129,9 +127,7 @@
     kubeconfig: "{{ gitops_kubeconfig_path }}"
     release_name: "{{ gitops_argocd_release }}"
     release_namespace: "{{ gitops_argocd_release_namespace }}"
-    chart_repo_url: "{{ gitops_chart_repo_url }}"
-    chart_ref: "{{ gitops_argocd_chart }}"
-    chart_version: "{{ gitops_argocd_chart_version }}"
+    chart_ref: "{{ gitops_verified_chart }}"
     values_files:
       - "{{ gitops_values_file_stat.stat.path }}"
     release_values: "{{ gitops_helm_pass2 }}"

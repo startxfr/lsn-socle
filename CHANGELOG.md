@@ -6,6 +6,9 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `gitops`: both Helm passes install the archive that was verified (`chart_ref` is that file, no repository URL), so a chart uploaded
+  again between the verification and the install cannot get in; `make test-gitops` fails if an install task names a repository, and
+  `make test-gitops-chart` renders the chart unpacked from the verified archive instead of pulling its own copy.
 - Role `gitops` (ADR-0009, lsn-security R2): `apply` verifies the provenance of every chart before anything is applied. The chart of the two
   passes, the root and each chart the root renders are pulled with `helm pull --verify` against a keyring that holds the one
   pinned "Startx DevTeam" key (shipped in the role, fingerprint pinned), and any failure stops the step; the verified archive is the one

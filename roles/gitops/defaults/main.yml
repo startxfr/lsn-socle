@@ -21,6 +21,9 @@ gitops_argocd_release: lsn-socle-argocd
 # fingerprint, computed from that file. A repository signed with another key sets both (socle_gitops.chart_key_file and
 # chart_key_fingerprint); there is no way to switch the verification off.
 gitops_chart_key_file: "{{ socle_gitops.chart_key_file | default(role_path ~ '/files/startx-helm-repository.asc') }}"
+# The archive that verify_charts.yml verified: Helm installs THAT file (no chart_repo_url, so no second download), the
+# values file comes from the same archive unpacked.
+gitops_verified_chart: "{{ gitops_output_path }}/gitops/verified/{{ gitops_argocd_chart }}-{{ gitops_argocd_chart_version }}.tgz"
 gitops_chart_key_default_fingerprint: FAC998719FEFFB2E03E119EE0F36B25015D3A34D # gitleaks:allow (a public key fingerprint)
 gitops_chart_key_fingerprint: "{{ socle_gitops.chart_key_fingerprint | default(gitops_chart_key_default_fingerprint) }}"
 gitops_argocd_release_namespace: openshift-gitops

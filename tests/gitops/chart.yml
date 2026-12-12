@@ -40,21 +40,67 @@
       ansible.builtin.set_fact:
         test_root: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/gitops/root-application.yaml') | from_yaml }}"
 
-    - name: Set the chart under test
+    # Provenance (ADR-0009, lsn-security R2): the verifier of the role, as apply runs it. It pulls the chart of the two passes,
+    # the root and each child chart with `helm pull --verify` against the one pinned key; the coverage below reuses those
+    # verified archives (it pulls nothing else). Everything below renders the chart that the role unpacked from the verified archive.
+    - name: Pull and verify every chart, then unpack the one of the two passes, as the role does
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: verify_charts.yml
+        public: true
+      vars:
+        gitops_output_path: "{{ test_out }}/cluster"
+        gitops_chart_key_file: "{{ test_key }}"
+
+    - name: The chart of the two passes was unpacked from the verified archive, with the values file of both passes
+      ansible.builtin.stat:
+        path: "{{ test_out }}/cluster/gitops/charts/{{ gitops_argocd_chart_version }}/{{ gitops_argocd_chart }}/values-lasuite-gitops.yaml"
+      register: test_unpacked
+      failed_when: not test_unpacked.stat.exists
+
+    - name: The root and its five child charts are verified, with the pinned key
+      vars:
+        test_charts: "{{ gitops_verified.stdout | from_json | map(attribute='chart') | sort | list }}"
+      ansible.builtin.assert:
+        that:
+          - test_charts == ['cluster-argocd', 'cluster-certmanager', 'cluster-cloudnativedb', 'cluster-lasuite', 'cluster-opensearch', 'cluster-rhbk']
+          - gitops_chart_key_fingerprint == 'FAC998719FEFFB2E03E119EE0F36B25015D3A34D'  # gitleaks:allow (a public key fingerprint)
+        fail_msg: "{{ gitops_verified.stdout }}"
+
+    - name: The verifier refuses another fingerprint, and a key file that is not the pinned one
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/../../roles/gitops/files/verify_charts.py"
+          - "{{ item.key_file }}"
+          - "{{ item.fingerprint }}"
+          - "{{ test_out }}/cluster/gitops/root-application.yaml"
+          - "{{ test_out }}/refused-{{ item.name }}"
+      loop:
+        - {name: fingerprint, key_file: "{{ test_key }}", fingerprint: "{{ 'A' * 40 }}"}
+        - name: otherkey
+          key_file: "{{ test_redhat_key }}"
+          fingerprint: "{{ gitops_chart_key_fingerprint }}"
+        - name: unrelatedpin
+          key_file: "{{ test_redhat_key }}"
+          fingerprint: 567E347AD0044ADE55BA8A5F199E2F91FD431D51
+      loop_control:
+        label: "{{ item.name }}"
+      register: test_refused
+      changed_when: false
+      failed_when: false
+
+    - name: Each of them was refused
+      ansible.builtin.assert:
+        that:
+          - test_refused.results | map(attribute='rc') | list == [1, 1, 1]
+          - test_refused.results | map(attribute='stderr') | select('search', '^refused:') | list | length == 3
+        fail_msg: "{{ test_refused.results | map(attribute='stderr') | list }}"
+
+    - name: Set the chart under test, the one unpacked from the verified archive (no other download)
       ansible.builtin.set_fact:
         test_version: "{{ test_root.spec.source.targetRevision }}"
-        test_chart: "{{ test_out }}/pull/{{ test_root.spec.source.chart }}"
-
-    - name: Start from an empty pull directory
-      ansible.builtin.file:
-        path: "{{ test_out }}/pull"
-        state: absent
-
-    - name: Pull the pinned chart (read-only, public)
-      ansible.builtin.command:
-        argv: [helm, pull, "{{ test_root.spec.source.chart }}", --repo, "{{ test_root.spec.source.repoURL }}",
-               --version, "{{ test_version }}", --untar, --untardir, "{{ test_out }}/pull"]
-      changed_when: true
+        test_chart: "{{ test_out }}/cluster/gitops/charts/{{ test_root.spec.source.targetRevision }}/{{ test_root.spec.source.chart }}"
 
     - name: Write the values the role passes
       ansible.builtin.copy:
@@ -140,63 +186,6 @@
                 'namespaced': gitops_rights_namespaced} | to_json }}
       loop_control:
         label: "{{ item.key }}"
-
-    # Provenance (ADR-0009, lsn-security R2): the verifier of the role, as apply runs it. It pulls the chart of the two passes,
-    # the root and each child chart with `helm pull --verify` against the one pinned key; the coverage below reuses those
-    # verified archives (it pulls nothing else).
-    - name: Pull and verify every chart, then unpack the one of the two passes, as the role does
-      ansible.builtin.include_role:
-        name: startx.lasuite_socle.gitops
-        tasks_from: verify_charts.yml
-        public: true
-      vars:
-        gitops_output_path: "{{ test_out }}/cluster"
-        gitops_chart_key_file: "{{ test_key }}"
-
-    - name: The chart of the two passes was unpacked from the verified archive, with the values file of both passes
-      ansible.builtin.stat:
-        path: "{{ test_out }}/cluster/gitops/charts/{{ gitops_argocd_chart_version }}/{{ gitops_argocd_chart }}/values-lasuite-gitops.yaml"
-      register: test_unpacked
-      failed_when: not test_unpacked.stat.exists
-
-    - name: The root and its five child charts are verified, with the pinned key
-      vars:
-        test_charts: "{{ gitops_verified.stdout | from_json | map(attribute='chart') | sort | list }}"
-      ansible.builtin.assert:
-        that:
-          - test_charts == ['cluster-argocd', 'cluster-certmanager', 'cluster-cloudnativedb', 'cluster-lasuite', 'cluster-opensearch', 'cluster-rhbk']
-          - gitops_chart_key_fingerprint == 'FAC998719FEFFB2E03E119EE0F36B25015D3A34D'  # gitleaks:allow (a public key fingerprint)
-        fail_msg: "{{ gitops_verified.stdout }}"
-
-    - name: The verifier refuses another fingerprint, and a key file that is not the pinned one
-      ansible.builtin.command:
-        argv:
-          - "{{ ansible_playbook_python }}"
-          - "{{ playbook_dir }}/../../roles/gitops/files/verify_charts.py"
-          - "{{ item.key_file }}"
-          - "{{ item.fingerprint }}"
-          - "{{ test_out }}/cluster/gitops/root-application.yaml"
-          - "{{ test_out }}/refused-{{ item.name }}"
-      loop:
-        - {name: fingerprint, key_file: "{{ test_key }}", fingerprint: "{{ 'A' * 40 }}"}
-        - name: otherkey
-          key_file: "{{ test_redhat_key }}"
-          fingerprint: "{{ gitops_chart_key_fingerprint }}"
-        - name: unrelatedpin
-          key_file: "{{ test_redhat_key }}"
-          fingerprint: 567E347AD0044ADE55BA8A5F199E2F91FD431D51
-      loop_control:
-        label: "{{ item.name }}"
-      register: test_refused
-      changed_when: false
-      failed_when: false
-
-    - name: Each of them was refused
-      ansible.builtin.assert:
-        that:
-          - test_refused.results | map(attribute='rc') | list == [1, 1, 1]
-          - test_refused.results | map(attribute='stderr') | select('search', '^refused:') | list | length == 3
-        fail_msg: "{{ test_refused.results | map(attribute='stderr') | list }}"
 
     - name: Render every child Application and list what Argo CD may not write (uses the verified archives)
       ansible.builtin.command:

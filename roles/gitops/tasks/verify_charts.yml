@@ -32,6 +32,6 @@
 
 - name: Unpack the verified chart, for the values file it ships
   ansible.builtin.unarchive:
-    src: "{{ gitops_output_path }}/gitops/verified/{{ gitops_argocd_chart }}-{{ gitops_argocd_chart_version }}.tgz"
+    src: "{{ gitops_verified_chart }}"
     dest: "{{ gitops_output_path }}/gitops/charts/{{ gitops_argocd_chart_version }}"
     remote_src: true

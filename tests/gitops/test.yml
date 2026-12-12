@@ -253,3 +253,17 @@
       ansible.builtin.assert:
         that: gitops_apps_pending == [] and gitops_apps_drift == []
         quiet: true
+
+    # lsn-main review of 1ed8937: the chart that Helm installs is the file that was verified, not a second download.
+    # Read as text (the tasks hold {{ }} that a parsed copy would have templated).
+    - name: Helm installs the verified archive, never a repository
+      vars:
+        test_apply: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/apply.yml') }}"
+      ansible.builtin.assert:
+        that:
+          - "test_apply | regex_findall('^  kubernetes[.]core[.]helm[:]', multiline=True) | length == 2"
+          - "test_apply | regex_findall('^    chart_ref[:] .[{][{] gitops_verified_chart [}][}].', multiline=True) | length == 2"
+          - "test_apply | regex_findall('^    chart_repo_url[:]', multiline=True) | length == 0"
+          - "test_apply | regex_findall('^    chart_version[:]', multiline=True) | length == 0"
+          - "'helm_pull' not in test_apply"
+        fail_msg: the Helm tasks of apply.yml must install gitops_verified_chart and name no repository

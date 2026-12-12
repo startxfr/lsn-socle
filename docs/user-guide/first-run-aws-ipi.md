@@ -91,7 +91,9 @@ message if `config` is not there. Create it once, by hand, with the lab profile 
 2. `config`: copy from `~/.aws/config` the block of the lab profile (`[profile <name>]`, or `[default]`) and, for an SSO
    profile, the `[sso-session <name>]` block it names. Nothing else.
 3. Only for a profile of static keys: `credentials`, with the one block of that profile copied from
-   `~/.aws/credentials`, then `chmod 600` on it. An SSO profile needs no `credentials` file.
+   `~/.aws/credentials`, then `chmod 600` on it. An SSO profile needs no `credentials` file. `make run` still requires
+   `config` to exist, so a static-key profile that lives only in `credentials` gets a `config` with just its section
+   (`[default]` or `[profile <name>]`, and a `region = ...` line if you want one): an empty section is enough.
 4. For an SSO profile, log in with the lab files, so that the cache is filled:
    `AWS_CONFIG_FILE=~/.config/lsn/aws/config aws sso login --profile <lab profile>`.
 

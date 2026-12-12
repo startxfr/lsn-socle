@@ -34,7 +34,7 @@ All options: [meta/argument_specs.yml](meta/argument_specs.yml).
 Before anything is applied, `apply` runs `files/verify_charts.py`: the chart of the two passes, the root chart and every chart
 the root renders are pulled with `helm pull --verify` against a keyring that holds one key, the "Startx DevTeam" key of the
 helm-repository (`files/startx-helm-repository.asc`, fingerprint pinned in `gitops_chart_key_fingerprint`), and any failure
-stops the step. The verified archive is the one unpacked. It proves what is pinned at that moment, not a later re-sync: Argo CD
+stops the step. The verified archive is the one that Helm installs for both passes (`chart_ref` is that file, no repository, so no second download) and the one unpacked for the values file; `make test-gitops` fails if an install task names a repository again. It proves what is pinned at that moment, not a later re-sync: Argo CD
 fetches without verifying, and the signature does not protect against a compromise of the machine that holds the key.
 
 ## The rights of Argo CD ([ADR-0009](../../docs/adr/ADR-0009-argo-cd-rights-for-la-suite.md))
