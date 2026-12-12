@@ -1,0 +1,57 @@
+# Releases of the collection (ADR-0008, docs/releasing.md). Included by the Makefile.
+
+##@ Release
+
+# The version of the release is the one of galaxy.yml; the tag is v$(VERSION).
+VERSION          := $(shell sed -n 's/^version: *//p' galaxy.yml)
+TOOLS_BIN        ?= $(HOME)/.local/share/lsn-socle/tools/bin
+GIT_CLIFF_VERSION ?= 2.14.2
+GIT_CLIFF        ?= $(TOOLS_BIN)/git-cliff
+GIT_CLIFF_ARCHIVE = git-cliff-$(GIT_CLIFF_VERSION)-x86_64-unknown-linux-gnu.tar.gz
+# SHA-512 of that archive for 2.14.2, kept here: a checksum file downloaded from the same release protects the transport only.
+# Taken from the .sha512 file of the release on 2026-12-12; change both lines together.
+GIT_CLIFF_SHA512 ?= 26d1f7c8ea2400f2ccb0b2e7f321635f600b583bf4cd1f7afaa5e8c24068ad1088a2504e0a4d9f4333d4bb20a80329327d9462634343ee3af91e1a7fbdc6f18a
+COLLECTION_TARBALL = $(BUILD_DIR)/startx-lasuite_socle-$(VERSION).tar.gz
+
+.PHONY: git-cliff
+git-cliff: $(GIT_CLIFF) ## Download git-cliff (linux x86_64) outside the repository, checking its pinned SHA-512
+$(GIT_CLIFF):
+	mkdir -p $(TOOLS_BIN)
+	cd $(TOOLS_BIN) && curl -sSfLO https://github.com/orhun/git-cliff/releases/download/v$(GIT_CLIFF_VERSION)/$(GIT_CLIFF_ARCHIVE)
+	cd $(TOOLS_BIN) && echo '$(GIT_CLIFF_SHA512)  $(GIT_CLIFF_ARCHIVE)' | sha512sum -c -
+	tar -xzOf $(TOOLS_BIN)/$(GIT_CLIFF_ARCHIVE) git-cliff-$(GIT_CLIFF_VERSION)/git-cliff > $(GIT_CLIFF)
+	chmod +x $(GIT_CLIFF)
+	rm -f $(TOOLS_BIN)/$(GIT_CLIFF_ARCHIVE)
+
+# changelog adds the section of v$(VERSION) on top of CHANGELOG.md and never rewrites a released
+# section. Release candidates are folded into the final (ignore_tags in cliff.toml), so the sections
+# of the earlier release candidates of that version are removed. The range starts at the last tag that
+# is not a release candidate, or at the first commit for the first release. Write the opening note of
+# the section by hand after this target.
+CHANGELOG_BASE = $(firstword $(subst -, ,$(VERSION)))
+CHANGELOG_FROM = $(shell git describe --tags --abbrev=0 --exclude '*-rc.*' 2>/dev/null)
+.PHONY: changelog
+changelog: git-cliff ## Add the section of v<version of galaxy.yml> to CHANGELOG.md (release-prep commit)
+	@! grep -q '^## \[$(VERSION)\]' CHANGELOG.md || { echo "CHANGELOG.md already has a section $(VERSION)"; exit 1; }
+	$(GIT_CLIFF) $(if $(CHANGELOG_FROM),$(CHANGELOG_FROM)..HEAD) --tag v$(VERSION) --prepend CHANGELOG.md
+	awk -v rc='## [$(CHANGELOG_BASE)-rc.' -v keep='## [$(VERSION)]' \
+		'/^## \[/ { skip = index($$0, rc) == 1 && index($$0, keep) != 1 } !skip' CHANGELOG.md > CHANGELOG.md.tmp
+	mv CHANGELOG.md.tmp CHANGELOG.md
+
+# release-check is what the release workflow checks before it publishes anything, run on the commit to
+# tag: the CHANGELOG section, and an image pinned in ansible-navigator.yml whose collection is exactly the
+# one of this tree (the shipped bits are the tested bits: nothing is rebuilt). The collection is built from
+# the tree inside that image, and the checksums of its FILES.json are compared with those of the
+# collection installed in the image. Read-only; pulls the image.
+.PHONY: release-check
+release-check: ## Check that HEAD can be tagged v<version>: CHANGELOG section, pinned image holding this tree's collection
+	@grep -q '^## \[$(VERSION)\]' CHANGELOG.md || { echo "CHANGELOG.md has no section $(VERSION): make changelog" >&2; exit 1; }
+	@case "$(EE_PUBLISHED)" in *@sha256:*) ;; *) echo "ansible-navigator.yml does not pin an image by digest" >&2; exit 1 ;; esac
+	$(ENGINE) pull -q $(EE_PUBLISHED) >/dev/null
+	$(ENGINE) run --rm --user 0 -v "$(CURDIR):/src:ro,Z" --entrypoint sh $(EE_PUBLISHED) /src/ee/release-check.sh $(VERSION)
+
+.PHONY: collection-build
+collection-build: ## Build the collection tarball in build/ (what a release attaches)
+	mkdir -p $(BUILD_DIR)
+	ansible-galaxy collection build --force --output-path $(BUILD_DIR) .
+	@test -f $(COLLECTION_TARBALL) && echo "built: $(COLLECTION_TARBALL)"

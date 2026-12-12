@@ -35,6 +35,8 @@ build_ignore:
   - ee
   - execution-environment.yml
   - Makefile
+  - release.mk
+  - cliff.toml
   - requirements-dev.txt
   - "*.tar.gz"
   - "**/.terraform"

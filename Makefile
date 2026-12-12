@@ -204,3 +204,5 @@ test: test-tofu test-openshift-install test-gitops test-check test-lb test-teard
 clean: ## Remove build/, .ansible/ and the .terraform folders of extensions/tofu
 	rm -rf $(BUILD_DIR) .ansible
 	find extensions -type d -name .terraform -prune -exec rm -rf {} + 2>/dev/null || true
+
+include release.mk
