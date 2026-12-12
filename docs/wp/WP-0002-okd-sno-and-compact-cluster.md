@@ -102,6 +102,8 @@ the WP-0003 figures of the single node):
       with the read of the ClusterRole of the community Argo CD operator before ADR-0009 is extended to OKD.
       Three rules from lsn-security: the upstream CNPG archive is verified before it is packed, the three community operators
       are `Manual` with a pinned startingCSV (the role approves only the pinned plan), and tag-referenced images are a recorded gap.
+      The role approves the first InstallPlan only under five conditions (exact CSV set, first install, our Subscription and
+      catalog, bundle digest, resourceVersion precondition), each refusal with an offline test (lsn-main chose this, 2026-12-12).
 - [ ] T4 OKD single-node run by the user: `aws_ipi.yml` with `distribution: okd`, `gitops`, `check`,
       lsn-operator installed and a `Suite` available, Keycloak and cert-manager tested; teardown.
       *(user, about 0.5 d)*

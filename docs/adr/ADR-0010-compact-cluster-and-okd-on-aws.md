@@ -215,7 +215,16 @@ version that carries it is to be pinned by helm-hachley, not by me (*to check* a
    keeps `Automatic` for GitOps (a Red Hat-signed catalog); that does not carry over. Consequence for the role: the first
    InstallPlan also waits for approval, so pass 1 on OKD needs a task that approves **only** the InstallPlan whose
    `clusterServiceVersionNames` is the pinned CSV, and refuses any other plan with its name in the message (the plan of an
-   upgrade stays unapproved). That task and its offline test come with T3.
+   upgrade stays unapproved). That task and its offline test come with T3, with these conditions (lsn-security), each refusal tested offline:
+   - `spec.clusterServiceVersionNames` of the plan is **exactly** the expected set: the pinned CSV, or the pinned CSVs when
+     several Subscriptions share the namespace. A plan that drags in an extra CSV (an OLM dependency) is refused and named;
+   - it is the first install: no CSV of that package already in the namespace, else it is an upgrade and stays the user's;
+   - the plan belongs to our Subscription in the expected namespace and comes from the expected CatalogSource
+     (`community-operators` in `openshift-marketplace`);
+   - better: `status.bundleLookups[].path`, the bundle image, pinned **by digest** next to the startingCSV, so the bundle behind
+     the CSV name is the one that was read (the digest is read at the next OKD run with the packagemanifest);
+   - the approval is a patch with a `resourceVersion` precondition: it approves the plan that was checked, not whatever
+     is there by then.
 3. *Images by digest or by tag.* The community CSVs may reference their images by tag. The `relatedImages` and the
    `spec.install` deployments of the three CSVs are **to read** at the next OKD cluster, with the packagemanifest read; if
    they use tags, that is a **known gap of the OKD path**: the image under a tag can change with no change on our side. It
