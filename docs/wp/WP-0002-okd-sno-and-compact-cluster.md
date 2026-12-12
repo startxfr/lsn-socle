@@ -93,6 +93,13 @@ the WP-0003 figures of the single node):
 - [x] T2 OKD in `check` (new 2). *(lsn-socle, 0.25 d)* Done 2026-12-10: on OKD only
       `community-operators` is expected.
 - [ ] T3 Day 2 on OKD (new 3): charts by helm-hachley, then the `gitops` role. *(helm-hachley; lsn-socle 1 d)*
+      Read on the first OKD run (2026-12-12): `community-operators` is the only catalog; `argocd-operator` (alpha),
+      `cert-manager` (candidate, stable) and `keycloak-operator` (alpha, candidate, fast) exist, **CloudNativePG does
+      not**. Analysis and the variant of each building block: [ADR-0010](../adr/ADR-0010-compact-cluster-and-okd-on-aws.md),
+      section "OKD day 2". Order: (1) read the CSV, install modes and CRD versions of the three packages (free, on the next OKD
+      cluster); (2) helm-hachley: an OKD values file for the Argo CD pass 1 and 2 and for the root, and CloudNativePG packed as a
+      dependency of the signed `cluster-cloudnativedb`; (3) the role: distribution defaults, the refusal goes; (4) a day 2 run on OKD,
+      with the read of the ClusterRole of the community Argo CD operator before ADR-0009 is extended to OKD.
 - [ ] T4 OKD single-node run by the user: `aws_ipi.yml` with `distribution: okd`, `gitops`, `check`,
       lsn-operator installed and a `Suite` available, Keycloak and cert-manager tested; teardown.
       *(user, about 0.5 d)*

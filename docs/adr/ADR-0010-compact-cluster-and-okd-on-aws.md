@@ -128,6 +128,89 @@ pass 1 would install a Subscription to a package that is not in the catalogs and
 comes. The refusal goes when the OKD variants exist (WP-0002 T3). `check` on OKD expects `community-operators` only,
 and the version `4.22.z` matches `4.22.0-okd-scos.9` (tested).
 
+### OKD day 2: what the first run read, and the variant of each building block
+
+**Measured on the OKD single node (2026-12-12, user run, read by lsn-main).** Node CentOS Stream CoreOS 10.0.20260806-0,
+kubelet and CRI-O 1.35.5. **One catalog only: `community-operators`**: no `redhat-operators`, `certified-operators` or
+`redhat-marketplace` (the `check` rule that expects `community-operators` only is confirmed). Packages that matter:
+
+| Package | Channels | Note |
+|---|---|---|
+| `argocd-operator` | `alpha` | the only Argo CD operator; no `openshift-gitops-operator` |
+| `cert-manager` | `candidate`, `stable` | |
+| `keycloak-operator` | `alpha`, `candidate`, `fast` | |
+| `cloudnative-pg` | none | **absent**; PostgreSQL operators there are `percona-postgresql-operator` and `stackgres` only |
+| an OpenSearch operator | none | only `ack-opensearchservice-controller` (AWS managed service): irrelevant, see below |
+
+The install took 39 minutes (11:22 to 12:01 UTC), `check-cluster` was all PASS, and the
+allocatable capacity of an `m6i.4xlarge` is 15.5 vCPU and 60.7 GiB.
+
+**One variant per building block**, from the charts of helm-repository 21.3.471 (read-only) and the OKD packages above.
+What is a fact is marked *read*; what rests on knowledge of the operators and was **not checked on OKD** is marked *to
+check*, with the free action that settles it.
+
+| Building block | On OpenShift (as run) | On OKD | What changes in the charts |
+|---|---|---|---|
+| OpenSearch | `cluster-opensearch`: the upstream operator is a **Helm subchart** (`opensearch-operator` 3.0.14, packed in the signed chart), not OLM. SCC and Tuned objects | **unchanged** | nothing, *read*: no OLM package is involved. SCC and the Node Tuning Operator exist on OKD (to check at the run: the `Tuned` and the SCC apply) |
+| lsn-operator | STARTX CatalogSource (`cluster-lasuite`), OLM | unchanged | nothing: OLM exists on OKD |
+| cert-manager | `openshift-cert-manager-operator`, channel `stable-v1`, `redhat-operators`, namespace `rhcertmanager-operator` | package `cert-manager`, channel `stable` (`candidate` is not for a lab we want to repeat), `community-operators` | in the child `lasuite-certmanager-operator`: `subscription.operator.name`, `.source.name`, `.channel`, `.csv`, and `subscription.version` (the startingCSV). The CRDs are the same `cert-manager.io/v1`. *To check*: the package installs in which mode (OwnNamespace or AllNamespaces), the namespace it expects, the CSV version of `stable` |
+| CloudNativePG | `cloudnative-pg` from `certified-operators`, channel `stable-v1` | **no OLM package.** Install the operator as a Helm chart through Argo CD | see "CloudNativePG" below |
+| Keycloak | `rhbk-operator` 26.6.9 from `redhat-operators`, channel `stable-v26.6` | package `keycloak-operator`, channel `fast` or `candidate`, `community-operators` | in the child `lasuite-rhbk-operator`: name, source, channel, startingCSV. The `Keycloak` and `KeycloakRealmImport` CRs are `k8s.keycloak.org` in both, and `cluster-rhbk` sets no image in the CR, so the community operator uses its own (`quay.io/keycloak/keycloak`, public). The dev PostgreSQL image of the chart (`registry.redhat.io/rhel9/postgresql-16`) is never used: the root sets `database.enabled: false`. *To check*: the CSV version of the channel against lsn-operator's 26.6.4 tests, and that its CRD versions match the chart |
+| GitOps | `openshift-gitops-operator` 1.22.6, channel `gitops-1.22`, instance `openshift-gitops` created by the operator | package `argocd-operator`, channel `alpha`, `community-operators` | the most delicate one, below |
+
+Images from `registry.redhat.io` cannot be pulled on OKD (no Red Hat pull secret): in the six charts at 21.3.471 the
+only one is the dev PostgreSQL of `cluster-rhbk`, disabled by the root (and one keepalived example, not used).
+
+**CloudNativePG.** The operator must come from a chart or a manifest, and the `cluster-cloudnativedb` chart already
+holds only the `Cluster`, the loader and the S3 objects once its `operator.enabled` is false. Two ways:
+
+- *A. helm-hachley wraps the upstream chart as a dependency of `cluster-cloudnativedb`* (alias `operator`, as
+  `cluster-opensearch` does with the OpenSearch operator, whose archive sits inside the signed chart): the upstream
+  chart is packed under the Startx signature. **Recommended.** `verify_charts.py` keeps its single key, and no
+  Argo CD source outside the helm-repository appears.
+- *B. An Argo CD Application straight on the upstream chart repository.* It adds a source that the Startx key does not sign, so
+  the single-key rule of ADR-0009 (R2) would have to open to a second key or to an exception: refused unless A is not possible.
+
+The operator version follows the chart `appVersion` (CNPG 1.30.x as the OpenShift path runs it); the upstream chart
+version that carries it is to be pinned by helm-hachley, not by me (*to check* at the chart's release).
+
+**Argo CD: an OKD profile.**
+1. *Pass 1 (the role).* The Subscription changes package (`argocd-operator`), channel (`alpha`), source
+   (`community-operators`) and startingCSV, in a namespace the operator group supports. The role already holds these as
+   `gitops_operator_package`, `_namespace`, `_channel`, `_version`; they need a **distribution default** (OKD values) and a
+   `gitops_operator_source`, not a new mechanism. The ConsolePlugin (`gitops-plugin`) is OpenShift GitOps only and is left
+   out of the OKD values, and `GitopsService` leaves the `providedAPIs` of the operator group.
+2. *The instance.* The community operator creates **no** default instance: the chart already creates the `ArgoCD`
+   object in pass 2 (`argocd.enabled`), in `openshift-gitops`; *to check*: that the `alpha` CSV serves `argoproj.io/v1beta1`
+   (the chart writes `v1beta1`; `v1alpha1` was the older version of the CRD).
+3. *The rights, which is the part of ADR-0009 to redo.* ADR-0009 assumes the default ClusterRole that OpenShift GitOps gives the
+   application controller (reads everything) and the `argocd.argoproj.io/managed-by` namespaces (Roles for the controller there). The
+   community operator **scopes an instance to its own namespace unless the operator is told which namespaces may hold a
+   cluster-scoped instance** (the `ARGOCD_CLUSTER_CONFIG_NAMESPACES` setting of the operator, set on the Subscription
+   `config.env`). Without it the controller gets no ClusterRole, and the CRDs, SCC, webhooks and Tuned of the stack
+   (the cluster-scoped writes of `argocd-rights`) cannot be applied. The `managed-by` label works the same
+   (it is an argocd-operator feature). With that setting the ClusterRole the community operator creates is **not known
+   to me**: it may read everything or hold wider verbs. So the order is: set the cluster-config namespace, then read the
+   ClusterRole the operator creates (same read as the R3 read of the OpenShift path), then decide whether
+   `argocd-rights` is enough, as ADR-0009 did for OpenShift. Until that read, ADR-0009 does not extend to OKD.
+4. *Where the variants live.* **A second values file in the same chart versions**, not a second chart and not a
+   `distribution` switch inside the shipped values: `values-lasuite-gitops-okd.yaml` (pass 1 and 2) and
+   `values-aoa-lasuite-okd.yaml` (the root), in `cluster-argocd`, selected by the role from `gitops_distribution`
+   (`gitops_argocd_values_file` and `gitops_root_value_files` are already settings, and `verify_charts.py` already renders the root with
+   its `valueFiles`). One chart version, one signature, one provenance check; the OKD root differs from the OpenShift one only in the four
+   operator children above. The pins stay exact (no range, ADR-0007).
+
+**What the role does, once the variants exist (T3, lsn-socle, 1 day).** `gitops_distribution` selects the values file and
+the operator defaults, the refusal of `apply` on OKD goes, `check` already knows OKD, and the test of the chart
+(`make test-gitops-chart`) renders the OKD root as it does the OpenShift one (strict coverage of every written kind,
+the same three `managed-by` namespaces). Nothing of this is written before helm-hachley publishes the OKD files: the role
+cannot choose values that do not exist in a pinned chart.
+
+**What I could not read** (the cluster was deleted after the run): per channel the CSV version, the install modes and
+the CRD versions of `argocd-operator`, `cert-manager` and `keycloak-operator`, and the catalog image. The free action is the same
+read-only listing on the next OKD cluster (the `packagemanifest` objects in JSON, with `currentCSVDesc`), or an offline
+read of the catalog image; **nothing above that is marked "to check" may be written into a chart before it**.
+
 ## Decision
 
 Chosen: the compact cluster defaults to 3 × `m6i.2xlarge` with the measure above deciding the `m6i.4xlarge` fallback;
