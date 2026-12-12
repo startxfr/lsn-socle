@@ -100,7 +100,7 @@ with podman, and ansible-navigator handles the mounts, the environment and the o
   digest moves by a commit once CI has published the image of a reviewed change: `make ee-pin`
   (`ee/pin.sh`, `--dry-run` to only compare) reads the digest of `devel` on Quay anonymously, names its
   `devel-<sha12>` tag, rewrites the pin and prints the diff; it never commits.
-- Changed 2026-12-12 (asked by lsn-security); first signed image: to fill in after the first CI run. The image is signed. After CI publishes it, a separate job of `ee.yml`
+- Changed 2026-12-12 (asked by lsn-security); first signed image: `sha256:4c6f2fbc73572d4411f39fad40d8c0a8b6ba5ed0b613d02dc097fc9d7fe21759` (`devel-0d0a248ef6e7`, run 48984208744, verified by lsn-security with cosign v3.1.6, Rekor entries 4371277556 and 4371277638). The image is signed. After CI publishes it, a separate job of `ee.yml`
   (the only one with `id-token: write`) signs the digest the build job reports with cosign keyless and attaches an
   SPDX SBOM attestation; cosign and syft are downloaded at a pinned version and checked against a SHA-256.
   `make ee-pin` refuses a digest that `cosign verify` and `cosign verify-attestation` do not accept with the
