@@ -104,9 +104,12 @@ the WP-0003 figures of the single node):
       are `Manual` with a pinned startingCSV (the role approves only the pinned plan), and tag-referenced images are a recorded gap.
       The role approves the first InstallPlan only under five conditions (exact CSV set, first install, our Subscription and
       catalog, bundle digest, resourceVersion precondition), each refusal with an offline test (lsn-main chose this, 2026-12-12).
-- [ ] T4 OKD single-node run by the user: `aws_ipi.yml` with `distribution: okd`, `gitops`, `check`,
-      lsn-operator installed and a `Suite` available, Keycloak and cert-manager tested; teardown.
-      *(user, about 0.5 d)*
+- [x] T4 OKD single-node run by the user. Done 2026-12-12 (UTC): install 11:22 to 12:01, `check-cluster` PASS, then a time-boxed trial of
+      the day 2 chain by hand (CloudNativePG, community Keycloak 26.8.2, lsn-operator v0.10.0-rc.2, a SuitePlatform, a Suite with Docs
+      and a dummy S3: the realm and the client were created), the community Argo CD operator and its rights (cluster-admin unless
+      `defaultClusterScopedRoleDisabled: true`), teardown. Not run: `gitops`, `check` with the CRDs, cert-manager (the community
+      version 1.16.5 was refused for the supported path). Results and decisions: [ADR-0010](../adr/ADR-0010-compact-cluster-and-okd-on-aws.md),
+      section "The OKD trial of 2026-12-12". *(user)*
 - [ ] T5 Decide where the compact cluster runs, and ODF.
 - [ ] T6 Compact cluster on AWS (if T5 says so): sizing defaults (new 5), the port 25 NLB test (new 4),
       the run by the user with `check`; teardown. *(lsn-socle 0.5 d; user 0.5 d)*

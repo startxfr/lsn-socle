@@ -265,8 +265,83 @@ What this settles, and what it changes in the analysis above:
   digest. Recorded as a **known gap of the OKD path**. The three bundle digests above are the values for the digest pin
   of rule 2 (`status.bundleLookups[].path`), to be confirmed against the InstallPlan at the install.
 
-**Still not read:** the ClusterRole that `argocd-operator` creates for a cluster-scoped instance (needs the operator
-installed), and the images of the operands as they run (a tag or a digest).
+### The OKD trial of 2026-12-12 (all times UTC)
+
+The first OKD run, by the user, on a throwaway single node (`lsnsocle-okd`), then a time-boxed trial of the day 2 chain by hand, one
+phase at a time, in a script outside the repository that lsn-security reviewed (sha256 `bb394071...1cb2`, 437 lines). **This
+settles the table of "Operators on OKD" above; where they differ, this section wins.** Nothing was applied through the `gitops`
+role: the trial did not test Argo CD syncing a chart, which is T3.
+
+**The run.** Installer `4.22.0-okd-scos.9` (signature checked), release image
+`quay.io/okd/scos-release@sha256:ec8d6dc47890317f33f435200bd7b2de7746c84f2c3d3c39d38510fd9aec6833`, installed 11:22 to 12:01 (39 minutes),
+`check-cluster` all PASS, allocatable 15.5 vCPU and 60.7 GiB on an `m6i.4xlarge`. The cluster lived from 11:22 to about 13:27 (a bit over
+two hours; about $2.3 to 2.7, estimate at $1.1 to 1.3 an hour). The destroy ran from 13:20.
+
+**What passed**, each operator through OLM with a Subscription `Manual`, a pinned `startingCSV`, and an InstallPlan that the script approved
+only after the five conditions of lsn-security (the exact CSV set, a first install, our Subscription and catalog, the bundle digest,
+and a `resourceVersion` guard). No plan was refused and `bundleLookups` was never empty:
+
+| Step | Result |
+|---|---|
+| CloudNativePG `v1.30.2`, `cloudnative-pg` `stable-v1`, from the OperatorHub.io catalog pinned by digest, in `cnpg-system` | Succeeded; operator image by digest; pod label `app.kubernetes.io/name=cloudnative-pg` as lsn-operator's NetworkPolicy needs |
+| Keycloak operator `26.8.2` (`fast`, community), OperatorGroup on the platform namespace | Succeeded; serves `keycloaks.k8s.keycloak.org` `v2beta1` and `v2alpha1` |
+| lsn-operator `v0.10.0-rc.2`, catalog pinned by digest | Succeeded; the six CRDs; all controllers up |
+| SuitePlatform (Keycloak and its CNPG database, PostgreSQL, Valkey) | `Available`; `IdentityReady=True` ("the lsn-operator client works") with Keycloak `26.8.2` under the `restricted-v2` SCC; Route created; no pull secret anywhere |
+| Suite with no app | `Available`; **no realm**: a Suite creates its realm only when an app that signs in is enabled (lsn-operator, corrected after the first reading) |
+| Suite with Docs enabled and a dummy S3 | `IdentityReady=True` ("realm okd and its clients are reconciled"), secret `okd-docs-oidc` written, the Suite's CNPG cluster and both Valkey StatefulSets up. Red only for the dummy S3, as designed. This is the real test of the community Keycloak `26.8.2` against what lsn-operator tested (`26.6.4`, Red Hat `26.6.9`) |
+| The `ProviderAvailable=False` of the platform for `objectStorage` and `opensearch` | Expected, not an OKD difference: the platform checks every kind with its defaults (a v0.11 item of lsn-operator) |
+
+**Not covered:** the apps themselves, backups, an upgrade, lsn-operator rc.3, Argo CD syncing from a chart, a cert-manager, OpenSearch.
+
+**Argo CD on OKD (the answer to ADR-0009).** With the community `argocd-operator` `v0.19.0` and `ARGOCD_CLUSTER_CONFIG_NAMESPACES`
+set to the instance namespace, the controller gets a ClusterRole `* | * | *` plus `serviceaccounts | impersonate`: cluster-admin
+(`can-i '*' '*'` is `yes`), which `argocd-rights` could not narrow. With **`spec.defaultClusterScopedRoleDisabled: true`** on the
+`ArgoCD` (the field exists in `v1beta1`), the operator removed that ClusterRole and its binding by itself: `can-i '*' '*'` answers `no`,
+the cluster-scope list has no `*.*` and no `impersonate` on ServiceAccounts, an unlabelled namespace gets nothing, and a namespace
+labelled `argocd.argoproj.io/managed-by` gets a full namespaced Role (with `serviceaccounts` impersonation inside that namespace).
+**The OKD profile of ADR-0009 is therefore:** a cluster-scoped instance with `defaultClusterScopedRoleDisabled: true`, **required (the
+`gitops` role refuses an `ArgoCD` on OKD without it, with an offline test)**, plus one ClusterRole of ours that mirrors the OpenShift GitOps
+default (read everything, `*` on RBAC as ADR-0009 states) and the writes of `argocd-rights`, under the same coverage test.
+Because the managed-by Role carries impersonation of the ServiceAccounts of its namespace, a namespace whose ServiceAccounts hold
+a ClusterRoleBinding (the OpenSearch operator's) extends what Argo CD can do through it: **label only the namespaces that Argo CD must
+manage.** Open for T3: prove that the instance still syncs a cluster-scoped object (a CRD and a ClusterRole of a test chart) with our
+ClusterRole bound, reading only the `clusterResources` key of the in-cluster Secret or the ArgoCD status, never the whole Secret; and read, at the
+next OpenShift run (`r3-read`), whether the OpenShift GitOps managed-by Role also carries impersonate, so that both profiles are written the same way.
+
+**Decisions taken in the trial (lsn-main, lsn-security, 2026-12-12), to carry into T3:**
+- *CloudNativePG on OKD* comes from the OperatorHub.io catalog **pinned by digest**, in a CatalogSource **in the namespace of the CNPG
+  Subscription** (never `openshift-marketplace`: a global catalog lets any namespace install anything from OperatorHub), with no registry
+  polling and a `restricted` pod; the same package and channel as OpenShift (`cnpgSource` already switches it). It is an **unsigned
+  third-party catalog**: a new digest is a new review (`opm render`, a diff of the `cloudnative-pg` package, by lsn-security). Digest read
+  2026-12-12: `quay.io/operatorhubio/catalog@sha256:e6c927e2...88b6` (an image index; the running pod shows its amd64 manifest `5428ecbd...`).
+  Proposed as the supported path (lsn-main confirms). The packing of the upstream CNPG chart into `cluster-cloudnativedb` is on hold at
+  helm-repository, and rule 1 above lives in its ADR-0011 and WP-0006.
+- *cert-manager on OKD*: the community catalog has only `1.16.5`, past what upstream maintains; for the supported path, the upstream Helm
+  chart at the OpenShift version (`1.21`), packed under the signed-packing rule by helm-hachley. `1.16.5` was accepted for this trial only.
+- *OpenSearch* keeps its signed Helm subchart (the OperatorHub.io operator is `2.8.0`, by tag); it was not part of the trial.
+- The three community operators (`argocd-operator`, `cert-manager`, `keycloak-operator`) are `Manual`, pinned by `startingCSV` and bundle
+  digest, with the approval conditions above; lsn-main chose that the role approves exactly the pinned first plan, so the install stays
+  unattended and an upgrade stays with the user.
+
+**Images.** The workloads that run were recorded by `imageID` (files `images-*.tsv` of the run). By digest in their CSV or by the operator:
+CloudNativePG operator and PostgreSQL (`ghcr.io`), Valkey (`docker.io`, no 429), Argo CD `quay.io/argoproj/argocd@sha256:2fb3efa9...a09` and Redis
+(`public.ecr.aws`), by the operator. **By tag**, a known gap of the OKD path (the image under a tag can change with no change on our side):
+the Keycloak operator `quay.io/keycloak/keycloak-operator:26.8.2` (ran as `sha256:7ba23aab...79c1`), the Keycloak server
+`quay.io/keycloak/keycloak:26.8.2` (ran as `sha256:410dba71...faa51`), the Argo CD operator `quay.io/argoprojlabs/argocd-operator:v0.19.0`
+(ran as `sha256:28440a09...211ec`) and the cert-manager images `v1.16.5` (not run). The `community-operators` catalog itself is
+`registry.access.redhat.com/redhat/community-operator-index:v4.22`, a tag that moves: a pinned `startingCSV` works only while it stays in
+that catalog.
+
+**The teardown, and a defect it found.** `destroy-cluster` passed (13:20, the metadata copy of the first-run fix worked). The
+`teardown-check` then failed three times (the last at 13:43) on 10 to 13 EC2 resources that the tagging index kept listing: an instance,
+three NAT gateways, volumes, interfaces, an endpoint and a snapshot. EC2 itself said they were gone: the instance `terminated`, the NAT gateways
+`deleted`, and `NotFound` or an empty answer for the endpoint, the snapshot, the interfaces and the volumes, with **no AMI and no snapshot
+owned by the account for the cluster** (checked by tag and by name). The check tolerated only the `vpc-endpoint` type (first run), so
+every other type failed on the lag. Fixed in `a3e74cd`: each EC2 type is asked with its own describe call and a terminated or deleted
+resource counts as gone, a type outside the map is still a leftover, and AMIs and snapshots owned by the account are checked directly. The
+fix reaches the user's runs with the next pinned image; the check of `lsnsocle-okd` is to be repeated with it, then the normal `cleanup`. Until then the
+secret part of the leftovers (the `auth` directories of `installer.destroyed-*`) is removed by hand, the logs, `metadata.json` and
+`installer-version.txt` stay as evidence.
 
 ## Decision
 
