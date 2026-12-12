@@ -6,6 +6,10 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `gitops`: default `cluster-argocd` 21.3.471 (helm-repository, 2026-12-12; `lsn-operator` still v0.8.1). It labels the three La Suite
+  namespaces `argocd.argoproj.io/managed-by` (the role passes `argocdNamespace`) and renders the SCC `lsn-opensearch` as the API
+  stores it (sorted `volumes`, `userNamespaceLevel`), the two fixes asked after the first real run. `make test-gitops-chart` is
+  strict: no object is left uncovered, the labels are there, the SCC is stored-equal; it fails on 21.3.467.
 - Execution environment (ADR-0006, lsn-security E1): `make run` mounts only `~/.config/lsn/aws/` (the lab profile: `config`, and
   `credentials` for static keys) and `~/.aws/sso/cache/`, read-only, never the whole `~/.aws`; it stops with instructions when the lab
   `config` is missing. **Create `~/.config/lsn/aws/` before the next `make run`** (first-run guide). `make ee-check` proves the mounts.

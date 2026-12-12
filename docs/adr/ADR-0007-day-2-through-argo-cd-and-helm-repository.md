@@ -76,8 +76,9 @@ Chosen option 2.
   `CatalogSource` of `lsn-operator` is pinned by digest, which fixes its version.
 - **Licence:** the GPL charts are consumed at run time; their templates are never copied into
   lsn-socle, whose code stays MIT.
-- **Versions** (helm-repository, signed): `cluster-argocd` 21.3.467, the default of the role since
-  2026-12-11 (before it 21.3.440 with `lsn-operator` v0.8.0, and 21.3.438, the same content as the
+- **Versions** (helm-repository, signed): `cluster-argocd` 21.3.471, the default of the role since
+  2026-12-12 (it labels the La Suite namespaces `argocd.argoproj.io/managed-by` and fixes the SCC of `cluster-opensearch`,
+  after the first real run; before it 21.3.467 of 2026-12-11, 21.3.440 with `lsn-operator` v0.8.0, and 21.3.438, the same content as the
   21.3.430 that was planned and never tagged). Inside its root, `cluster-lasuite` 21.3.467 installs
   `lsn-operator` v0.8.1; `cluster-opensearch`
   stays at 21.3.430 and the other charts at 21.3.418. The role never overrides the version of one

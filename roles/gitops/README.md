@@ -14,7 +14,7 @@ lsn-socle bootstraps Argo CD and one root Application; Argo CD installs the oper
 - **Root Application:** `cluster-argocd` again, with `values-aoa-lasuite.yaml` and six
   `application.vars` (domain, platformNamespace, suiteNamespace, platformName, s3SecretName,
   cnpgSource). Its own AppProject `lsn-socle-root` scopes it alone: the chart defines `lasuite` for
-  the other Applications. Default chart version `21.3.467`, as published (its root installs `lsn-operator` v0.8.1); `apply` refuses to run
+  the other Applications. Default chart version `21.3.471`, as published (its root installs `lsn-operator` v0.8.1); `apply` refuses to run
   without a pinned chart version. `make test-gitops-chart` pulls that chart and renders both passes
   and the root as the role does: pass 2 changes nothing of pass 1 but adds the `ArgoCD`, and the root
   is the AppProject `lasuite` and 15 Applications, all in `openshift-gitops`.
@@ -39,7 +39,7 @@ grants the rest, by kind:
   `tuneds`.
 
 The La Suite namespaces get their rights from the label `argocd.argoproj.io/managed-by`, set by the root with the var
-`argocdNamespace` that the role passes (from `cluster-argocd` versions that use it). All four objects carry
+`argocdNamespace` that the role passes (`cluster-argocd` 21.3.471 and later; an older chart ignores it). All four objects carry
 `app.kubernetes.io/managed-by: lsn-socle`:
 `oc get clusterrole,clusterrolebinding,role,rolebinding -A -l app.kubernetes.io/managed-by=lsn-socle` lists them.
 

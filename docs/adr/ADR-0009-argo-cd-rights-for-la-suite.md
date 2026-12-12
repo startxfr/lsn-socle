@@ -68,8 +68,10 @@ Option 1 hides what the charts need. Option 3 gives the namespaces two owners, t
   silently. Who holds write on that bucket is to be asked of lsn-main and helm-hachley. Follow-ups: verify the `.prov` of
   the pinned root and child charts in `make test-gitops-chart` (`helm pull --verify`, with the STARTX chart key, which
   must exist first); in the longer term, OCI charts pinned by digest.
-- Bad: until the `cluster-argocd` release sets the label, Deployments, Services, ServiceAccounts, cert-manager objects
-  and the `Suite` of the La Suite namespaces are still refused.
+- The label is set by `cluster-argocd` 21.3.471 (published 2026-12-12, asked of helm-hachley through lsn-main, with the var
+  `argocdNamespace`). Before it (21.3.467, the first real run), Deployments, Services, ServiceAccounts, cert-manager
+  objects and the `Suite` of the La Suite namespaces were refused. `make test-gitops-chart` now requires every object to be
+  covered, the three namespaces to carry the label, and fails on 21.3.467 with the 7 objects named.
 - Follow-up:
   - re-test on the next cluster, with the user's go;
   - check there that the Role the GitOps operator creates in a `managed-by` namespace covers the cert-manager and La

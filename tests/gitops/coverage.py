@@ -97,7 +97,12 @@ def main(root_file, work, rights_file):
         if ns is not None and (ns == argocd_ns or ns in managed or (ns, group, res) in namespaced):
             continue
         uncovered.add(f"{group or 'core'}/{kind} {ns or '(cluster)'}")
-    print(json.dumps({'objects': len(objects), 'managed_by': managed, 'uncovered': sorted(uncovered)}))
+    # The SCC as the chart renders it, to keep it equal to what the API server stores (cluster-opensearch 21.3.471: volumes
+    # sorted, userNamespaceLevel set): a difference makes the Application OutOfSync for ever.
+    scc = {o['doc']['metadata']['name']: {'volumes_sorted': o['doc'].get('volumes') == sorted(o['doc'].get('volumes') or []),
+                                          'userNamespaceLevel': o['doc'].get('userNamespaceLevel')}
+           for o in objects if o['kind'] == 'SecurityContextConstraints'}
+    print(json.dumps({'objects': len(objects), 'managed_by': managed, 'uncovered': sorted(uncovered), 'scc': scc}))
 
 
 if __name__ == '__main__':

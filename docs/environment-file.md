@@ -51,7 +51,7 @@ socle_suite_s3:                      # the external S3 of the suite (optional)
       bucket_prefix: example-lsnsocle-t1   # buckets <prefix>-docs, -drive, -messages
   force_destroy: true                # a throwaway run: the teardown may delete non-empty buckets
 socle_gitops:                        # day 2 through Argo CD (optional)
-  # argocd_chart_version: "21.3.467" # the default: cluster-argocd as published
+  # argocd_chart_version: "21.3.471" # the default: cluster-argocd as published
   secrets:
     - name: lasuite-s3
       namespace: lasuite-dev
@@ -141,12 +141,12 @@ it in `~/.config/lsn/secrets/` ([ADR-0004](adr/ADR-0004-secrets-and-who-runs-wha
 Day 2 on OpenShift goes through the role `gitops` (on OKD, `render` works and `apply` is refused until the OKD variants of the charts exist: [ADR-0010](adr/ADR-0010-compact-cluster-and-okd-on-aws.md))
 ([ADR-0007](adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)): `lsn-socle` installs Argo CD and one root
 `Application`, and Argo CD installs the operators and `lsn-operator` from the charts of the STARTX helm-repository.
-The block `socle_gitops` is optional for the other playbooks. The defaults follow the charts published with tag 21.3.467
+The block `socle_gitops` is optional for the other playbooks. The defaults follow the charts published with tag 21.3.471
 of the helm-repository.
 
 | Key | Required | Meaning |
 |---|---|---|
-| `socle_gitops.argocd_chart_version` | no | The version of the chart `cluster-argocd` that ships `values-lasuite-gitops.yaml` and `values-aoa-lasuite.yaml`. Pinned, never a moving branch. Default `21.3.467` (its root installs `lsn-operator` v0.8.1). |
+| `socle_gitops.argocd_chart_version` | no | The version of the chart `cluster-argocd` that ships `values-lasuite-gitops.yaml` and `values-aoa-lasuite.yaml`. Pinned, never a moving branch. Default `21.3.471` (its root installs `lsn-operator` v0.8.1). |
 | `socle_gitops.chart_repo_url` | no | The release index of the helm-repository. Default `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable`. |
 | `socle_gitops.operator_channel`, `operator_version` | no | The OpenShift GitOps operator, pinned. Defaults `gitops-1.22` and `v1.22.6` (starting CSV `openshift-gitops-operator.v1.22.6`, approval Automatic). It runs in the namespace `openshift-gitops-operator`, which the role creates. |
 | `socle_gitops.operator_infra_nodes` | no | Default `false`. `true` only on a cluster with infra nodes: on a single node or a compact cluster the operator would stay `Pending`. |

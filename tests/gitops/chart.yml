@@ -17,17 +17,7 @@
     socle_gitops:
       suiteplatform: {name: dev}
     test_forbidden_names: [docs, drive, messages, filescanner]
-    # Namespaced objects of La Suite that Argo CD may write only once cluster-argocd sets the label
-    # argocd.argoproj.io/managed-by on their namespace (asked to helm-repository, 2026-12-11). An entry
-    # counts only while its namespace is not labelled; the test fails on anything else not covered.
-    test_pending_managed_by:
-      - {object: apps/Deployment opensearch-operator, namespace: opensearch-operator}
-      - {object: cert-manager.io/Certificate opensearch-operator, namespace: opensearch-operator}
-      - {object: cert-manager.io/Issuer opensearch-operator, namespace: opensearch-operator}
-      - {object: core/Service opensearch-operator, namespace: opensearch-operator}
-      - {object: core/ServiceAccount opensearch-operator, namespace: opensearch-operator}
-      - {object: core/ServiceAccount lasuite-dev, namespace: lasuite-dev}
-      - {object: lasuite.startx.fr/Suite lasuite-dev-allinone, namespace: lasuite-dev-allinone}
+
   tasks:
     - name: Render the root with the defaults of the role
       ansible.builtin.include_role:
@@ -155,17 +145,18 @@
       register: test_coverage_run
       changed_when: false
 
-    - name: Nothing is left uncovered but what waits for the managed-by label
+    # cluster-argocd 21.3.471 labels the three La Suite namespaces argocd.argoproj.io/managed-by (patch J) and renders the SCC
+    # as the API server stores it (patch I): every object is covered, and the SCC stays equal to its stored form.
+    - name: Every object a child chart renders is covered, the namespaces are labelled, the SCC matches the API
       vars:
         test_coverage: "{{ test_coverage_run.stdout | from_json }}"
-        test_pending: >-
-          {{ test_pending_managed_by | rejectattr('namespace', 'in', test_coverage.managed_by)
-             | map(attribute='object') | sort }}
       ansible.builtin.assert:
         that:
           - test_coverage.objects > 30
-          - test_coverage.uncovered == test_pending
+          - test_coverage.uncovered == []
+          - test_coverage.managed_by | sort == ['lasuite-dev', 'lasuite-dev-allinone', 'opensearch-operator']
+          - test_coverage.scc['lsn-opensearch'].volumes_sorted
+          - test_coverage.scc['lsn-opensearch'].userNamespaceLevel == 'AllowHostLevel'
         fail_msg: >-
-          Not covered: {{ test_coverage.uncovered | difference(test_pending) }}; listed as pending but covered:
-          {{ test_pending | difference(test_coverage.uncovered) }}. Extend gitops_rights_cluster or
-          gitops_rights_namespaced (ADR-0009), or have the namespace labelled managed-by.
+          Not covered: {{ test_coverage.uncovered }}; managed-by namespaces: {{ test_coverage.managed_by }}; SCC: {{ test_coverage.scc }}.
+          Extend gitops_rights_cluster or gitops_rights_namespaced (ADR-0009), or have the namespace labelled managed-by.
