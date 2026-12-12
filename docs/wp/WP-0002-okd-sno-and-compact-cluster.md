@@ -100,6 +100,8 @@ the WP-0003 figures of the single node):
       cluster); (2) helm-hachley: an OKD values file for the Argo CD pass 1 and 2 and for the root, and CloudNativePG packed as a
       dependency of the signed `cluster-cloudnativedb`; (3) the role: distribution defaults, the refusal goes; (4) a day 2 run on OKD,
       with the read of the ClusterRole of the community Argo CD operator before ADR-0009 is extended to OKD.
+      Three rules from lsn-security: the upstream CNPG archive is verified before it is packed, the three community operators
+      are `Manual` with a pinned startingCSV (the role approves only the pinned plan), and tag-referenced images are a recorded gap.
 - [ ] T4 OKD single-node run by the user: `aws_ipi.yml` with `distribution: okd`, `gitops`, `check`,
       lsn-operator installed and a `Suite` available, Keycloak and cert-manager tested; teardown.
       *(user, about 0.5 d)*

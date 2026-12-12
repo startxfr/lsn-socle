@@ -200,6 +200,27 @@ version that carries it is to be pinned by helm-hachley, not by me (*to check* a
    its `valueFiles`). One chart version, one signature, one provenance check; the OKD root differs from the OpenShift one only in the four
    operator children above. The pins stay exact (no range, ADR-0007).
 
+**Three rules for the OKD path** (lsn-security review of the section above, 2026-12-12):
+
+1. *Packing an upstream chart is not signing its content.* Under option A the Startx signature would vouch for a chart
+   STARTX did not write. helm-hachley must verify the upstream archive **before** packing it: the upstream signature or
+   provenance if the project publishes one, else a SHA-256 taken from the upstream release and recorded in the chart. The
+   `opensearch-operator` subchart of `cluster-opensearch` is in the same case and gets the same check (to ask helm-hachley
+   and helm-security; I have not looked at how it was packed).
+2. *Community operators: Manual approval, pinned startingCSV.* On OKD the most privileged component, `argocd-operator`
+   (cluster-scoped once the cluster-config namespace is set, so close to cluster-admin), comes from `community-operators` on
+   `alpha`. With `Automatic` approval it would upgrade itself to whatever the community publishes. For `argocd-operator`,
+   `cert-manager` and `keycloak-operator` on OKD: `startingCSV` pinned and `installPlanApproval: Manual`, so that an upgrade
+   is a reviewed step; `cert-manager` on `stable`, and the Keycloak channel that moves least (read at the run). OpenShift
+   keeps `Automatic` for GitOps (a Red Hat-signed catalog); that does not carry over. Consequence for the role: the first
+   InstallPlan also waits for approval, so pass 1 on OKD needs a task that approves **only** the InstallPlan whose
+   `clusterServiceVersionNames` is the pinned CSV, and refuses any other plan with its name in the message (the plan of an
+   upgrade stays unapproved). That task and its offline test come with T3.
+3. *Images by digest or by tag.* The community CSVs may reference their images by tag. The `relatedImages` and the
+   `spec.install` deployments of the three CSVs are **to read** at the next OKD cluster, with the packagemanifest read; if
+   they use tags, that is a **known gap of the OKD path**: the image under a tag can change with no change on our side. It
+   is recorded here, not fixed (no image mirroring is planned).
+
 **What the role does, once the variants exist (T3, lsn-socle, 1 day).** `gitops_distribution` selects the values file and
 the operator defaults, the refusal of `apply` on OKD goes, `check` already knows OKD, and the test of the chart
 (`make test-gitops-chart`) renders the OKD root as it does the OpenShift one (strict coverage of every written kind,
