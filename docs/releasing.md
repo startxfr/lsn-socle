@@ -31,7 +31,8 @@ workflow `Release` refuses it. The step before the next tag is a new pin, with `
 first `ee.yml` run after the signing change has signed.
 
 1. When CI is green on the release-prep commit (the `Execution environment` run has two jobs, the second signs the
-   image): `make ee-pin` (it runs `cosign verify` with the identity of `ee.yml` on `devel`, needs cosign 3 or later),
+   image): `make ee-pin` (it runs `cosign verify` with the identity of `ee.yml` on `devel`; with no cosign 3 or later on the
+   workstation it downloads v3.1.6 once into `~/.cache/lsn-socle/bin`, checked against a SHA-256, no system install),
    review the diff.
 2. `make release-check`: `ok: v<version> can be tagged; the pinned image holds exactly this collection`.
    It builds the collection from the tree inside the pinned image and compares every file checksum with

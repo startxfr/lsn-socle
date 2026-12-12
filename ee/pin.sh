@@ -57,15 +57,43 @@ echo "new:     $new ($source)"
 # The identity is the workflow file at refs/heads/devel: a signature by another workflow or branch is refused.
 identity="https://github.com/startxfr/lsn-socle/.github/workflows/ee.yml@refs/heads/devel"
 issuer="https://token.actions.githubusercontent.com"
-command -v cosign >/dev/null 2>&1 || { echo "cosign 3 or later is needed: a pin is made only of an image signed by ee.yml" >&2; exit 1; }
-major=$(cosign version 2>&1 | sed -n 's/^GitVersion: *v\{0,1\}\([0-9]\{1,\}\)\..*/\1/p')
-case "$major" in
-  ''|*[!0-9]*) echo "cannot read the version of cosign" >&2; exit 1 ;;
-esac
-[ "$major" -ge 3 ] || { echo "cosign $major found, 3 or later is needed (the signing job of ee.yml uses 3.x)" >&2; exit 1; }
-cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$new" >/dev/null \
+# cosign 3 or later is needed (the signing job of ee.yml uses v3.1.6). The cosign of the workstation is used when it is 3 or
+# later; otherwise v3.1.6 is downloaded once into the user cache (no system install), checked against the SHA-256 that
+# ee.yml also holds, and checked again at every run.
+cosign_version=v3.1.6
+cosign_sha256=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+cosign_major() { "$1" version 2>&1 | sed -n 's/^GitVersion: *v\{0,1\}\([0-9]\{1,\}\)\..*/\1/p'; }
+cosign=""
+tmp=""
+part=""
+if command -v cosign >/dev/null 2>&1; then
+  major=$(cosign_major cosign)
+  case "$major" in ''|*[!0-9]*) major=0 ;; esac
+  [ "$major" -ge 3 ] && cosign=cosign
+fi
+if [ -z "$cosign" ]; then
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}/lsn-socle/bin"
+  cosign="$cache/cosign-$cosign_version"
+  if [ ! -f "$cosign" ]; then
+    command -v curl >/dev/null 2>&1 || { echo "cosign 3 or later is needed, and curl to fetch it is missing" >&2; exit 1; }
+    echo "cosign 3 or later not found: downloading cosign $cosign_version into $cache (no system install)"
+    mkdir -p "$cache"
+    part=$(mktemp "$cache/cosign.XXXXXX")
+    trap 'rm -f "$tmp" "$part"' EXIT
+    curl -sSfL -o "$part" "https://github.com/sigstore/cosign/releases/download/$cosign_version/cosign-linux-amd64" \
+      || { echo "download of cosign $cosign_version failed" >&2; exit 1; }
+    echo "$cosign_sha256  $part" | sha256sum -c - >/dev/null 2>&1 \
+      || { echo "refused: the download of cosign $cosign_version does not match the SHA-256 $cosign_sha256; nothing kept" >&2; exit 1; }
+    chmod 0755 "$part"
+    mv "$part" "$cosign"
+  fi
+  # Checked at every run, not only after the download: a file of the cache that changed is refused.
+  echo "$cosign_sha256  $cosign" | sha256sum -c - >/dev/null 2>&1 \
+    || { echo "refused: $cosign does not match the SHA-256 $cosign_sha256 (remove it to download again)" >&2; exit 1; }
+fi
+"$cosign" verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$new" >/dev/null \
   || { echo "refused: no signature of $new by $identity" >&2; exit 1; }
-cosign verify-attestation --type spdxjson --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$new" >/dev/null \
+"$cosign" verify-attestation --type spdxjson --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$new" >/dev/null \
   || { echo "refused: no SPDX SBOM attestation of $new by $identity" >&2; exit 1; }
 echo "verified: signature and SBOM attestation by $identity"
 
@@ -73,7 +101,7 @@ echo "verified: signature and SBOM attestation by $identity"
 
 day=$(date -u +%F)
 tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -f "$tmp" "$part"' EXIT
 awk -v new="$new" -v src="$source" -v day="$day" '
   /^ *# The published image, pinned by digest/ { sub(/: .*/, ": " src ", pinned on " day "."); print; next }
   /^ *image: / { sub(/image: .*/, "image: " new); print; next }
