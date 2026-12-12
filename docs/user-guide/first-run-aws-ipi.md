@@ -73,13 +73,32 @@ command below):
 ```sh
 E=~/.config/lsn/environments/lab.yml
 export AWS_PROFILE=<lab profile>
+export AWS_CONFIG_FILE=~/.config/lsn/aws/config AWS_SHARED_CREDENTIALS_FILE=~/.config/lsn/aws/credentials
 aws sso login --profile <lab profile>                       # only for an SSO profile
 aws sts get-caller-identity --query Account --output text  # must print <lab account id>
 make run PLAYBOOK=state_bucket ENV=$E STEP=bootstrap-plan EXTRA=--check   # dry run, no AWS call
 ```
 
 `make run` checks the profile on the host first, prints `AWS profile <profile>, account <id>`, and stops if its
-credentials are missing or expired. Without `AWS_PROFILE` it warns that the default credentials are used: set it.
+credentials are missing or expired. Without `AWS_PROFILE` it warns that the `[default]` profile of the lab config is used:
+set it.
+
+**The AWS profile of the lab.** The execution environment sees only a directory made for the lab,
+`~/.config/lsn/aws/`, never the whole `~/.aws/` (whose profiles may belong to other accounts), and it stops with a
+message if `config` is not there. Create it once, by hand, with the lab profile only:
+
+1. `mkdir -p ~/.config/lsn/aws && chmod 700 ~/.config/lsn/aws`.
+2. `config`: copy from `~/.aws/config` the block of the lab profile (`[profile <name>]`, or `[default]`) and, for an SSO
+   profile, the `[sso-session <name>]` block it names. Nothing else.
+3. Only for a profile of static keys: `credentials`, with the one block of that profile copied from
+   `~/.aws/credentials`, then `chmod 600` on it. An SSO profile needs no `credentials` file.
+4. For an SSO profile, log in with the lab files, so that the cache is filled:
+   `AWS_CONFIG_FILE=~/.config/lsn/aws/config aws sso login --profile <lab profile>`.
+
+What the container gets, read-only: that directory, and `~/.aws/sso/cache/`. The cache holds the short-lived tokens of
+**every** SSO session of the workstation (the AWS CLI keeps it there whatever `AWS_CONFIG_FILE` says); it is the one
+trade-off left ([ADR-0006](../adr/ADR-0006-execution-environment-and-ansible-navigator.md)). `make ee-check` proves
+the mounts offline with a fake profile. The values stay in your files: nobody else copies them.
 The account in the environment file must be the account of the profile: the OpenTofu provider refuses any
 other, before it creates anything.
 

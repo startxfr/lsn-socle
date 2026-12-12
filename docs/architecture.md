@@ -34,7 +34,7 @@ flowchart TB
     ENV["Environment file<br/>one cluster, no secret,<br/>outside the collection"]
     RUN["make run<br/>ansible-navigator in the<br/>execution environment (ADR-0006)"]
     SEC["Inputs in ~/.config/lsn/secrets/<br/>pull secret, SSH key: passed by path"]
-    CRED["Cloud credentials<br/>AWS_PROFILE, ~/.aws"]
+    CRED["Cloud credentials<br/>AWS_PROFILE, ~/.config/lsn/aws"]
   end
   subgraph col["Collection startx.lasuite_socle"]
     PB["Playbook per target<br/>aws_ipi, then aws_rosa, ..."]

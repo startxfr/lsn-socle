@@ -49,10 +49,16 @@ with podman, and ansible-navigator handles the mounts, the environment and the o
 - **`make run PLAYBOOK=... ENV=... STEP=... [SHA=...]`** is the entry point for a person. It mounts, at
   the same absolute paths so that printed paths stay valid on the host:
   - the environment file, read-only;
-  - `~/.config/lsn/secrets/` and `~/.aws/`, read-only, when they exist. As `HOME` is `/root` in the
-    container, `~/.aws/` is also mounted at `/root/.aws` (the SSO token cache has no environment
-    variable), and `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` point to the host path.
-    `make ee-check` proves both with a fake profile, offline. A read-only mount cannot refresh an
+  - `~/.config/lsn/secrets/`, read-only, when it exists;
+  - **the AWS files, by design a small set** (lsn-security E1, user decision 2026-12-12): `~/.config/lsn/aws/` (`config`
+    and, for static keys, `credentials`, holding the lab profile only), read-only at its host path with
+    `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` pointing to it, and `~/.aws/sso/cache/` at
+    `/root/.aws/sso/cache` (`HOME` is `/root` in the container and the cache has no environment variable). Never
+    the whole `~/.aws/`: every profile of the workstation, customer accounts included, would be readable by
+    any playbook. **Trade-off left:** the cache holds the tokens of every SSO session of the workstation, and the AWS
+    CLI keeps it there whatever `AWS_CONFIG_FILE` says. `make run` stops with instructions when the lab `config` is
+    missing. `make ee-check` proves it with a fake profile, offline (the profile found, the cache present, no other
+    file of `/root/.aws`). The override is `AWS_DIR=` and `AWS_SSO_CACHE=`. A read-only mount cannot refresh an
     SSO token: `make run` checks the profile on the host first (a read-only `sts
     get-caller-identity`, skipped with `--check`) and asks for `aws sso login --profile <p>`;
   - `~/.local/share/lsn-socle/` (outputs) and `~/.cache/lsn-socle/` (installer cache), read-write.

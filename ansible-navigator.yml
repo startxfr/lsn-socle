@@ -12,7 +12,7 @@ ansible-navigator:
     image: quay.io/startx_lsn/lsn-socle-ee@sha256:e4c84dc07de3d746d02a0cd944b757b2fadd3e22e3191193e33b4b81ef8e0467
     pull:
       policy: missing
-    # No relabelling of host files (~/.aws, the secrets): SELinux labels stay as they are.
+    # No relabelling of host files (the AWS lab directory, the secrets): SELinux labels stay as they are.
     container-options:
       - --security-opt=label=disable
     environment-variables:

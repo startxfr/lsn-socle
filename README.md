@@ -85,7 +85,7 @@ All decisions: [docs/adr](docs/adr/README.md); planned work: [docs/wp](docs/wp/R
 For OpenShift on AWS. **Nothing here has been run against AWS yet**; a person runs each step that calls the cloud,
 and reads every plan before it is applied.
 
-1. **Prepare the inputs, outside the repository:** an AWS account and a **profile** in `~/.aws` (select it with `AWS_PROFILE`; for
+1. **Prepare the inputs, outside the repository:** an AWS account and a **profile** of the lab in `~/.config/lsn/aws/` (select it with `AWS_PROFILE`; for
    an SSO profile run `aws sso login --profile <profile>` first), a Red Hat pull secret and an SSH public key in
    `~/.config/lsn/secrets/`.
 2. **Get the execution environment:** `make ee-pull` fetches the published image, pinned by digest (`make run` also pulls

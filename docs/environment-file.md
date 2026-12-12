@@ -196,11 +196,13 @@ What `make run` does for you:
 - It mounts, **at the same absolute paths** as on the host, so that every printed path stays valid: the environment
   file (read-only), `~/.config/lsn/secrets/` (read-only, when it exists), and `~/.local/share/lsn-socle/`
   (outputs) and `~/.cache/lsn-socle/` (installer cache), read-write.
-- **AWS credentials come from a profile.** `~/.aws/` is mounted read-only at its host path and also at `/root/.aws`
-  (the home inside the container, where the SSO token cache is looked up), with `AWS_CONFIG_FILE` and
-  `AWS_SHARED_CREDENTIALS_FILE` set to the host files. Select the profile with `AWS_PROFILE` (and `AWS_REGION`) on the host.
+- **AWS credentials come from a profile of the lab.** `~/.config/lsn/aws/` (`config`, and `credentials` for static keys;
+  the lab profile only, [how to create it](user-guide/first-run-aws-ipi.md)) is mounted read-only at its host path, with
+  `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` set to its files, and `~/.aws/sso/cache/` read-only at
+  `/root/.aws/sso/cache` (the home inside the container, where the SSO token cache is looked up). The rest of `~/.aws/` is not
+  mounted. Select the profile with `AWS_PROFILE` (and `AWS_REGION`) on the host.
   **Credentials given only as environment variables are not passed into the container.** For an SSO profile, run
-  `aws sso login --profile <profile>` on the host first: a read-only mount cannot refresh a token, and `make run` checks
+  `AWS_CONFIG_FILE=~/.config/lsn/aws/config aws sso login --profile <profile>` on the host first: a read-only mount cannot refresh a token, and `make run` checks
   the profile on the host before it starts (it skips that check with `EXTRA='--check'`).
 - With `KUBECONFIG_FILE`, it mounts that kubeconfig **read-only** at its host path and passes it as `socle_kubeconfig`.
 - It passes the host home as `LSN_SOCLE_HOME`: a **leading `~` in a path of the file means the host home**, so
@@ -302,5 +304,5 @@ the role `tofu`:
 ## What an environment file never holds
 
 - A cloud credential, a pull secret, an SSH key, a token, a kubeconfig or a password. Give the **path** of
-  the file in `~/.config/lsn/secrets/`, not its content. AWS credentials come from an AWS profile (`AWS_PROFILE`, `~/.aws/`), never from the file.
+  the file in `~/.config/lsn/secrets/`, not its content. AWS credentials come from the AWS profile of the lab (`AWS_PROFILE`, `~/.config/lsn/aws/`), never from the file.
 - A value that depends on a run and belongs to the outputs: those go to the output directory.

@@ -26,14 +26,20 @@ EE_LOCAL        ?= localhost/lsn-socle-ee:dev
 OUTPUT_ROOT     ?= $(HOME)/.local/share/lsn-socle
 CACHE_ROOT      ?= $(HOME)/.cache/lsn-socle
 SECRETS_DIR     ?= $(HOME)/.config/lsn/secrets
-AWS_DIR         ?= $(HOME)/.aws
+# The AWS files the execution environment sees (ADR-0006, lsn-security E1): a directory made for the lab, with `config` and,
+# only for a profile of static keys, `credentials`, plus the SSO token cache. Never the whole ~/.aws: its profiles may
+# belong to other accounts. The cache holds the short-lived tokens of every SSO session of this workstation (the AWS
+# CLI keeps it there whatever AWS_CONFIG_FILE says), the one trade-off left.
+AWS_DIR         ?= $(HOME)/.config/lsn/aws
+AWS_SSO_CACHE   ?= $(HOME)/.aws/sso/cache
 NAVIGATOR_LOG   ?= $(CACHE_ROOT)/ansible-navigator.log
 NAVIGATOR_BASE   = $(NAVIGATOR) run --eei $(EE_IMAGE) --lf $(NAVIGATOR_LOG)
 NAVIGATOR_TEST   = $(NAVIGATOR) run --eei $(EE_LOCAL) --lf $(NAVIGATOR_LOG)
-# AWS profiles inside the EE, where HOME is /root (ADR-0006): the files by environment variable at the
-# host path, and the whole directory at /root/.aws too, for the SSO token cache (no variable for it).
-AWS_MOUNTS       = $(if $(wildcard $(AWS_DIR)),--eev "$(AWS_DIR):$(AWS_DIR):ro" --eev "$(AWS_DIR):/root/.aws:ro" \
-                     --senv "AWS_CONFIG_FILE=$(AWS_DIR)/config" --senv "AWS_SHARED_CREDENTIALS_FILE=$(AWS_DIR)/credentials")
+# AWS profiles inside the EE, where HOME is /root (ADR-0006): the lab directory at its host path with the files by
+# environment variable, and the SSO token cache at /root/.aws/sso/cache, where the AWS CLI looks for it (no variable).
+AWS_MOUNTS       = $(if $(wildcard $(AWS_DIR)/config),--eev "$(AWS_DIR):$(AWS_DIR):ro" \
+                     --senv "AWS_CONFIG_FILE=$(AWS_DIR)/config" --senv "AWS_SHARED_CREDENTIALS_FILE=$(AWS_DIR)/credentials") \
+                   $(if $(wildcard $(AWS_SSO_CACHE)),--eev "$(AWS_SSO_CACHE):/root/.aws/sso/cache:ro")
 
 # make run arguments
 PLAYBOOK ?=
@@ -117,16 +123,16 @@ ee-check: ## Print the versions of the tools inside the execution environment (E
 	$(ENGINE) run --rm $(EE_IMAGE) sh -c 'ansible --version | head -3; ansible-galaxy collection list 2>/dev/null | grep -E "startx|kubernetes"; \
 	  tofu version | head -1; oc version --client | head -1; openshift-install version | head -1; helm version --short; aws --version; python3.14 --version'
 	@# Offline proof that an AWS profile mounted as make run does is seen inside the EE (no network, no credential).
-	@tmp=$$(mktemp -d) && printf '[profile lsn-socle-fake]\nregion = eu-west-3\n' > "$$tmp/config" && chmod -R a+rX "$$tmp" && \
-	  $(MAKE) --no-print-directory ee-aws-profile AWS_DIR="$$tmp"; rc=$$?; rm -f "$$tmp/config"; rmdir "$$tmp"; exit $$rc
+	@tmp=$$(mktemp -d) && mkdir "$$tmp/cache" && printf '[profile lsn-socle-fake]\nregion = eu-west-3\n' > "$$tmp/config" && chmod -R a+rX "$$tmp" && \
+	  $(MAKE) --no-print-directory ee-aws-profile AWS_DIR="$$tmp" AWS_SSO_CACHE="$$tmp/cache"; rc=$$?; rm -f "$$tmp/config"; rmdir "$$tmp/cache" "$$tmp"; exit $$rc
 
 .PHONY: ee-aws-profile
 ee-aws-profile: # used by ee-check: the fake profile must be found by its file variable and under /root/.aws
 	@$(NAVIGATOR) exec --eei $(EE_IMAGE) --lf $(NAVIGATOR_LOG) $(AWS_MOUNTS) -- \
 	  'aws configure list --profile lsn-socle-fake | grep -q "eu-west-3" && \
-	   env -u AWS_CONFIG_FILE -u AWS_SHARED_CREDENTIALS_FILE aws configure list --profile lsn-socle-fake | grep -q "eu-west-3" && \
-	   echo "AWS profile mounts: ok (by AWS_CONFIG_FILE and by /root/.aws)"' \
-	  || { echo "AWS profile mounts: the fake profile is not seen inside the EE" >&2; exit 1; }
+	   test -d /root/.aws/sso/cache && test ! -e /root/.aws/credentials && test ! -e /root/.aws/config && \
+	   echo "AWS profile mounts: ok (the lab config by AWS_CONFIG_FILE, the SSO cache at /root/.aws/sso/cache, nothing else of ~/.aws)"' \
+	  || { echo "AWS profile mounts: the fake profile or the SSO cache is not seen inside the EE as expected" >&2; exit 1; }
 
 .PHONY: run
 run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|tofu> ENV=<file> STEP=<step> [SHA=<sha256>]
@@ -135,15 +141,19 @@ run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|t
 	@test -f "$(ENV_FILE)" || { echo "no environment file $(ENV_FILE)" >&2; exit 2; }
 	@# First line of ADR-0004: on the host, where the Git repositories are visible; the roles check again.
 	sh roles/tofu/files/refuse-git-path.sh "$(OUTPUT_ROOT)"
+	@test -f "$(AWS_DIR)/config" || { \
+	  echo "No AWS config for the lab at $(AWS_DIR)/config. The execution environment sees only that directory, never the whole ~/.aws." >&2; \
+	  echo "Create it with the profile of the lab only: see docs/user-guide/first-run-aws-ipi.md, 'The AWS profile of the lab'." >&2; exit 2; }
 	@# Fail early on missing or expired AWS credentials (an SSO token cannot be refreshed through a
 	@# read-only mount). A read-only call, on the host, skipped in check mode. Without AWS_PROFILE the
 	@# default credentials would be used silently: say it, so the person sees which account runs.
 	@if [ -z "$$AWS_PROFILE" ]; then \
-	  echo "warning: AWS_PROFILE is not set: an AWS call of this step uses the default credentials of ~/.aws." >&2; \
+	  echo "warning: AWS_PROFILE is not set: an AWS call of this step uses the [default] profile of $(AWS_DIR)/config." >&2; \
 	elif ! printf '%s' "$(EXTRA)" | grep -q -- '--check'; then \
-	  acct=$$(aws sts get-caller-identity --query Account --output text 2>/dev/null) || { \
-	    echo "AWS profile '$$AWS_PROFILE' has no valid credentials on this host." >&2; \
-	    echo "For an SSO profile, run first: aws sso login --profile $$AWS_PROFILE" >&2; exit 2; }; \
+	  acct=$$(AWS_CONFIG_FILE="$(AWS_DIR)/config" AWS_SHARED_CREDENTIALS_FILE="$(AWS_DIR)/credentials" \
+	    aws sts get-caller-identity --query Account --output text 2>/dev/null) || { \
+	    echo "AWS profile '$$AWS_PROFILE' has no valid credentials in $(AWS_DIR)." >&2; \
+	    echo "For an SSO profile, run first: AWS_CONFIG_FILE=$(AWS_DIR)/config aws sso login --profile $$AWS_PROFILE" >&2; exit 2; }; \
 	  echo "AWS profile $$AWS_PROFILE, account $$acct"; fi
 	mkdir -p "$(OUTPUT_ROOT)" "$(CACHE_ROOT)"
 	$(NAVIGATOR_BASE) $(COLLECTION_NS).$(COLLECTION_NAME).$(PLAYBOOK) \

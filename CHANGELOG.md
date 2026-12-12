@@ -6,6 +6,9 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Execution environment (ADR-0006, lsn-security E1): `make run` mounts only `~/.config/lsn/aws/` (the lab profile: `config`, and
+  `credentials` for static keys) and `~/.aws/sso/cache/`, read-only, never the whole `~/.aws`; it stops with instructions when the lab
+  `config` is missing. **Create `~/.config/lsn/aws/` before the next `make run`** (first-run guide). `make ee-check` proves the mounts.
 - Role `openshift_install`: the installer of an OpenShift version outside the execution environment is downloaded only after
   the inline signature of the mirror's `sha256sum.txt.gpg` is verified against the Red Hat release key 2 (shipped in the role,
   fingerprint pinned) and its signed text is the downloaded list; tested offline on the real list of 4.22.24, on a changed text and
