@@ -1,0 +1,8 @@
+# Keeps the SHA pins of the GitHub Actions current (lsn-security S5). Each update is a pull request to review.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

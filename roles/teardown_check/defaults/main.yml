@@ -8,3 +8,6 @@ teardown_check_parent_zone: "{{ socle_dns.parent_zone | default('') }}"
 teardown_check_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ teardown_check_cluster) }}"
 # How many resource names a FAIL lists at most.
 teardown_check_list_max: 10
+# EC2 types that the tagging index kept listing after they were deleted (vpc-endpoint, lsnsocle-t1 2026-12-11):
+# only these are asked to EC2. Add a type when a run shows it lagging, never to hide a leftover.
+teardown_check_lagging_types: [vpc-endpoint]

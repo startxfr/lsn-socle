@@ -14,4 +14,9 @@ argument_specs:
       teardown_check_base_domain: {type: str, description: The environment zone (C(socle_dns.base_domain)).}
       teardown_check_parent_zone: {type: str, description: "The parent zone, when the delegation is made by OpenTofu (C(socle_dns.parent_zone))."}
       teardown_check_output_dir: {type: path, description: "Outputs of the cluster: metadata.json and the report."}
+      teardown_check_lagging_types:
+        type: list
+        elements: str
+        default: [vpc-endpoint]
+        description: EC2 resource types asked to EC2 when the tagging index still lists them (the types seen lagging).
       teardown_check_list_max: {type: int, default: 10, description: How many names a FAIL lists at most.}

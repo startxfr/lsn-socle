@@ -49,13 +49,16 @@ def helm(*args):
 
 
 def main(root_file, work, rights_file):
-    rights = json.load(open(rights_file))
+    with open(rights_file, encoding='utf-8') as handle:
+        rights = json.load(handle)
     argocd_ns = rights['argocd_namespace']
     cluster = {(r['group'], res) for r in rights['cluster'] for res in r['resources']}
     namespaced = {(r['namespace'], r['group'], res) for r in rights['namespaced'] for res in r['resources']}
 
     objects = []  # {group, kind, namespace (None: cluster-scoped), doc}
-    for app in yaml.safe_load_all(open(root_file)):
+    with open(root_file, encoding='utf-8') as handle:
+        root_docs = list(yaml.safe_load_all(handle))
+    for app in root_docs:
         if not app or app.get('kind') != 'Application':
             continue
         src, dest = app['spec']['source'], app['spec']['destination']['namespace']

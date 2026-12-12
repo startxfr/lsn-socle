@@ -26,12 +26,15 @@
   changed_when: false
 
 # The tagging index lags: a deleted resource can stay listed for hours (a VPC endpoint of lsnsocle-t1,
-# 2026-12-11). EC2 answers for its own resources: one still listed there exists.
-- name: Collect the EC2 resources the tagging index lists
+# 2026-12-11). Only the types seen lagging (teardown_check_lagging_types) are asked to EC2; any other type that
+# the index lists is a leftover (fail closed: describe-tags does not cover every EC2 type, so "not returned" would
+# hide a real Elastic IP or security group). lsn-security R5.
+- name: Collect the EC2 resources of a type seen lagging that the tagging index lists
   ansible.builtin.set_fact:
     teardown_check_ec2_arns: >-
       {{ teardown_check_tagged.results | map(attribute='stdout') | map('from_json') | map('default', [], true)
-         | flatten | select('match', '^arn:aws:ec2:') | unique | list }}
+         | flatten | select('match', '^arn:aws:ec2:[^:]*:[^:]*:(' ~ (teardown_check_lagging_types | map('regex_escape') | join('|')) ~ ')/')
+         | unique | list }}
 
 - name: Ask EC2 which of them still exist
   ansible.builtin.command:

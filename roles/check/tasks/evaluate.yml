@@ -112,10 +112,15 @@
                        else ('not Healthy, or not Synced after a sync that Succeeded: ' ~ check_apps_bad | join(', ')
                              if check_apps_bad | length > 0
                        else ('OutOfSync after a sync that Succeeded (a field the API server changes): '
-                             ~ check_apps_drift | join(', ') if check_apps_drift | length > 0
+                             ~ check_drift_text if check_apps_drift | length > 0
                        else check_lasuite_apps | length ~ ' Healthy and Synced')))}] }}
       vars:
         check_lasuite_apps: "{{ check_facts.applications | selectattr('project', 'in', check_argocd_projects) | list }}"
+        # Each drifting Application with the objects that differ (a security object must be seen by name).
+        check_drift_text: >-
+          {%- for a in check_lasuite_apps | selectattr('name', 'in', check_apps_drift) -%}
+          {{ a.name }} ({{ a.out_of_sync | default([]) | join(', ') or 'no object listed' }}){{ ', ' if not loop.last }}
+          {%- endfor -%}
         check_apps_drift: >-
           {{ check_lasuite_apps | selectattr('health', 'equalto', 'Healthy') | selectattr('sync', 'equalto', 'OutOfSync')
              | selectattr('phase', 'defined') | selectattr('phase', 'equalto', 'Succeeded') | map(attribute='name') | list }}

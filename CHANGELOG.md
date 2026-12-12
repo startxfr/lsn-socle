@@ -6,6 +6,10 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Security review of 2026-12-12 (lsn-security): the WARN of an Application OutOfSync after a successful sync names the objects that
+  differ (`gitops` and `check`); `teardown_check` asks EC2 only about the types seen lagging (`vpc-endpoint`), any other EC2
+  resource the tagging index lists stays a leftover; the workflows pin every action by commit SHA and the gitleaks tarball by
+  SHA-256, with Dependabot for the SHAs; ADR-0009 records the chart source as the trust anchor.
 - Compact cluster and OKD (ADR-0010, proposed): `check` expects the nodes of the shape (fewer is a FAIL, more a WARN) and counts only
   the nodes that accept pods; `gitops` refuses `apply` on OKD (its day 2 needs the OKD variants of the charts) instead of
   waiting 30 minutes for a CSV; `install` records the installer's version and release image in `installer-version.txt`.

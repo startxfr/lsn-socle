@@ -63,10 +63,18 @@ Option 1 hides what the charts need. Option 3 gives the namespaces two owners, t
   including `bind` and `escalate`. So an Argo CD that a chart can drive can grant itself more, whatever this ClusterRole
   says. These rights limit accidental breadth. The boundary is who may change the chart source and the AppProject
   `lasuite`.
+- **The trust anchor is the chart source** (lsn-security R2): write access to the helm-repository S3 bucket and its HTTPS
+  index. Argo CD does not verify Helm provenance (`.prov`), and a chart uploaded again under the same version changes
+  silently. Who holds write on that bucket is to be asked of lsn-main and helm-hachley. Follow-ups: verify the `.prov` of
+  the pinned root and child charts in `make test-gitops-chart` (`helm pull --verify`, with the STARTX chart key, which
+  must exist first); in the longer term, OCI charts pinned by digest.
 - Bad: until the `cluster-argocd` release sets the label, Deployments, Services, ServiceAccounts, cert-manager objects
   and the `Suite` of the La Suite namespaces are still refused.
 - Follow-up:
   - re-test on the next cluster, with the user's go;
   - check there that the Role the GitOps operator creates in a `managed-by` namespace covers the cert-manager and La
     Suite kinds;
+  - check that the `default` AppProject of `openshift-gitops` is neutralised (empty `sourceRepos`, or no destination) and
+    that the `ArgoCD` resource has no permissive `rbac.policy.default` (lsn-security R3): otherwise anyone who can create an
+    Application in the `default` project gets the controller's rights;
   - then accept this ADR.

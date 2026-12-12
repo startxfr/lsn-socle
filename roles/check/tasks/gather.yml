@@ -136,7 +136,11 @@
            'project': item.spec.project | default(''),
            'health': item.status.health.status | default('Unknown'),
            'sync': item.status.sync.status | default('Unknown'),
-           'phase': item.status.operationState.phase | default('')}]}) }}
+           'phase': item.status.operationState.phase | default(''),
+           'out_of_sync': item.status.resources | default([]) | selectattr('status', 'defined') | selectattr('status', 'equalto', 'OutOfSync')
+                          | map(attribute='kind') | zip(item.status.resources | default([]) | selectattr('status', 'defined')
+                                                        | selectattr('status', 'equalto', 'OutOfSync') | map(attribute='name'))
+                          | map('join', '/') | list}]}) }}
   loop: "{{ check_d.apps.resources | default([]) }}"
   loop_control:
     label: "{{ item.metadata.name }}"

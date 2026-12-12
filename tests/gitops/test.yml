@@ -221,7 +221,14 @@
           resources:
             - {metadata: {name: synced}, status: {health: {status: Healthy}, sync: {status: Synced}, operationState: {phase: Succeeded}}}
             - {metadata: {name: synced-never-operated}, status: {health: {status: Healthy}, sync: {status: Synced}}}
-            - {metadata: {name: scc-drift}, status: {health: {status: Healthy}, sync: {status: OutOfSync}, operationState: {phase: Succeeded}}}
+            - metadata: {name: scc-drift}
+              status:
+                health: {status: Healthy}
+                sync: {status: OutOfSync}
+                operationState: {phase: Succeeded}
+                resources:
+                  - {kind: SecurityContextConstraints, name: lsn-opensearch, status: OutOfSync}
+                  - {kind: Tuned, name: lsn-opensearch, status: Synced}
             - {metadata: {name: rbac-failed}, status: {health: {status: Healthy}, sync: {status: OutOfSync}, operationState: {phase: Failed}}}
             - {metadata: {name: retrying}, status: {health: {status: Healthy}, sync: {status: OutOfSync}, operationState: {phase: Running}}}
             - {metadata: {name: never-synced}, status: {health: {status: Healthy}, sync: {status: OutOfSync}}}
@@ -234,6 +241,7 @@
         that:
           - gitops_apps_synced == ['synced', 'synced-never-operated']
           - gitops_apps_drift == ['scc-drift']
+          - "gitops_drift_objects == ['scc-drift: SecurityContextConstraints/lsn-opensearch']"
           - gitops_apps_pending | sort == ['degraded', 'missing', 'never-synced', 'no-status', 'rbac-failed', 'retrying']
         quiet: true
 

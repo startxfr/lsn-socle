@@ -132,9 +132,11 @@
       ansible.builtin.include_tasks: apps-case.yml
       loop:
         - name: the SCC drift after a sync that Succeeded
-          apps: [{name: lasuite-opensearch-app, project: lasuite, health: Healthy, sync: OutOfSync, phase: Succeeded}]
+          apps:
+            - {name: lasuite-opensearch-app, project: lasuite, health: Healthy, sync: OutOfSync, phase: Succeeded,
+               out_of_sync: [SecurityContextConstraints/lsn-opensearch]}
           status: WARN
-          detail: OutOfSync after a sync that Succeeded.*lasuite-opensearch-app
+          detail: OutOfSync after a sync that Succeeded.*lasuite-opensearch-app [(]SecurityContextConstraints/lsn-opensearch[)]
         - name: a Healthy Application whose sync Failed (its CRDs missing)
           apps:
             - {name: lasuite-opensearch-app, project: lasuite, health: Healthy, sync: OutOfSync, phase: Succeeded}

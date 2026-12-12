@@ -14,5 +14,16 @@ gitops_apps_drift: >-
      | selectattr('status.sync.status', 'defined') | selectattr('status.sync.status', 'equalto', 'OutOfSync')
      | selectattr('status.operationState.phase', 'defined') | selectattr('status.operationState.phase', 'equalto', 'Succeeded')
      | map(attribute='metadata.name') | list }}
+# The objects behind a drift, "<Application>: <Kind>/<name>": a human must see which one differs, above all when it is a
+# security object (an SCC, a ClusterRole, a webhook configuration). lsn-security R1.
+gitops_drift_pairs: >-
+  {{ gitops_app_list | selectattr('metadata.name', 'in', gitops_apps_drift) | list
+     | subelements('status.resources', skip_missing=True) | selectattr('1.status', 'defined')
+     | selectattr('1.status', 'equalto', 'OutOfSync') | list }}
+gitops_drift_objects: >-
+  {{ gitops_drift_pairs | map('first') | map(attribute='metadata.name') | list
+     | zip(gitops_drift_pairs | map('last') | map(attribute='kind') | list
+           | zip(gitops_drift_pairs | map('last') | map(attribute='name') | list) | map('join', '/') | list)
+     | map('join', ': ') | list }}
 gitops_apps_pending: >-
   {{ gitops_app_list | map(attribute='metadata.name') | list | difference(gitops_apps_synced + gitops_apps_drift) }}

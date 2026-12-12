@@ -238,3 +238,4 @@
       - "{{ ('SuitePlatform ' ~ gitops_suiteplatform_name ~ ' is Available.') if gitops_suiteplatform_name else 'No SuitePlatform waited for.' }}"
       - "{{ ('WARN: OutOfSync after a successful sync (a field the API server changes; see troubleshooting, Day 2): '
             ~ gitops_apps_drift | join(', ')) if gitops_apps_drift | length > 0 else 'Every Application is Synced.' }}"
+      - "{{ ('The objects that differ: ' ~ gitops_drift_objects | join(', ')) if gitops_drift_objects | length > 0 else 'No object differs.' }}"
