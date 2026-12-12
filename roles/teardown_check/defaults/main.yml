@@ -8,6 +8,103 @@ teardown_check_parent_zone: "{{ socle_dns.parent_zone | default('') }}"
 teardown_check_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ teardown_check_cluster) }}"
 # How many resource names a FAIL lists at most.
 teardown_check_list_max: 10
-# EC2 types that the tagging index kept listing after they were deleted (vpc-endpoint, lsnsocle-t1 2026-12-11):
-# only these are asked to EC2. Add a type when a run shows it lagging, never to hide a leftover.
-teardown_check_lagging_types: [vpc-endpoint]
+# How each EC2 type that the tagging index can list is asked to EC2 (read-only describe calls, no error when an id is gone):
+# the aws ec2 sub-command, its filter option, the filter name that takes the ids, the JMESPath that returns [id, state] rows,
+# the extra arguments, and the states that mean "gone" (EC2 keeps showing a terminated instance or a deleted NAT gateway for
+# an hour). An id that EC2 does not return, or returns in a final state, is not a leftover. A type that is not in this map is
+# never asked to EC2: it stays a leftover (fail closed). lsnsocle-t1 2026-12-11 (vpc-endpoint) and lsnsocle-okd 2026-12-12
+# (instance, natgateway, volume, network-interface, snapshot, vpc-endpoint all lagging at once).
+teardown_check_ec2_describe:
+  instance:
+    command: describe-instances
+    option: --filters
+    filter: instance-id
+    query: "Reservations[].Instances[].[InstanceId,State.Name]"
+    extra: []
+    final: [terminated]
+  natgateway:
+    command: describe-nat-gateways
+    option: --filter
+    filter: nat-gateway-id
+    query: "NatGateways[].[NatGatewayId,State]"
+    extra: []
+    final: [deleted]
+  volume:
+    command: describe-volumes
+    option: --filters
+    filter: volume-id
+    query: "Volumes[].[VolumeId,State]"
+    extra: []
+    final: [deleted]
+  network-interface:
+    command: describe-network-interfaces
+    option: --filters
+    filter: network-interface-id
+    query: "NetworkInterfaces[].[NetworkInterfaceId,Status]"
+    extra: []
+    final: []
+  snapshot:
+    command: describe-snapshots
+    option: --filters
+    filter: snapshot-id
+    query: "Snapshots[].[SnapshotId,State]"
+    extra: [--owner-ids, self]
+    final: []
+  image:
+    command: describe-images
+    option: --filters
+    filter: image-id
+    query: "Images[].[ImageId,State]"
+    extra: [--owners, self]
+    final: [deregistered]
+  vpc-endpoint:
+    command: describe-vpc-endpoints
+    option: --filters
+    filter: vpc-endpoint-id
+    query: "VpcEndpoints[].[VpcEndpointId,State]"
+    extra: []
+    final: [deleted]
+  security-group:
+    command: describe-security-groups
+    option: --filters
+    filter: group-id
+    query: "SecurityGroups[].[GroupId,'present']"
+    extra: []
+    final: []
+  subnet:
+    command: describe-subnets
+    option: --filters
+    filter: subnet-id
+    query: "Subnets[].[SubnetId,State]"
+    extra: []
+    final: []
+  vpc:
+    command: describe-vpcs
+    option: --filters
+    filter: vpc-id
+    query: "Vpcs[].[VpcId,State]"
+    extra: []
+    final: []
+  internet-gateway:
+    command: describe-internet-gateways
+    option: --filters
+    filter: internet-gateway-id
+    query: "InternetGateways[].[InternetGatewayId,'present']"
+    extra: []
+    final: []
+  route-table:
+    command: describe-route-tables
+    option: --filters
+    filter: route-table-id
+    query: "RouteTables[].[RouteTableId,'present']"
+    extra: []
+    final: []
+  elastic-ip:
+    command: describe-addresses
+    option: --filters
+    filter: allocation-id
+    query: "Addresses[].[AllocationId,'present']"
+    extra: []
+    final: []
+# The EC2 types of that map that are asked to EC2 when the index lists them. Remove a type to treat it as a leftover again.
+teardown_check_lagging_types: "{{ teardown_check_ec2_describe.keys() | list }}"

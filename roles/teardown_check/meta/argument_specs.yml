@@ -4,7 +4,9 @@ argument_specs:
     short_description: Read-only check after a teardown
     description:
       - Lists, with the AWS CLI (read-only), the resources tagged C(lsn-socle=<cluster>) and C(kubernetes.io/cluster/<infraID>=owned)
-        (infraID from C(<output dir>/metadata.json)), the records of the cluster in the environment zone, the environment zone itself,
+        (infraID from C(<output dir>/metadata.json)),
+        the AMIs and snapshots that the account owns for the cluster (asked to EC2 directly), the records of the cluster
+        in the environment zone, the environment zone itself,
         and the NS delegation in the parent zone. PASS means the cluster is fully gone and the environment intact.
       - "Writes C(<output dir>/teardown-report.txt) and fails on any FAIL. Calls AWS, so a person runs it (ADR-0004)."
     options:
@@ -17,6 +19,13 @@ argument_specs:
       teardown_check_lagging_types:
         type: list
         elements: str
-        default: [vpc-endpoint]
-        description: EC2 resource types asked to EC2 when the tagging index still lists them (the types seen lagging).
+        description: >-
+          EC2 resource types that are asked to EC2 when the tagging index still lists them (default: every type of
+          teardown_check_ec2_describe). A type that is not in that map is never asked to EC2 and stays a leftover.
+      teardown_check_ec2_describe:
+        type: dict
+        description: >-
+          How each EC2 type is asked to EC2: the aws ec2 sub-command, the filter option and the filter name that take the ids,
+          the JMESPath that returns [id, state] rows, the extra arguments, and the final states that mean gone (a terminated
+          instance, a deleted NAT gateway). An id that EC2 does not return, or returns in a final state, is not a leftover.
       teardown_check_list_max: {type: int, default: 10, description: How many names a FAIL lists at most.}

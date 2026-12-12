@@ -1,0 +1,23 @@
+---
+# Pure logic, no AWS call: from the EC2 ARNs that the tagging index lists (teardown_check_ec2_arns) and what EC2 answered per
+# type (teardown_check_ec2_answers: [{type, rows: [[id, state], ...]}]), keeps the ARNs that are gone: not returned by EC2, or
+# returned in a final state of their type (teardown_check_ec2_describe). Builds teardown_check_ec2_gone.
+- name: Start with no resource that EC2 knows
+  ansible.builtin.set_fact:
+    teardown_check_ec2_alive: []
+
+- name: Keep the resources that EC2 knows and that are not in a final state of their type
+  ansible.builtin.set_fact:
+    teardown_check_ec2_alive: "{{ teardown_check_ec2_alive + [item.0.type ~ '/' ~ item.1[0]] }}"
+  loop: "{{ teardown_check_ec2_answers | subelements('rows') }}"
+  loop_control:
+    label: "{{ item.0.type }}/{{ item.1[0] }}"
+  when: (item.1[1] | string | lower) not in (teardown_check_ec2_describe[item.0.type].final | default([]))
+
+- name: Keep the listed resources that EC2 no longer knows, or knows in a final state
+  ansible.builtin.set_fact:
+    teardown_check_ec2_gone: >-
+      {{ teardown_check_ec2_arns
+         | zip(teardown_check_ec2_arns | map('regex_replace', '^arn:aws:ec2:[^:]*:[^:]*:', ''))
+         | rejectattr('1', 'in', teardown_check_ec2_alive)
+         | map(attribute='0') | list }}

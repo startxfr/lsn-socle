@@ -1,0 +1,18 @@
+#!/bin/sh
+# A fake aws for the offline test of gather.yml: canned answers, no network, no credential. Same data as the lsnsocle-okd run.
+case "$1 $2" in
+  "resourcegroupstaggingapi get-resources")
+    case "$*" in
+      *kubernetes.io/cluster*) echo '["arn:aws:ec2:eu-north-1:000000000000:instance/i-0a","arn:aws:ec2:eu-north-1:000000000000:natgateway/nat-0a","arn:aws:ec2:eu-north-1:000000000000:volume/vol-0a","arn:aws:ec2:eu-north-1:000000000000:vpc-endpoint/vpce-0a","arn:aws:ec2:eu-north-1:000000000000:network-interface/eni-0a","arn:aws:ec2:eu-north-1:000000000000:snapshot/snap-0a","arn:aws:ec2:eu-north-1:000000000000:security-group/sg-0a","arn:aws:s3:::left-bucket"]' ;;
+      *) echo '["arn:aws:ec2:eu-north-1:000000000000:instance/i-0a"]' ;;
+    esac ;;
+  "ec2 describe-instances") echo '[["i-0a","terminated"]]' ;;
+  "ec2 describe-nat-gateways") echo '[["nat-0a","deleted"]]' ;;
+  "ec2 describe-security-groups") echo '[["sg-0a","present"]]' ;;
+  "ec2 describe-images") case "$*" in *tag-key*) echo '["ami-0left"]' ;; *) echo '[]' ;; esac ;;
+  "ec2 describe-snapshots") case "$*" in *snapshot-id*) echo '[]' ;; *tag-key*) echo '["snap-0left"]' ;; *) echo '[]' ;; esac ;;
+  "ec2 describe-"*) echo '[]' ;;
+  "route53 list-hosted-zones-by-name") echo '{"HostedZones":[{"Name":"socle.example.org.","Id":"/hostedzone/Z1"},{"Name":"example.org.","Id":"/hostedzone/Z2"}]}' ;;
+  "route53 list-resource-record-sets") case "$*" in *--start-record-name*) echo '[["socle.example.org.","NS"]]' ;; *) echo '["socle.example.org."]' ;; esac ;;
+  *) echo '[]' ;;
+esac

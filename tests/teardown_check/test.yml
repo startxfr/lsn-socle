@@ -32,10 +32,10 @@
       vars:
         teardown_check_facts: "{{ test_clean }}"
 
-    - name: All five checks pass, another cluster's records are not counted
+    - name: All six checks pass, another cluster's records are not counted
       ansible.builtin.assert:
         that:
-          - teardown_check_results | length == 5
+          - teardown_check_results | length == 6
           - teardown_check_results | rejectattr('status', 'equalto', 'PASS') | list | length == 0
         fail_msg: "{{ teardown_check_results | to_json }}"
 
@@ -87,7 +87,7 @@
     - name: The installer tag is a WARN, no delegation check
       ansible.builtin.assert:
         that:
-          - teardown_check_results | length == 4
+          - teardown_check_results | length == 5
           - (teardown_check_results | selectattr('name', 'search', 'installer') | first).status == 'WARN'
         quiet: true
 
@@ -114,3 +114,125 @@
           - test_infra.status == 'FAIL'
           - "test_infra.detail is search('^1 left[:] .*nat-0real; 1 listed by the tagging index only .*vpce-0ghost$')"
         fail_msg: "{{ teardown_check_results | to_json }}"
+
+    # lsnsocle-okd, 2026-12-12: instances, NAT gateways, volumes, a snapshot and an endpoint were all listed by the index after
+    # their destruction; EC2 shows a terminated instance and a deleted NAT gateway for an hour.
+    - name: Decide which of the listed EC2 resources are gone
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.teardown_check
+        tasks_from: gone.yml
+        public: true
+      vars:
+        teardown_check_ec2_arns:
+          - arn:aws:ec2:eu-north-1:000000000000:instance/i-0terminated
+          - arn:aws:ec2:eu-north-1:000000000000:instance/i-0running
+          - arn:aws:ec2:eu-north-1:000000000000:instance/i-0missing
+          - arn:aws:ec2:eu-north-1:000000000000:natgateway/nat-0deleted
+          - arn:aws:ec2:eu-north-1:000000000000:natgateway/nat-0deleting
+          - arn:aws:ec2:eu-north-1:000000000000:volume/vol-0notreturned
+          - arn:aws:ec2:eu-north-1:000000000000:volume/vol-0available
+          - arn:aws:ec2:eu-north-1:000000000000:vpc-endpoint/vpce-0ghost
+          - arn:aws:ec2:eu-north-1:000000000000:elastic-ip/eipalloc-0real
+          - arn:aws:ec2:eu-north-1:000000000000:security-group/sg-0real
+          - arn:aws:ec2:eu-north-1:000000000000:network-interface/eni-0real
+          - arn:aws:ec2:eu-north-1::image/ami-0real
+          - arn:aws:ec2:eu-north-1:000000000000:snapshot/snap-0notreturned
+        teardown_check_ec2_answers:
+          - {type: instance, rows: [[i-0terminated, terminated], [i-0running, running]]}
+          - {type: natgateway, rows: [[nat-0deleted, deleted], [nat-0deleting, deleting]]}
+          - {type: volume, rows: [[vol-0available, available]]}
+          - {type: vpc-endpoint, rows: []}
+          - {type: elastic-ip, rows: [[eipalloc-0real, present]]}
+          - {type: security-group, rows: [[sg-0real, present]]}
+          - {type: network-interface, rows: [[eni-0real, in-use]]}
+          - {type: image, rows: [[ami-0real, available]]}
+          - {type: snapshot, rows: []}
+
+    - name: Gone is NotFound or a final state, anything else EC2 returns is still a leftover
+      ansible.builtin.assert:
+        that:
+          - teardown_check_ec2_gone | length == 6
+          - "'arn:aws:ec2:eu-north-1:000000000000:instance/i-0terminated' in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1:000000000000:instance/i-0missing' in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1:000000000000:natgateway/nat-0deleted' in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1:000000000000:volume/vol-0notreturned' in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1:000000000000:vpc-endpoint/vpce-0ghost' in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1:000000000000:snapshot/snap-0notreturned' in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1:000000000000:instance/i-0running' not in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1:000000000000:natgateway/nat-0deleting' not in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1:000000000000:volume/vol-0available' not in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1:000000000000:elastic-ip/eipalloc-0real' not in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1:000000000000:security-group/sg-0real' not in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1:000000000000:network-interface/eni-0real' not in teardown_check_ec2_gone"
+          - "'arn:aws:ec2:eu-north-1::image/ami-0real' not in teardown_check_ec2_gone"
+        fail_msg: "{{ teardown_check_ec2_gone | to_json }}"
+
+    - name: A type that is not in the map is never asked to EC2, so it stays a leftover
+      ansible.builtin.assert:
+        that:
+          - teardown_check_lagging_types | sort == teardown_check_ec2_describe.keys() | list | sort
+          - "'s3' not in teardown_check_lagging_types"
+          - teardown_check_ec2_describe | dict2items | selectattr('value.query', 'undefined') | list | length == 0
+        quiet: true
+
+    - name: Judge AMIs and snapshots owned by the account
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.teardown_check
+        tasks_from: evaluate.yml
+      vars:
+        teardown_check_facts: "{{ test_clean | combine({'owned': ['ami-0left', 'snap-0left']}) }}"
+
+    - name: An AMI or a snapshot left in the account is a FAIL, whatever the tagging index says
+      vars:
+        test_owned: "{{ teardown_check_results | selectattr('name', 'search', 'AMIs and snapshots') | first }}"
+      ansible.builtin.assert:
+        that:
+          - test_owned.status == 'FAIL'
+          - "test_owned.detail is search('2 left[:] ami-0left, snap-0left')"
+        fail_msg: "{{ teardown_check_results | to_json }}"
+
+    # The whole gather.yml and evaluate.yml against a fake aws (canned answers): the commands it builds are valid, an instance
+    # that EC2 shows terminated and a NAT gateway shown deleted are not leftovers, a security group that EC2 still returns is,
+    # and so are an S3 bucket (a type that is never asked to EC2) and an AMI and a snapshot owned by the account.
+    - name: Read AWS through a fake aws and judge
+      environment:
+        PATH: "{{ playbook_dir }}/fake-aws:{{ lookup('ansible.builtin.env', 'PATH') }}"
+      block:
+        - name: A scratch output directory with the metadata of the install
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: lsn-teardown-test-
+          register: test_out
+
+        - name: The metadata kept by the install
+          ansible.builtin.copy:
+            dest: "{{ test_out.path }}/metadata.json"
+            content: '{"infraID": "lsnsocle-x-abcde"}'
+            mode: "0600"
+
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.teardown_check
+          vars:
+            socle_cluster_name: lsnsocle-x
+            socle_dns: {base_domain: socle.example.org, parent_zone: example.org}
+            teardown_check_output_dir: "{{ test_out.path }}"
+            teardown_check_write_report: false
+
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: the role did not fail on the leftovers
+      rescue:
+        - name: The leftovers are named, the lagging resources only mentioned
+          vars:
+            test_infra: "{{ teardown_check_results | selectattr('name', 'search', 'installer') | first }}"
+            test_owned: "{{ teardown_check_results | selectattr('name', 'search', 'AMIs and snapshots') | first }}"
+          ansible.builtin.assert:
+            that:
+              - test_infra.status == 'FAIL'
+              - "test_infra.detail is search('^2 left[:] .*security-group/sg-0a')"
+              - "test_infra.detail is search('left-bucket')"
+              - "test_infra.detail is search('6 listed by the tagging index only')"
+              - test_owned.status == 'FAIL'
+              - "test_owned.detail is search('ami-0left')"
+            fail_msg: "{{ teardown_check_results | to_json }}"

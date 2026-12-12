@@ -25,42 +25,72 @@
   register: teardown_check_tagged
   changed_when: false
 
-# The tagging index lags: a deleted resource can stay listed for hours (a VPC endpoint of lsnsocle-t1,
-# 2026-12-11). Only the types seen lagging (teardown_check_lagging_types) are asked to EC2; any other type that
-# the index lists is a leftover (fail closed: describe-tags does not cover every EC2 type, so "not returned" would
-# hide a real Elastic IP or security group). lsn-security R5.
-- name: Collect the EC2 resources of a type seen lagging that the tagging index lists
+# The tagging index lags: a deleted resource can stay listed for hours (a VPC endpoint of lsnsocle-t1, 2026-12-11; instances,
+# NAT gateways, volumes, interfaces and a snapshot of lsnsocle-okd, 2026-12-12). Every EC2 type of teardown_check_ec2_describe that
+# the index lists is asked to EC2 with its own describe call (an id that EC2 does not return, or returns terminated or deleted,
+# is gone); any other type that the index lists is a leftover (fail closed). lsn-security R5.
+- name: Collect the EC2 resources that the tagging index lists, by type
   ansible.builtin.set_fact:
     teardown_check_ec2_arns: >-
       {{ teardown_check_tagged.results | map(attribute='stdout') | map('from_json') | map('default', [], true)
          | flatten | select('match', '^arn:aws:ec2:[^:]*:[^:]*:(' ~ (teardown_check_lagging_types | map('regex_escape') | join('|')) ~ ')/')
          | unique | list }}
+    teardown_check_ec2_kinds: >-
+      {{ teardown_check_tagged.results | map(attribute='stdout') | map('from_json') | map('default', [], true)
+         | flatten | select('match', '^arn:aws:ec2:[^:]*:[^:]*:(' ~ (teardown_check_lagging_types | map('regex_escape') | join('|')) ~ ')/')
+         | map('regex_replace', '^arn:aws:ec2:[^:]*:[^:]*:', '') | map('regex_replace', '/.*$', '') | unique | list }}
 
-- name: Ask EC2 which of them still exist
+- name: Ask EC2 which of them still exist, one describe call per type
   ansible.builtin.command:
-    argv:
-      - aws
-      - ec2
-      - describe-tags
-      - --region
-      - "{{ teardown_check_region }}"
-      - --output
-      - json
-      - --filters
-      - "Name=resource-id,Values={{ teardown_check_ec2_arns | map('regex_replace', '^arn:aws:ec2:[^:]*:[^:]*:[^/]*/', '') | join(',') }}"
-      - --query
-      - "Tags[].ResourceId"
-  register: teardown_check_ec2_tags
+    argv: >-
+      {{ ['aws', 'ec2', teardown_check_ec2_describe[item].command, '--region', teardown_check_region, '--output', 'json']
+         + teardown_check_ec2_describe[item].extra
+         + [teardown_check_ec2_describe[item].option,
+            'Name=' ~ teardown_check_ec2_describe[item].filter ~ ',Values='
+              ~ (teardown_check_ec2_arns | select('match', '^arn:aws:ec2:[^:]*:[^:]*:' ~ (item | regex_escape) ~ '/')
+                 | map('regex_replace', '^arn:aws:ec2:[^:]*:[^:]*:[^/]*/', '') | join(',')),
+            '--query', teardown_check_ec2_describe[item].query] }}
+  loop: "{{ teardown_check_ec2_kinds }}"
+  register: teardown_check_ec2_described
   changed_when: false
-  when: teardown_check_ec2_arns | length > 0
 
-- name: Keep the EC2 resources that EC2 no longer knows
+- name: Start with no answer
   ansible.builtin.set_fact:
-    teardown_check_ec2_gone: >-
-      {{ teardown_check_ec2_arns
-         | zip(teardown_check_ec2_arns | map('regex_replace', '^arn:aws:ec2:[^:]*:[^:]*:[^/]*/', ''))
-         | rejectattr('1', 'in', (teardown_check_ec2_tags.stdout | default('[]')) | from_json | default([], true))
-         | map(attribute='0') | list }}
+    teardown_check_ec2_answers: []
+    teardown_check_ec2_alive: []
+
+- name: Keep what EC2 answered, per type
+  ansible.builtin.set_fact:
+    teardown_check_ec2_answers: "{{ teardown_check_ec2_answers + [{'type': item.item, 'rows': item.stdout | from_json}] }}"
+  loop: "{{ teardown_check_ec2_described.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Judge which of them are gone
+  ansible.builtin.include_tasks: gone.yml
+
+# What the account owns and the installer may have left: the AMI (OKD copies its image into the account) and the snapshots of
+# the cluster, asked to EC2 directly, so that they do not depend on the tagging index.
+- name: Find the AMIs and the snapshots of the cluster owned by the account
+  ansible.builtin.command:
+    argv: >-
+      {{ ['aws', 'ec2', item.command, '--region', teardown_check_region, '--output', 'json']
+         + item.extra + ['--filters', item.filter] + ['--query', item.query] }}
+  loop: >-
+    {{ [{'command': 'describe-images', 'extra': ['--owners', 'self'], 'query': 'Images[].ImageId',
+         'filter': 'Name=tag:lsn-socle,Values=' ~ teardown_check_cluster},
+        {'command': 'describe-snapshots', 'extra': ['--owner-ids', 'self'], 'query': 'Snapshots[].SnapshotId',
+         'filter': 'Name=tag:lsn-socle,Values=' ~ teardown_check_cluster}]
+       + ([{'command': 'describe-images', 'extra': ['--owners', 'self'], 'query': 'Images[].ImageId',
+            'filter': 'Name=tag-key,Values=kubernetes.io/cluster/' ~ teardown_check_infra_id},
+           {'command': 'describe-images', 'extra': ['--owners', 'self'], 'query': 'Images[].ImageId',
+            'filter': 'Name=name,Values=' ~ teardown_check_infra_id ~ '*'},
+           {'command': 'describe-snapshots', 'extra': ['--owner-ids', 'self'], 'query': 'Snapshots[].SnapshotId',
+            'filter': 'Name=tag-key,Values=kubernetes.io/cluster/' ~ teardown_check_infra_id}] if teardown_check_infra_id else []) }}
+  loop_control:
+    label: "{{ item.command }} {{ item.filter }}"
+  register: teardown_check_owned
+  changed_when: false
 
 - name: Find the environment zone and the parent zone
   ansible.builtin.command:
@@ -124,6 +154,9 @@
       infra_id: "{{ teardown_check_infra_id }}"
       infra_tagged: "{{ (teardown_check_tagged.results[1].stdout | from_json | default([], true)) if teardown_check_infra_id else [] }}"
       ec2_gone: "{{ teardown_check_ec2_gone }}"
+      owned: >-
+        {{ teardown_check_owned.results | map(attribute='stdout') | map('from_json') | map('default', [], true)
+           | flatten | unique | list }}
       env_zone: "{{ teardown_check_zone_ids[teardown_check_base_domain] | length > 0 }}"
       env_records: "{{ (teardown_check_env_records.stdout | default('[]')) | from_json | default([], true) }}"
       parent_zone_found: "{{ teardown_check_parent_zone | length > 0 and teardown_check_zone_ids[teardown_check_parent_zone] | default('') | length > 0 }}"
