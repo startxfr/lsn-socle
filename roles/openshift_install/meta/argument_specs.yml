@@ -32,6 +32,9 @@ argument_specs:
         choices: [ocp, okd]
         description: "C(ocp) or C(okd) (C(socle_openshift.distribution), default C(ocp)); OKD comes from the okd-project releases, signature checked."
       openshift_install_okd_releases: {type: str, description: Where OKD releases are downloaded from.}
+      openshift_install_redhat_key_fingerprint:
+        type: str
+        description: Fingerprint of the Red Hat release key 2 shipped in files/ (it signs sha256sum.txt of the mirror).
       openshift_install_okd_key_fingerprint: {type: str, description: Fingerprint of the OKD release key shipped in files/.}
       openshift_install_version:
         type: str

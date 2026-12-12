@@ -45,11 +45,15 @@
         dest: "{{ openshift_install_cache_path }}/{{ item }}"
         mode: "0600"
         force: true
-      loop: "{{ ['sha256sum.txt'] + (['sha256sum.txt.asc'] if openshift_install_distribution == 'okd' else []) }}"
+      loop: "{{ ['sha256sum.txt'] + (['sha256sum.txt.asc'] if openshift_install_distribution == 'okd' else ['sha256sum.txt.gpg']) }}"
 
     - name: Verify the signature of the OKD checksum file
       when: openshift_install_distribution == 'okd'
       ansible.builtin.include_tasks: okd_signature.yml
+
+    - name: Verify the signature of the OpenShift checksum file
+      when: openshift_install_distribution == 'ocp'
+      ansible.builtin.include_tasks: ocp_signature.yml
 
     - name: Read the checksum of the archive
       ansible.builtin.include_tasks: checksum.yml

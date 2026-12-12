@@ -1,0 +1,60 @@
+---
+# sha256sum.txt of the Red Hat mirror comes with sha256sum.txt.gpg, an INLINE signed OpenPGP message (not a
+# detached signature): decrypting it gives the signed text. The key shipped in files/ is imported into a
+# temporary keyring, the signature must be valid for the pinned fingerprint, and the signed text must be
+# byte-identical to sha256sum.txt. Only used for a version that is not already in the execution environment.
+- name: Create a temporary keyring
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: .gnupg
+  register: openshift_install_gnupg
+
+- name: Verify the signature, then drop the keyring
+  block:
+    - name: Import the Red Hat release key
+      ansible.builtin.command:
+        argv: [gpg, --batch, --homedir, "{{ openshift_install_gnupg.path }}", --import, "{{ role_path }}/files/redhat-release-key2.pub"]
+      changed_when: false
+
+    - name: Read the signed text of sha256sum.txt.gpg
+      ansible.builtin.command:
+        argv:
+          - gpg
+          - --batch
+          - --homedir
+          - "{{ openshift_install_gnupg.path }}"
+          - --status-fd
+          - "1"
+          - --output
+          - "{{ openshift_install_gnupg.path }}/signed.txt"
+          - --decrypt
+          - "{{ openshift_install_cache_path }}/sha256sum.txt.gpg"
+      register: openshift_install_gpg
+      changed_when: false
+      failed_when: false
+
+    - name: Compare the signed text with sha256sum.txt
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop:
+        - "{{ openshift_install_gnupg.path }}/signed.txt"
+        - "{{ openshift_install_cache_path }}/sha256sum.txt"
+      register: openshift_install_signed_stat
+      when: openshift_install_gpg.rc == 0
+
+    - name: Require a good signature by the pinned key, on the text that was downloaded
+      ansible.builtin.assert:
+        that:
+          - openshift_install_gpg.rc == 0
+          - openshift_install_gpg.stdout is search('\\[GNUPG:\\] VALIDSIG ' ~ openshift_install_redhat_key_fingerprint ~ ' ')
+          - openshift_install_signed_stat.results[0].stat.checksum == openshift_install_signed_stat.results[1].stat.checksum
+        fail_msg: >-
+          sha256sum.txt of OpenShift {{ openshift_install_version }} is not the text signed by {{ openshift_install_redhat_key_fingerprint }}:
+          stop, the download cannot be trusted.
+        quiet: true
+  always:
+    - name: Drop the temporary keyring
+      ansible.builtin.file:
+        path: "{{ openshift_install_gnupg.path }}"
+        state: absent

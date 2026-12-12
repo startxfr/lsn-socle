@@ -6,6 +6,10 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `openshift_install`: the installer of an OpenShift version outside the execution environment is downloaded only after
+  the inline signature of the mirror's `sha256sum.txt.gpg` is verified against the Red Hat release key 2 (shipped in the role,
+  fingerprint pinned) and its signed text is the downloaded list; tested offline on the real list of 4.22.24, on a changed text and
+  on another fingerprint (lsn-security R6).
 - Security review of 2026-12-12 (lsn-security): the WARN of an Application OutOfSync after a successful sync names the objects that
   differ (`gitops` and `check`); `teardown_check` asks EC2 only about the types seen lagging (`vpc-endpoint`), any other EC2
   resource the tagging index lists stays a leftover; the workflows pin every action by commit SHA and the gitleaks tarball by

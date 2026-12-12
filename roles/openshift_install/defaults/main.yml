@@ -43,6 +43,9 @@ openshift_install_user_tags:
 # The installer: downloaded once per version and architecture, checked against the mirror's sha256sum.txt.
 openshift_install_mirror: https://mirror.openshift.com/pub/openshift-v4/clients/ocp
 openshift_install_okd_releases: https://github.com/okd-project/okd/releases/download
+# The Red Hat release key 2, https://access.redhat.com/security/data/fd431d51.txt, shipped in files/: the fingerprint is the one
+# computed from that key and the one listed on https://access.redhat.com/security/team/key (checked 2026-12-12).
+openshift_install_redhat_key_fingerprint: 567E347AD0044ADE55BA8A5F199E2F91FD431D51 # gitleaks:allow (a public key fingerprint)
 # The OKD release key (https://www.okd.io/okd-maintainers.pub, as published in the OKD docs), shipped in
 # files/ and checked against this fingerprint before it verifies sha256sum.txt.asc.
 openshift_install_okd_key_fingerprint: 82E40BC298E7F5D2877586FDF23087F7B3AF7E5A # gitleaks:allow (a public key fingerprint)

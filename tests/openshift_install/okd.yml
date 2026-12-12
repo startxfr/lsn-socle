@@ -178,6 +178,65 @@
             that: ansible_failed_result.msg is search('cannot be trusted')
             quiet: true
 
+    # The OpenShift mirror: sha256sum.txt.gpg is an inline signed message (the real one of 4.22.24).
+    - name: Copy the signed checksums of OpenShift 4.22.24
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/ocp-4.22.24/"
+        dest: "{{ test_out }}/ocp-{{ item }}/"
+        mode: "0600"
+      loop: [good, tampered]
+
+    - name: Tamper with one copy of the text, not of the signature
+      ansible.builtin.lineinfile:
+        path: "{{ test_out }}/ocp-tampered/sha256sum.txt"
+        regexp: 'openshift-install-linux-4\.22\.24\.tar\.gz$'
+        line: "{{ '0' * 64 }}  openshift-install-linux-4.22.24.tar.gz"
+
+    - name: The real signature of the mirror verifies, and the text is the signed one
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: ocp_signature.yml
+      vars:
+        openshift_install_cache_path: "{{ test_out }}/ocp-good"
+        openshift_install_version: 4.22.24
+
+    - name: A checksum file that is not the signed text is refused
+      block:
+        - name: Verify the tampered copy
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.openshift_install
+            tasks_from: ocp_signature.yml
+          vars:
+            openshift_install_cache_path: "{{ test_out }}/ocp-tampered"
+            openshift_install_version: 4.22.24
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: a sha256sum.txt that is not the signed text was accepted
+      rescue:
+        - name: The refusal says why
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('cannot be trusted')
+            quiet: true
+
+    - name: A signature of another key is refused
+      block:
+        - name: Verify with another fingerprint
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.openshift_install
+            tasks_from: ocp_signature.yml
+          vars:
+            openshift_install_cache_path: "{{ test_out }}/ocp-good"
+            openshift_install_version: 4.22.24
+            openshift_install_redhat_key_fingerprint: "{{ 'A' * 40 }}"
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: a signature of another fingerprint was accepted
+      rescue:
+        - name: The refusal says why
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('cannot be trusted')
+            quiet: true
+
     - name: Create the inputs directory
       ansible.builtin.file:
         path: "{{ test_out }}/inputs"
