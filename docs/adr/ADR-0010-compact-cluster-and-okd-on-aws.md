@@ -222,7 +222,7 @@ version that carries it is to be pinned by helm-hachley, not by me (*to check* a
    - the plan belongs to our Subscription in the expected namespace and comes from the expected CatalogSource
      (`community-operators` in `openshift-marketplace`);
    - better: `status.bundleLookups[].path`, the bundle image, pinned **by digest** next to the startingCSV, so the bundle behind
-     the CSV name is the one that was read (the digest is read at the next OKD run with the packagemanifest);
+     the CSV name is the one that was read (the three digests are in the table above, read on 2026-12-12);
    - the approval is a patch with a `resourceVersion` precondition: it approves the plan that was checked, not whatever
      is there by then.
 3. *Images by digest or by tag.* The community CSVs may reference their images by tag. The `relatedImages` and the
@@ -236,10 +236,37 @@ the operator defaults, the refusal of `apply` on OKD goes, `check` already knows
 the same three `managed-by` namespaces). Nothing of this is written before helm-hachley publishes the OKD files: the role
 cannot choose values that do not exist in a pinned chart.
 
-**What I could not read** (the cluster was deleted after the run): per channel the CSV version, the install modes and
-the CRD versions of `argocd-operator`, `cert-manager` and `keycloak-operator`, and the catalog image. The free action is the same
-read-only listing on the next OKD cluster (the `packagemanifest` objects in JSON, with `currentCSVDesc`), or an offline
-read of the catalog image; **nothing above that is marked "to check" may be written into a chart before it**.
+**Measured on the OKD run, second read (2026-12-12, UTC afternoon, `packagemanifest` of the three packages, by the user).**
+The catalog image is `registry.access.redhat.com/redhat/community-operator-index:v4.22`: **a tag that moves**, so a pinned
+startingCSV works only while that CSV stays in the catalog (a gap to record; a CatalogSource of our own pinned by digest is
+an idea, not a decision).
+
+| Package, channel | CSV | Install modes | CRDs it owns (the ones that matter) | Images listed (`relatedImages`) |
+|---|---|---|---|---|
+| `argocd-operator`, `alpha` (only) | `argocd-operator.v0.19.0` | **AllNamespaces only** | `argocds.argoproj.io` **v1beta1** and v1alpha1, `applications`, `applicationsets`, `appprojects`, `namespacemanagements`, `imageupdaters`, `notificationsconfigurations` | operator `quay.io/argoprojlabs/argocd-operator:v0.19.0` (tag); bundle `quay.io/community-operator-pipeline-prod/argocd-operator@sha256:13436baefebb51ffaec0d7d09c6f78a0c08f74ae2b09bcdaee1c96cd24b684ce` |
+| `cert-manager`, `stable` and `candidate` (same CSV) | `cert-manager.v1.16.5` | **AllNamespaces only** | `cert-manager.io/v1` (certificates, issuers, clusterissuers, certificaterequests) and `acme.cert-manager.io/v1` | `quay.io/jetstack/cert-manager-{controller,webhook,cainjector}:v1.16.5` (tags); bundle `quay.io/community-operator-pipeline-prod/cert-manager@sha256:d8037cd7653b257737cec92308042cf71d559c6c2886d07b1879b5e432eeebcd` |
+| `keycloak-operator`, `alpha` | `v19.0.3` | Own, Single | `keycloaks.keycloak.org/v1alpha1` (the legacy API): **unusable** | tag |
+| `keycloak-operator`, `candidate` | `v20.0.0-alpha.7` | Own, Single | `k8s.keycloak.org/v2alpha1` | tag; an alpha |
+| `keycloak-operator`, `fast` (default) | `keycloak-operator.v26.8.2` | Own, Single, **All** | `keycloaks` and `keycloakrealmimports` `k8s.keycloak.org` **v2alpha1 and v2beta1**, plus `keycloakoidcclients`, `keycloaksamlclients` | `quay.io/keycloak/keycloak-operator:26.8.2` (tag); bundle `quay.io/community-operator-pipeline-prod/keycloak-operator@sha256:2990fd7065dba9777d5c04e9590fcfce9e564d8161bc54431fddbbc5fe3af93c` |
+
+What this settles, and what it changes in the analysis above:
+- **Argo CD:** `argoproj.io/v1beta1` is served, so the `ArgoCD` object of the chart is valid (the point "to check" is closed).
+  The operator installs in **AllNamespaces mode only**, so pass 1 on OKD needs an OperatorGroup that targets all namespaces
+  (`target: all-ns`, as the role already writes), in a namespace without another OperatorGroup. The ClusterRole question stays open.
+- **cert-manager:** the only version is **1.16.5**, three to five minors behind what OpenShift runs (1.19 and 1.21 in the charts).
+  Same API (`cert-manager.io/v1`), so the charts keep working, but it is past what upstream still maintains; **whether the
+  OKD path accepts it is for lsn-security** (a cert-manager of our own through Helm would be the alternative, with the signed-packing rule 1).
+  `stable` and `candidate` are the same CSV: pin `stable`.
+- **Keycloak:** `fast` is the **only usable channel** (`alpha` is the legacy API, `candidate` an alpha). "The channel that
+  moves least" does not exist: the control is the pinned CSV plus Manual approval (rule 2). **26.8.2 is a minor ahead
+  of the RHBK 26.6.9 of the charts and of the 26.6.4 that lsn-operator tests**: the OKD run of the chain is the first
+  test on that version. The chart writes `v2alpha1`, which `fast` still serves.
+- **Images (rule 3):** the operators and their operands are **referenced by tag** in `relatedImages`; only the bundle itself is a
+  digest. Recorded as a **known gap of the OKD path**. The three bundle digests above are the values for the digest pin
+  of rule 2 (`status.bundleLookups[].path`), to be confirmed against the InstallPlan at the install.
+
+**Still not read:** the ClusterRole that `argocd-operator` creates for a cluster-scoped instance (needs the operator
+installed), and the images of the operands as they run (a tag or a digest).
 
 ## Decision
 
