@@ -99,7 +99,10 @@ def main(key_file, fingerprint, root_file, work, *extra):
     for doc in yaml.safe_load_all(rendered):
         if not doc or doc.get('kind') != 'Application':
             continue
-        child = doc['spec']['source']
+        child = doc['spec'].get('source')
+        if not child or 'chart' not in child or 'repoURL' not in child or 'targetRevision' not in child:
+            # `sources` (plural), a Git source with a path, or a missing field: not a pinned Helm chart, nothing to verify.
+            raise Refused(f"{doc['metadata']['name']}: not a single Helm chart with repoURL, chart and targetRevision")
         if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z.+_-]*', child['targetRevision']):
             raise Refused(f"{doc['metadata']['name']}: unusable chart version {child['targetRevision']!r}")
         pull_verified(child['chart'], child['targetRevision'], child['repoURL'], keyring, fingerprint, work)

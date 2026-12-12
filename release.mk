@@ -51,7 +51,11 @@ release-check: ## Check that HEAD can be tagged v<version>: CHANGELOG section, p
 	$(ENGINE) run --rm --user 0 -v "$(CURDIR):/src:ro,Z" --entrypoint sh $(EE_PUBLISHED) /src/ee/release-check.sh $(VERSION)
 
 .PHONY: collection-build
-collection-build: ## Build the collection tarball in build/ (what a release attaches)
+collection-build: ## Build the collection tarball in build/ with the tools of the pinned image (what a release attaches)
+	@# Built inside the pinned execution environment, not with a pip install on the runner (lsn-security N1): the tools that
+	@# build the released file are the tools that were tested. release-check compares its content with the image's collection.
+	@case "$(EE_PUBLISHED)" in *@sha256:*) ;; *) echo "ansible-navigator.yml does not pin an image by digest" >&2; exit 1 ;; esac
 	mkdir -p $(BUILD_DIR)
-	ansible-galaxy collection build --force --output-path $(BUILD_DIR) .
+	$(ENGINE) run --rm --user 0 -v "$(CURDIR):/src:ro,Z" -v "$(abspath $(BUILD_DIR)):/out:Z" --entrypoint ansible-galaxy \
+	  $(EE_PUBLISHED) collection build --force --output-path /out /src
 	@test -f $(COLLECTION_TARBALL) && echo "built: $(COLLECTION_TARBALL)"
