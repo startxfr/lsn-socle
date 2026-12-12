@@ -123,6 +123,9 @@ the WP-0003 figures of the single node):
       nodes of the shape and counts only schedulable ones; the installer's release image is recorded. The charts (T3) wait for
       the catalog listing of the OKD run (ADR-0010).
 - [ ] T3b The OKD run, first action: `oc get packagemanifest -n openshift-marketplace` (read-only), recorded in ADR-0010.
+- [ ] T9 CI hardening of `ee.yml` (lsn-security, follow-up of the signing change): the `ee` job holds the Quay password
+  and runs unhashed `pip install`s. Pin them with hashes (`pip install --require-hashes -r ee/requirements-ci.txt`) or
+  move the push into its own job that runs no pip.
 - [ ] T8 The compatibility page: the OKD and compact rows, with their dates.
 
 ## Done criteria

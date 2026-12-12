@@ -96,6 +96,9 @@ jobs:
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # The version that ee.yml signs with: one cosign for signing and verifying (the installer's default is older).
+          cosign-release: v3.1.6
 
       - name: Install syft
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -112,6 +115,10 @@ jobs:
           case "$pinned" in "${target}@sha256:"*) ;; *) echo "::error::the pinned image is not ${target}@sha256:..."; exit 1 ;; esac
           printf '%s' "$QUAY_PASSWORD" | podman login quay.io -u "$QUAY_USERNAME" --password-stdin
           printf '%s' "$QUAY_PASSWORD" | cosign login quay.io -u "$QUAY_USERNAME" --password-stdin
+          # The pinned image must be one that ee.yml signed on devel: the release signs nothing that CI did not build.
+          cosign verify --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/ee.yml@refs/heads/devel" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "$pinned" > /dev/null \
+            || { echo "::error::the pinned image has no signature of ee.yml on devel: pin a signed image (make ee-pin)"; exit 1; }
           # A copy by digest: the same manifest, a new tag, no rebuild.
           skopeo copy --all "docker://${pinned}" "docker://${target}:${GITHUB_REF_NAME}"
           ref="${target}@${pinned##*@}"

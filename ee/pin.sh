@@ -1,7 +1,8 @@
 #!/bin/sh
 # Proposes the digest of a published tag of the execution environment as the pin of
-# ansible-navigator.yml (ADR-0006). Reads Quay anonymously (read-only), edits the file, prints the
-# diff. It never commits: a person reviews the diff and commits it.
+# ansible-navigator.yml (ADR-0006). Reads Quay anonymously (read-only), verifies the cosign signature and the SBOM
+# attestation of that digest (identity: the workflow ee.yml on devel), edits the file, prints the diff.
+# It never commits: a person reviews the diff and commits it.
 set -eu
 
 usage() {
@@ -51,6 +52,23 @@ if [ "$current" = "$new" ]; then
 fi
 echo "current: $current"
 echo "new:     $new ($source)"
+
+# A pin is made only of an image that the workflow ee.yml signed on devel (cosign keyless, by digest) with an SPDX SBOM.
+# The identity is the workflow file at refs/heads/devel: a signature by another workflow or branch is refused.
+identity="https://github.com/startxfr/lsn-socle/.github/workflows/ee.yml@refs/heads/devel"
+issuer="https://token.actions.githubusercontent.com"
+command -v cosign >/dev/null 2>&1 || { echo "cosign 3 or later is needed: a pin is made only of an image signed by ee.yml" >&2; exit 1; }
+major=$(cosign version 2>&1 | sed -n 's/^GitVersion: *v\{0,1\}\([0-9]\{1,\}\)\..*/\1/p')
+case "$major" in
+  ''|*[!0-9]*) echo "cannot read the version of cosign" >&2; exit 1 ;;
+esac
+[ "$major" -ge 3 ] || { echo "cosign $major found, 3 or later is needed (the signing job of ee.yml uses 3.x)" >&2; exit 1; }
+cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$new" >/dev/null \
+  || { echo "refused: no signature of $new by $identity" >&2; exit 1; }
+cosign verify-attestation --type spdxjson --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$new" >/dev/null \
+  || { echo "refused: no SPDX SBOM attestation of $new by $identity" >&2; exit 1; }
+echo "verified: signature and SBOM attestation by $identity"
+
 [ "$dry" -eq 1 ] && exit 0
 
 day=$(date -u +%F)

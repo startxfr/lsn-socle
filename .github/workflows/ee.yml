@@ -1,5 +1,9 @@
 # Execution environment (ADR-0006): build it from the tree on every push, run the offline role tests
 # in it with ansible-navigator, and publish it to quay.io/<QUAY_NAMESPACE>/lsn-socle-ee from devel only.
+# The published image is then signed by digest with cosign keyless and given an SPDX SBOM attestation, by a second job
+# (lsn-security): the job that builds and tests holds the Quay password and runs unhashed pip installs, so it has no
+# id-token; the job that signs holds the id-token and the Quay password and runs nothing but pinned tools.
+# `make ee-pin` refuses an image whose signature does not verify with the identity of this workflow.
 name: Execution environment
 
 on:
@@ -17,14 +21,17 @@ defaults:
   run:
     shell: bash
 
+# A newer push on devel waits instead of cancelling the run: a cancelled run could leave a published image unsigned.
 concurrency:
   group: ee-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/devel' }}
 
 jobs:
   ee:
     if: github.repository == 'startxfr/lsn-socle'
     runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     env:
       EE_LOCAL: localhost/lsn-socle-ee:ci
       HAVE_QUAY: ${{ secrets.QUAY_PASSWORD != '' }}
@@ -43,7 +50,7 @@ jobs:
         run: pip install "ansible-core~=2.22.0" "ansible-builder==3.2.0" "ansible-navigator==26.11.1"
 
       - name: Build the execution environment
-        run: make ee-build EE_LOCAL="$EE_LOCAL"
+        run: make ee-build EE_LOCAL="$EE_LOCAL" EE_REVISION="$GITHUB_SHA"
 
       - name: Versions inside
         run: make ee-check EE_IMAGE="$EE_LOCAL"
@@ -57,6 +64,7 @@ jobs:
         run: make test-gitops-chart EE_LOCAL="$EE_LOCAL"
 
       - name: Publish to Quay (devel only)
+        id: publish
         if: github.event_name == 'push' && github.ref == 'refs/heads/devel' && env.HAVE_QUAY == 'true'
         env:
           QUAY_USERNAME: ${{ vars.QUAY_USERNAME }}
@@ -70,6 +78,7 @@ jobs:
             podman tag "$EE_LOCAL" "${target}:${tag}"
             podman push --digestfile digest "${target}:${tag}"
           done
+          echo "digest=$(cat digest)" >> "$GITHUB_OUTPUT"
           {
             echo "### lsn-socle-ee published"
             echo "- \`${target}:devel\` and \`${target}:devel-${short}\`"
@@ -81,3 +90,50 @@ jobs:
       - name: Publish skipped
         if: github.event_name == 'push' && github.ref == 'refs/heads/devel' && env.HAVE_QUAY != 'true'
         run: echo "QUAY_PASSWORD is not set for this repository; the image is not published." >> "$GITHUB_STEP_SUMMARY"
+
+  # Signs the image that the ee job pushed: by the digest the ee job reports, never by a tag, which can move.
+  sign:
+    needs: ee
+    if: github.event_name == 'push' && github.ref == 'refs/heads/devel' && needs.ee.outputs.digest != ''
+    name: Sign the published image
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write # cosign keyless signing
+    env:
+      QUAY_NAMESPACE: ${{ vars.QUAY_NAMESPACE }}
+      DIGEST: ${{ needs.ee.outputs.digest }}
+    steps:
+      # Two downloaded tools, each checked against a SHA-256 kept here (the digests GitHub shows for the assets).
+      - name: Install cosign v3.1.6 and syft v1.57.2
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign" | sha256sum -c -
+          curl -sSfL -o syft.tgz https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
+          echo "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  syft.tgz" | sha256sum -c -
+          mkdir bin
+          install -m 0755 cosign bin/cosign
+          tar -xz -C bin -f syft.tgz syft
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Sign the image and attest its SBOM, then verify both
+        env:
+          QUAY_USERNAME: ${{ vars.QUAY_USERNAME }}
+          QUAY_PASSWORD: ${{ secrets.QUAY_PASSWORD }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::the digest of the ee job is not a sha256: $DIGEST"; exit 1; }
+          ref="quay.io/${QUAY_NAMESPACE}/lsn-socle-ee@${DIGEST}"
+          printf '%s' "$QUAY_PASSWORD" | cosign login quay.io -u "$QUAY_USERNAME" --password-stdin
+          syft scan "registry:${ref}" -o "spdx-json=lsn-socle-ee.spdx.json"
+          cosign sign --yes "$ref"
+          cosign attest --yes --type spdxjson --predicate lsn-socle-ee.spdx.json "$ref"
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/ee.yml@${GITHUB_REF}"
+          issuer="https://token.actions.githubusercontent.com"
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$ref" > /dev/null
+          cosign verify-attestation --type spdxjson \
+            --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$ref" > /dev/null
+          {
+            echo "### lsn-socle-ee signed"
+            echo "- \`${ref}\`, cosign keyless, identity \`${identity}\`, with an SPDX SBOM attestation"
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$HOME/.docker/config.json"

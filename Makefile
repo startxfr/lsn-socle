@@ -22,6 +22,9 @@ EE_PUBLISHED    := $(shell sed -n 's/^ *image: *//p' ansible-navigator.yml)
 EE_IMAGE        ?= $(EE_PUBLISHED)
 # The image built from the tree by make ee-build: what the tests use (make run EE_IMAGE=$(EE_LOCAL) tries a change).
 EE_LOCAL        ?= localhost/lsn-socle-ee:dev
+# OCI labels of the image, set at build time (CI passes EE_REVISION=$GITHUB_SHA): the revision of the tree and the build date.
+EE_REVISION     ?= $(shell git rev-parse HEAD 2>/dev/null)$(shell git diff --quiet HEAD 2>/dev/null || echo -dirty)
+EE_CREATED      ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 # Host directories, mounted at the same absolute paths (printed paths stay valid on the host).
 OUTPUT_ROOT     ?= $(HOME)/.local/share/lsn-socle
 CACHE_ROOT      ?= $(HOME)/.cache/lsn-socle
@@ -108,7 +111,9 @@ ee-build: ## Build the execution environment, with the collection built from the
 	$(BUILDER) create -f execution-environment.yml -c $(BUILD_DIR)/ee-context -v 2
 	@# A strict umask (077) would make the copied scripts unreadable by the image user (uid 1000).
 	chmod -R a+rX $(BUILD_DIR)/ee-context
-	$(ENGINE) build -f $(BUILD_DIR)/ee-context/Containerfile -t $(EE_LOCAL) $(BUILD_DIR)/ee-context
+	$(ENGINE) build -f $(BUILD_DIR)/ee-context/Containerfile -t $(EE_LOCAL) \
+	  $(if $(EE_REVISION),--label org.opencontainers.image.revision=$(EE_REVISION)) \
+	  --label org.opencontainers.image.created=$(EE_CREATED) $(BUILD_DIR)/ee-context
 
 .PHONY: ee-pull
 ee-pull: ## Pull the published execution environment, pinned by digest (make run pulls it too when missing)

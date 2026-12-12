@@ -26,7 +26,13 @@ built from the release-prep commit, and the release workflow re-tags and signs t
 
 ## 2. Pin commit
 
-1. When CI is green on the release-prep commit: `make ee-pin`, review the diff.
+**No release is possible until a signed image is pinned.** The pin of 2026-12-12 (`dcff8d8`) is unsigned and the
+workflow `Release` refuses it. The step before the next tag is a new pin, with `make ee-pin`, of an image that the
+first `ee.yml` run after the signing change has signed.
+
+1. When CI is green on the release-prep commit (the `Execution environment` run has two jobs, the second signs the
+   image): `make ee-pin` (it runs `cosign verify` with the identity of `ee.yml` on `devel`, needs cosign 3 or later),
+   review the diff.
 2. `make release-check`: `ok: v<version> can be tagged; the pinned image holds exactly this collection`.
    It builds the collection from the tree inside the pinned image and compares every file checksum with
    the collection installed in it; `differs:` lines name what is not the same.

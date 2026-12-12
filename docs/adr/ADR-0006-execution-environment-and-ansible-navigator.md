@@ -100,6 +100,14 @@ with podman, and ansible-navigator handles the mounts, the environment and the o
   digest moves by a commit once CI has published the image of a reviewed change: `make ee-pin`
   (`ee/pin.sh`, `--dry-run` to only compare) reads the digest of `devel` on Quay anonymously, names its
   `devel-<sha12>` tag, rewrites the pin and prints the diff; it never commits.
+- Changed 2026-12-12 (asked by lsn-security); first signed image: to fill in after the first CI run. The image is signed. After CI publishes it, a separate job of `ee.yml`
+  (the only one with `id-token: write`) signs the digest the build job reports with cosign keyless and attaches an
+  SPDX SBOM attestation; cosign and syft are downloaded at a pinned version and checked against a SHA-256.
+  `make ee-pin` refuses a digest that `cosign verify` and `cosign verify-attestation` do not accept with the
+  identity `https://github.com/startxfr/lsn-socle/.github/workflows/ee.yml@refs/heads/devel` (cosign 3 or later on
+  the workstation), and the release workflow checks the same on the pinned image before it re-tags it. Images built
+  before that date are unsigned and cannot be pinned again. The labels `org.opencontainers.image.revision` and
+  `created` are set at build time (`EE_REVISION`, `EE_CREATED` of the Makefile), no longer inherited from a base image.
 - Retention, proposed (a Quay setting, the user's action): an auto-prune policy on
   `lsn-socle-ee` for the tags matching `^devel-[0-9a-f]{12}$`, keeping the 10 most recent (about 1.7 GB
   each); and a tag outside that pattern, for example `pin-<sha12>`, on the pinned manifest, so that
