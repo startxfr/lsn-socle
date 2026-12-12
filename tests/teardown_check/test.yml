@@ -177,6 +177,8 @@
         - [{type: instance, rows: [[i-0a]]}]
         - [{type: instance, rows: [[i-0a, running, extra]]}]
         - [{type: instance, rows: {i-0a: running}}]
+        - [{type: instance, rows: [[null, running]]}]
+        - [{type: instance, rows: [['', running]]}]
       loop_control:
         loop_var: test_case
         label: "{{ test_case | to_json }}"
@@ -184,8 +186,8 @@
     - name: Each of them failed, naming the type
       ansible.builtin.assert:
         that:
-          - test_failures | length == 5
-          - test_failures | select('search', 'answer of EC2 for instance') | list | length == 5
+          - test_failures | length == 7
+          - test_failures | select('search', 'answer of EC2 for instance') | list | length == 7
         fail_msg: "{{ test_failures | to_json }}"
         quiet: true
 
