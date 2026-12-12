@@ -59,7 +59,7 @@ help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: lint sanity tofu-fmt tofu-validate tofu-test ## Run every offline check that runs no playbook (what CI runs)
+check: lint test-queries sanity tofu-fmt tofu-validate tofu-test ## Run every offline check that runs no playbook (what CI runs)
 
 .PHONY: lint
 lint: ## ansible-lint on the collection
@@ -201,6 +201,10 @@ test-check: ## Offline test of the role check in the EE (the judgement of fake f
 test-lb: ## Offline test of the role lb_test in the EE (the port 25 manifests and the refusals; no cluster)
 	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_TEST) tests/lb_test/test.yml
+
+.PHONY: test-queries
+test-queries: ## The describe queries of the role teardown_check on a sample of each answer (host Python: PyYAML and jmespath, requirements-dev.txt)
+	python3 -I tests/teardown_check/test_queries.py
 
 .PHONY: test-teardown
 test-teardown: ## Offline test of the role teardown_check in the EE (the judgement of fake facts; no AWS call)

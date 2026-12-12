@@ -1,2 +1,3 @@
 # Offline checks (make check, CI). ansible-core itself is chosen by the CI matrix.
 ansible-lint==26.11.1
+jmespath==1.0.1  # tests/teardown_check/test_queries.py

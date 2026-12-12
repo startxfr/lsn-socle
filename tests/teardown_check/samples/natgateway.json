@@ -1,0 +1,14 @@
+{
+  "NatGateways": [
+    {
+      "NatGatewayId": "nat-0aaaaaaaaaaaaaaa1",
+      "State": "available",
+      "VpcId": "vpc-0a1"
+    },
+    {
+      "NatGatewayId": "nat-0aaaaaaaaaaaaaaa2",
+      "State": "deleted",
+      "VpcId": "vpc-0a1"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "SecurityGroups": [
+    {
+      "GroupId": "sg-0aaaaaaaaaaaaaaa1",
+      "GroupName": "example",
+      "OwnerId": "000000000000"
+    }
+  ]
+}

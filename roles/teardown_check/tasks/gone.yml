@@ -2,6 +2,20 @@
 # Pure logic, no AWS call: from the EC2 ARNs that the tagging index lists (teardown_check_ec2_arns) and what EC2 answered per
 # type (teardown_check_ec2_answers: [{type, rows: [[id, state], ...]}]), keeps the ARNs that are gone: not returned by EC2, or
 # returned in a final state of their type (teardown_check_ec2_describe). Builds teardown_check_ec2_gone.
+# An answer that is not a list of [id, state] rows (a query that returned null, a renamed field) must fail the role: read as
+# "EC2 returned nothing" it would turn every listed resource of that type into a gone one.
+- name: Refuse an answer of EC2 that is not a list of [id, state] rows
+  ansible.builtin.assert:
+    that:
+      - item.rows is sequence and item.rows is not string and item.rows is not mapping
+      - item.rows | select('string') | list | length == 0
+      - item.rows | map('length') | reject('equalto', 2) | list | length == 0
+    fail_msg: "The answer of EC2 for {{ item.type }} is not a list of [id, state] rows: {{ item.rows | to_json }}. Not reading it as gone."
+    quiet: true
+  loop: "{{ teardown_check_ec2_answers }}"
+  loop_control:
+    label: "{{ item.type }}"
+
 - name: Start with no resource that EC2 knows
   ansible.builtin.set_fact:
     teardown_check_ec2_alive: []

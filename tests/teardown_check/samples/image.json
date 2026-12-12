@@ -1,0 +1,9 @@
+{
+  "Images": [
+    {
+      "ImageId": "ami-0aaaaaaaaaaaaaaa1",
+      "State": "available",
+      "OwnerId": "000000000000"
+    }
+  ]
+}

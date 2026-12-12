@@ -1,0 +1,14 @@
+{
+  "Volumes": [
+    {
+      "VolumeId": "vol-0aaaaaaaaaaaaaaa1",
+      "State": "in-use",
+      "Size": 250
+    },
+    {
+      "VolumeId": "vol-0aaaaaaaaaaaaaaa2",
+      "State": "available",
+      "Size": 2
+    }
+  ]
+}

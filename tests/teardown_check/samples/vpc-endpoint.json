@@ -1,0 +1,12 @@
+{
+  "VpcEndpoints": [
+    {
+      "VpcEndpointId": "vpce-0aaaaaaaaaaaaaaa1",
+      "State": "available"
+    },
+    {
+      "VpcEndpointId": "vpce-0aaaaaaaaaaaaaaa2",
+      "State": "Deleted"
+    }
+  ]
+}

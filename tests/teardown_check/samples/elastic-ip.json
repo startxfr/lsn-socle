@@ -1,0 +1,8 @@
+{
+  "Addresses": [
+    {
+      "AllocationId": "eipalloc-0aaaaaaaaaaaaaaa1",
+      "PublicIp": "192.0.2.10"
+    }
+  ]
+}

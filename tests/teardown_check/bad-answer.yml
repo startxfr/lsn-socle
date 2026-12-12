@@ -1,0 +1,20 @@
+---
+# One bad answer of EC2 (test_case) given to gone.yml: it must fail, and the message is kept in test_failures.
+- name: Give the answer to the role
+  block:
+    - name: Judge it
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.teardown_check
+        tasks_from: gone.yml
+      vars:
+        teardown_check_ec2_arns: ["arn:aws:ec2:eu-north-1:000000000000:instance/i-0a"]
+        teardown_check_ec2_answers: "{{ test_case }}"
+    - name: Not reached
+      ansible.builtin.set_fact:
+        test_failures: "{{ test_failures | default([]) + ['NOT FAILED: ' ~ (test_case | to_json)] }}"
+  rescue:
+    - name: Keep the message
+      ansible.builtin.set_fact:
+        test_failures: >-
+          {{ test_failures | default([]) + [(ansible_failed_result.results | default([]) | selectattr('msg', 'defined')
+             | map(attribute='msg') | join(' ')) | default(ansible_failed_result.msg, true)] }}

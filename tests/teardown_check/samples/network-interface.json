@@ -1,0 +1,12 @@
+{
+  "NetworkInterfaces": [
+    {
+      "NetworkInterfaceId": "eni-0aaaaaaaaaaaaaaa1",
+      "Status": "in-use"
+    },
+    {
+      "NetworkInterfaceId": "eni-0aaaaaaaaaaaaaaa2",
+      "Status": "available"
+    }
+  ]
+}

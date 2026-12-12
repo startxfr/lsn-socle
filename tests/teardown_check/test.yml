@@ -167,6 +167,28 @@
           - "'arn:aws:ec2:eu-north-1::image/ami-0real' not in teardown_check_ec2_gone"
         fail_msg: "{{ teardown_check_ec2_gone | to_json }}"
 
+    # A query that returns null (a typo, a renamed field) must fail, not read as "EC2 knows nothing".
+    - name: Refuse the answers that are not lists of [id, state] rows
+      ansible.builtin.include_tasks:
+        file: bad-answer.yml
+      loop:
+        - [{type: instance, rows: null}]
+        - [{type: instance, rows: [i-0a]}]
+        - [{type: instance, rows: [[i-0a]]}]
+        - [{type: instance, rows: [[i-0a, running, extra]]}]
+        - [{type: instance, rows: {i-0a: running}}]
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case | to_json }}"
+
+    - name: Each of them failed, naming the type
+      ansible.builtin.assert:
+        that:
+          - test_failures | length == 5
+          - test_failures | select('search', 'answer of EC2 for instance') | list | length == 5
+        fail_msg: "{{ test_failures | to_json }}"
+        quiet: true
+
     - name: A type that is not in the map is never asked to EC2, so it stays a leftover
       ansible.builtin.assert:
         that:

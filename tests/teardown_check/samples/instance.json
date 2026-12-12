@@ -1,0 +1,27 @@
+{
+  "Reservations": [
+    {
+      "Groups": [],
+      "OwnerId": "000000000000",
+      "ReservationId": "r-0a1",
+      "Instances": [
+        {
+          "InstanceId": "i-0aaaaaaaaaaaaaaa1",
+          "InstanceType": "m6i.4xlarge",
+          "State": {
+            "Code": 16,
+            "Name": "running"
+          }
+        },
+        {
+          "InstanceId": "i-0aaaaaaaaaaaaaaa2",
+          "InstanceType": "m6i.4xlarge",
+          "State": {
+            "Code": 48,
+            "Name": "terminated"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -29,6 +29,9 @@ jobs:
           pip install -r requirements-dev.txt
           ansible-lint
 
+      - name: Test the describe queries of the role teardown_check
+        run: python tests/teardown_check/test_queries.py
+
   sanity:
     name: ansible-test sanity (${{ matrix.ansible-core }})
     runs-on: ubuntu-latest
