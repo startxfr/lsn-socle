@@ -75,7 +75,10 @@ if [ -z "$cosign" ]; then
   cache="${XDG_CACHE_HOME:-$HOME/.cache}/lsn-socle/bin"
   cosign="$cache/cosign-$cosign_version"
   if [ ! -f "$cosign" ]; then
+    [ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] \
+      || { echo "no cosign 3 on PATH; the download covers Linux x86_64 only: install cosign 3 yourself" >&2; exit 1; }
     command -v curl >/dev/null 2>&1 || { echo "cosign 3 or later is needed, and curl to fetch it is missing" >&2; exit 1; }
+    command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum is needed to check the cosign download, and it is missing" >&2; exit 1; }
     echo "cosign 3 or later not found: downloading cosign $cosign_version into $cache (no system install)"
     mkdir -p "$cache"
     part=$(mktemp "$cache/cosign.XXXXXX")
@@ -88,6 +91,7 @@ if [ -z "$cosign" ]; then
     mv "$part" "$cosign"
   fi
   # Checked at every run, not only after the download: a file of the cache that changed is refused.
+  command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum is needed to check $cosign, and it is missing" >&2; exit 1; }
   echo "$cosign_sha256  $cosign" | sha256sum -c - >/dev/null 2>&1 \
     || { echo "refused: $cosign does not match the SHA-256 $cosign_sha256 (remove it to download again)" >&2; exit 1; }
 fi
