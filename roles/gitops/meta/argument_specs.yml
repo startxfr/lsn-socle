@@ -25,6 +25,12 @@ argument_specs:
       gitops_argocd_values: {type: dict, description: "More values for both passes, merged last (C(socle_gitops.argocd_values))."}
       gitops_argocd_namespace: {type: str, description: Namespace of the Argo CD instance.}
       gitops_distribution: {type: str, choices: [ocp, okd], description: "ocp or okd, from socle_openshift.distribution; apply is refused on okd (ADR-0010)."}
+      gitops_chart_key_file:
+        type: path
+        description: Public key (armored) that signs the charts of the repository; the default is the Startx DevTeam key shipped in files/.
+      gitops_chart_key_fingerprint:
+        type: str
+        description: Pinned fingerprint of that key; the verifier refuses a key file that is not exactly this one key.
       gitops_argocd_name: {type: str, description: Name of the ArgoCD resource.}
       gitops_project: {type: str, default: lsn-socle-root, description: "AppProject of the root Application only; never C(lasuite), which the chart defines."}
       gitops_root_name: {type: str, default: lsn-socle-root, description: Name of the root Application; never an app name nor <suite>-valkey-*.}

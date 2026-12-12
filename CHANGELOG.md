@@ -6,6 +6,10 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `gitops` (ADR-0009, lsn-security R2): `apply` verifies the provenance of every chart before anything is applied. The chart of the two
+  passes, the root and each chart the root renders are pulled with `helm pull --verify` against a keyring that holds the one
+  pinned "Startx DevTeam" key (shipped in the role, fingerprint pinned), and any failure stops the step; the verified archive is the one
+  unpacked. `make test-gitops-chart` runs the same code on the published charts and checks three refusals.
 - Role `gitops`: default `cluster-argocd` 21.3.471 (helm-repository, 2026-12-12; `lsn-operator` still v0.8.1). It labels the three La Suite
   namespaces `argocd.argoproj.io/managed-by` (the role passes `argocdNamespace`) and renders the SCC `lsn-opensearch` as the API
   stores it (sorted `volumes`, `userNamespaceLevel`), the two fixes asked after the first real run. `make test-gitops-chart` is

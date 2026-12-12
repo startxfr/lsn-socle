@@ -16,6 +16,13 @@ gitops_argocd_chart: cluster-argocd
 # SCC lsn-opensearch as the API server stores it. Never override the version of one Application of the root: move this default.
 gitops_argocd_chart_version: "{{ socle_gitops.argocd_chart_version | default('21.3.471') }}"
 gitops_argocd_release: lsn-socle-argocd
+# Provenance of the charts (ADR-0009): the public key of the helm-repository ("Startx DevTeam", docs/pgp_keys.asc of
+# startxfr/helm-repository, identical to the copy at helm-repository.readthedocs.io), shipped in files/, and its pinned
+# fingerprint, computed from that file. A repository signed with another key sets both (socle_gitops.chart_key_file and
+# chart_key_fingerprint); there is no way to switch the verification off.
+gitops_chart_key_file: "{{ socle_gitops.chart_key_file | default(role_path ~ '/files/startx-helm-repository.asc') }}"
+gitops_chart_key_default_fingerprint: FAC998719FEFFB2E03E119EE0F36B25015D3A34D # gitleaks:allow (a public key fingerprint)
+gitops_chart_key_fingerprint: "{{ socle_gitops.chart_key_fingerprint | default(gitops_chart_key_default_fingerprint) }}"
 gitops_argocd_release_namespace: openshift-gitops
 # The Argo CD instance: the operator creates openshift-gitops in openshift-gitops; pass 2 takes it over.
 gitops_argocd_namespace: openshift-gitops

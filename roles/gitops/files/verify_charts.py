@@ -1,0 +1,120 @@
+"""Pull and verify the Helm charts that Argo CD will install (ADR-0009, lsn-security R2).
+
+Every helm-repository chart is signed (helm package --sign). Argo CD does not verify provenance, and a chart
+uploaded again under the same version changes silently. This script pulls the chart of the root Application and
+every chart its root renders, each with `helm pull --verify` against a keyring made of one key, the pinned one,
+and refuses on any failure. It proves what is pinned at the time it runs; it does not prove a later re-sync.
+
+The verified archives stay in <work dir>, named <chart>-<version>.tgz: a caller installs from those files, never
+from a second download (a second pull would not be the verified one).
+
+usage: verify_charts.py <key.asc> <fingerprint> <root application yaml> <work dir> [<chart>:<version> ...]
+The extra charts (the chart of the two passes of the role) come from the repository of the root.
+Prints a JSON list of {chart, version} on success; an error on stderr and exit 1 otherwise.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+
+import yaml
+
+
+class Refused(Exception):
+    """A chart or the key is not what the pin says."""
+
+
+def run(*args, check=True):
+    result = subprocess.run(args, capture_output=True, text=True, check=False)
+    if check and result.returncode != 0:
+        raise Refused(f"{' '.join(args[:3])} failed: {(result.stderr or result.stdout).strip()[:400]}")
+    return result
+
+
+def make_keyring(key_file, fingerprint, work):
+    """The keyring holds exactly one key, and it is the pinned one."""
+    lines = run('gpg', '--batch', '--show-keys', '--with-colons', key_file).stdout.splitlines()
+    primaries = [line for line in lines if line.startswith('pub:')]
+    fingerprints = [line.split(':')[9] for line in lines if line.startswith('fpr:')]
+    # The first fpr line follows the pub line: it is the fingerprint of the primary key.
+    if len(primaries) != 1 or not fingerprints or fingerprints[0] != fingerprint:
+        raise Refused(f'the key file {key_file} is not the single key {fingerprint}: refusing every chart')
+    keyring = os.path.join(work, 'keyring.gpg')
+    with open(key_file, 'rb') as source:
+        armored = source.read()
+    dearmored = subprocess.run(['gpg', '--batch', '--dearmor'], input=armored, capture_output=True, check=True).stdout
+    with open(keyring, 'wb') as handle:
+        handle.write(dearmored)
+    return keyring
+
+
+def pull_verified(chart, version, repo, keyring, fingerprint, work):
+    out = run('helm', 'pull', chart, '--repo', repo, '--version', version, '--verify', '--keyring', keyring,
+              '--destination', work)
+    said = out.stdout + out.stderr
+    if f'Using Key With Fingerprint: {fingerprint}' not in said or 'Chart Hash Verified' not in said:
+        raise Refused(f'{chart} {version}: helm did not report a verification by {fingerprint}')
+    archive = os.path.join(work, f'{chart}-{version}.tgz')
+    if not os.path.exists(archive) or not os.path.exists(archive + '.prov'):
+        raise Refused(f'{chart} {version}: no archive with its .prov in {work}')
+    return archive
+
+
+def main(key_file, fingerprint, root_file, work, *extra):
+    os.makedirs(work, exist_ok=True)
+    keyring = make_keyring(key_file, fingerprint, work)
+    with open(root_file, encoding='utf-8') as handle:
+        root = yaml.safe_load(handle)
+    src = root['spec']['source']
+    verified = []
+
+    root_archive = pull_verified(src['chart'], src['targetRevision'], src['repoURL'], keyring, fingerprint, work)
+    verified.append({'chart': src['chart'], 'version': src['targetRevision']})
+
+    for spec in extra:
+        chart, separator, version = spec.partition(':')
+        if not chart or not separator or not version:
+            raise Refused(f'an extra chart is <chart>:<version>, not {spec!r}')
+        pull_verified(chart, version, src['repoURL'], keyring, fingerprint, work)
+        entry = {'chart': chart, 'version': version}
+        if entry not in verified:
+            verified.append(entry)
+
+    # The root chart, unpacked next to its archive, renders the child Applications with the root's own values.
+    unpacked = os.path.join(work, 'root-chart')
+    os.makedirs(unpacked, exist_ok=True)
+    with tarfile.open(root_archive) as archive:
+        archive.extractall(unpacked, filter='data')
+    chart_dir = os.path.join(unpacked, src['chart'])
+    values = os.path.join(work, 'root-values.yaml')
+    with open(values, 'w', encoding='utf-8') as handle:
+        yaml.safe_dump((src.get('helm') or {}).get('valuesObject') or {}, handle)
+    files = [os.path.join(chart_dir, name) for name in (src.get('helm') or {}).get('valueFiles', [])]
+    rendered = run('helm', 'template', root['metadata']['name'], chart_dir, '--namespace',
+                   root['spec']['destination']['namespace'],
+                   *[arg for name in files + [values] for arg in ('--values', name)]).stdout
+
+    for doc in yaml.safe_load_all(rendered):
+        if not doc or doc.get('kind') != 'Application':
+            continue
+        child = doc['spec']['source']
+        if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z.+_-]*', child['targetRevision']):
+            raise Refused(f"{doc['metadata']['name']}: unusable chart version {child['targetRevision']!r}")
+        pull_verified(child['chart'], child['targetRevision'], child['repoURL'], keyring, fingerprint, work)
+        entry = {'chart': child['chart'], 'version': child['targetRevision']}
+        if entry not in verified:
+            verified.append(entry)
+    print(json.dumps(verified))
+
+
+if __name__ == '__main__':
+    if len(sys.argv) < 5 or sys.argv[1] in ('-h', '--help'):
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+    try:
+        main(*sys.argv[1:])
+    except Refused as error:
+        print(f'refused: {error}', file=sys.stderr)
+        sys.exit(1)

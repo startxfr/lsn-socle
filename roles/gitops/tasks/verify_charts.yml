@@ -1,0 +1,37 @@
+---
+# Provenance (ADR-0009, lsn-security R2): every chart Argo CD will install is pulled with `helm pull --verify` against a
+# keyring that holds the one pinned key, before anything is applied: the chart of the two passes, the root chart, and each
+# chart the root renders. Argo CD does not verify provenance itself, so this proves what is pinned now, not a later re-sync.
+- name: Pull and verify every chart that will be installed
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ role_path }}/files/verify_charts.py"
+      - "{{ gitops_chart_key_file }}"
+      - "{{ gitops_chart_key_fingerprint }}"
+      - "{{ gitops_output_path }}/gitops/root-application.yaml"
+      - "{{ gitops_output_path }}/gitops/verified"
+      - "{{ gitops_argocd_chart }}:{{ gitops_argocd_chart_version }}"
+  register: gitops_verified
+  changed_when: false
+
+- name: Say what was verified
+  ansible.builtin.debug:
+    msg: >-
+      Verified, signed by {{ gitops_chart_key_fingerprint }}:
+      {{ gitops_verified.stdout | from_json | map(attribute='chart')
+         | zip(gitops_verified.stdout | from_json | map(attribute='version')) | map('join', ' ') | join(', ') }}.
+
+# The archive that was verified is the one unpacked: never a second download.
+- name: Start from an empty directory for the chart of the two passes
+  ansible.builtin.file:
+    path: "{{ gitops_output_path }}/gitops/charts/{{ gitops_argocd_chart_version }}"
+    state: "{{ item }}"
+    mode: "0700"
+  loop: [absent, directory]
+
+- name: Unpack the verified chart, for the values file it ships
+  ansible.builtin.unarchive:
+    src: "{{ gitops_output_path }}/gitops/verified/{{ gitops_argocd_chart }}-{{ gitops_argocd_chart_version }}.tgz"
+    dest: "{{ gitops_output_path }}/gitops/charts/{{ gitops_argocd_chart_version }}"
+    remote_src: true

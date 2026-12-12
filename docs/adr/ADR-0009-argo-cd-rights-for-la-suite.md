@@ -65,9 +65,15 @@ Option 1 hides what the charts need. Option 3 gives the namespaces two owners, t
   `lasuite`.
 - **The trust anchor is the chart source** (lsn-security R2): write access to the helm-repository S3 bucket and its HTTPS
   index. Argo CD does not verify Helm provenance (`.prov`), and a chart uploaded again under the same version changes
-  silently. Who holds write on that bucket is to be asked of lsn-main and helm-hachley. Follow-ups: verify the `.prov` of
-  the pinned root and child charts in `make test-gitops-chart` (`helm pull --verify`, with the STARTX chart key, which
-  must exist first); in the longer term, OCI charts pinned by digest.
+  silently. Who holds write on that bucket is to be asked of lsn-main and helm-hachley.
+  - **Done (2026-12-12):** every release of the helm-repository is signed (`helm package --sign`, key "Startx DevTeam",
+    fingerprint pinned in the role). `apply` pulls the chart of the two passes, the root chart and every chart the root renders
+    with `helm pull --verify` against a keyring that holds that one key, and refuses on any failure, before anything is
+    applied; the verified archive is the one unpacked, never a second download. `make test-gitops-chart` does the same.
+  - **What it does not prove:** the `.prov` protects against tampering with the bucket, not against a compromise of the
+    release workstation, which holds the signing key. Argo CD itself still fetches without verifying, so the check proves
+    what is pinned when `apply` runs, not a later re-sync, unless the bucket refuses overwrites (helm-security's item).
+  - Longer term: OCI charts pinned by digest.
 - The label is set by `cluster-argocd` 21.3.471 (published 2026-12-12, asked of helm-hachley through lsn-main, with the var
   `argocdNamespace`). Before it (21.3.467, the first real run), Deployments, Services, ServiceAccounts, cert-manager
   objects and the `Suite` of the La Suite namespaces were refused. `make test-gitops-chart` now requires every object to be

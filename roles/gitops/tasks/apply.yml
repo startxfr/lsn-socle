@@ -40,13 +40,8 @@
     state: present
   when: not gitops_operator_adopted | bool
 
-- name: Pull the pinned chart, for the values file it ships
-  kubernetes.core.helm_pull:
-    chart_ref: "{{ gitops_argocd_chart }}"
-    repo_url: "{{ gitops_chart_repo_url }}"
-    chart_version: "{{ gitops_argocd_chart_version }}"
-    destination: "{{ gitops_output_path }}/gitops/charts/{{ gitops_argocd_chart_version }}"
-    untar_chart: true
+- name: Pull and verify every chart that will be installed, then unpack the one of the two passes
+  ansible.builtin.include_tasks: verify_charts.yml
 
 - name: Require the values file of both passes in that chart
   ansible.builtin.stat:
