@@ -339,9 +339,16 @@ three NAT gateways, volumes, interfaces, an endpoint and a snapshot. EC2 itself 
 owned by the account for the cluster** (checked by tag and by name). The check tolerated only the `vpc-endpoint` type (first run), so
 every other type failed on the lag. Fixed in `a3e74cd`: each EC2 type is asked with its own describe call and a terminated or deleted
 resource counts as gone, a type outside the map is still a leftover, and AMIs and snapshots owned by the account are checked directly. The
-fix reaches the user's runs with the next pinned image; the check of `lsnsocle-okd` is to be repeated with it, then the normal `cleanup`. Until then the
-secret part of the leftovers (the `auth` directories of `installer.destroyed-*`) is removed by hand, the logs, `metadata.json` and
-`installer-version.txt` stay as evidence.
+fix reached the user's runs with the pin of 2026-12-12 (`dcff8d8`).
+
+**Decision of the user, 2026-12-13 (through lsn-main): the `teardown-check` of `lsnsocle-okd` is not run again.** The user accepts the
+read-only EC2 reads of 2026-12-12 as the proof that nothing is left: no instance (the one of the cluster `terminated`), no NAT gateway
+(`deleted`), no volume, interface, endpoint or snapshot, and no AMI or snapshot owned by the account for the cluster (checked by tag
+and by name). What this proof does not cover, said plainly: the fixed role never ran on a real cluster, so the corrected query shapes
+rest on the offline tests and on the samples (hand-written, to be replaced by recorded ones), not on a PASS of the check itself. The
+first PASS of the fixed role will come with the compact cluster run. The local `cleanup` phase of the script needs a PASS of the
+check: for this cluster the secret part of the leftovers (the `auth` directories of `installer.destroyed-*`) is removed by hand
+after an `ls`, and the logs, `metadata.json` and `installer-version.txt` stay as evidence.
 
 ## Decision
 
