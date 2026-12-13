@@ -21,3 +21,11 @@
       ansible.builtin.assert:
         that: (ansible_failed_result.msg | default('') ~ ansible_failed_result.stderr | default('')) is search(test_case.msg)
         quiet: true
+
+    # A refusal must not echo the input that it refuses: a case names a secret in `absent`.
+    - name: "The refusal does not print the secret: {{ test_case.name }}"
+      ansible.builtin.assert:
+        that: >-
+          test_case.absent is not defined
+          or test_case.absent not in (ansible_failed_result | to_json)
+        quiet: true

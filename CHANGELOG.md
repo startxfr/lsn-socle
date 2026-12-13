@@ -8,7 +8,7 @@ it is written by hand until git-cliff is configured, with the first release.
 
 - Role `gitops` (helm E1 v5): `socle_gitops.s3_endpoint` must be `https://` with a host name (no IP address, credentials or path); the role refuses anything else
   before the chart sees it, and `make test-gitops` checks three refusals. `docs/environment-file.md` says that the keys of `root_values` must be declared by
-  `cluster-argocd`.
+  `cluster-argocd`. The refusal does not print the value (it may hold a password); a test asserts that.
 - Role `gitops`: both Helm passes install the archive that was verified (`chart_ref` is that file, no repository URL), so a chart uploaded
   again between the verification and the install cannot get in; `make test-gitops` fails if an install task names a repository, and
   `make test-gitops-chart` renders the chart unpacked from the verified archive instead of pulling its own copy.

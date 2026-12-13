@@ -30,7 +30,7 @@
             and gitops_s3_endpoint is not match('^https://[0-9.]+(:[0-9]{1,5})?/?$'))
     fail_msg: >-
       socle_gitops.s3_endpoint must be https://<host name>[:<port>] (no http, no IP address, no user, no path):
-      the chart cluster-argocd refuses anything else. Got: {{ gitops_s3_endpoint }}.
+      the chart cluster-argocd refuses anything else. The value is not printed: it may hold a password.
     quiet: true
 
 # The pass 1 values install openshift-gitops-operator from redhat-operators, which OKD does not have: without

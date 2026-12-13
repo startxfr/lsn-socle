@@ -215,8 +215,9 @@
           msg: must be https
         - name: an S3 endpoint with credentials
           vars:
-            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://user:pw@s3.example.invalid'}) }}"
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://user:Zq9-secret-pw@s3.example.invalid'}) }}"
           msg: must be https
+          absent: Zq9-secret-pw
         - {name: outputs inside a Git repository, vars: {gitops_output_dir: "{{ playbook_dir }}/out"}, msg: inside the Git work tree}
       loop_control:
         loop_var: test_case
