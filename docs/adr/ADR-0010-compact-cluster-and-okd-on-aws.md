@@ -342,9 +342,13 @@ resource counts as gone, a type outside the map is still a leftover, and AMIs an
 fix reached the user's runs with the pin of 2026-12-12 (`dcff8d8`).
 
 **Decision of the user, 2026-12-13 (through lsn-main): the `teardown-check` of `lsnsocle-okd` is not run again.** The user accepts the
-read-only EC2 reads of 2026-12-12 as the proof that nothing is left: no instance (the one of the cluster `terminated`), no NAT gateway
+read-only EC2 reads of 2026-12-12 as the proof that no EC2 resource of the cluster is left: no instance (the one of the cluster `terminated`), no NAT gateway
 (`deleted`), no volume, interface, endpoint or snapshot, and no AMI or snapshot owned by the account for the cluster (checked by tag
-and by name). What this proof does not cover, said plainly: the fixed role never ran on a real cluster, so the corrected query shapes
+and by name). What this proof does not cover, said plainly: it covers the EC2 types only. The report of the failed check lists the leftovers capped at
+10 names per line, so 3 of the 23 names of the installer-tag line were never shown, and no non-EC2 resource of the installer (a load
+balancer of the API, for example) was read: the tagging index can lag on those as well. It closes with one read-only
+`resourcegroupstaggingapi get-resources` per tag (`kubernetes.io/cluster/<infra id>` and `lsn-socle`) more than a day after the destroy:
+an empty answer, or only EC2 ids that EC2 already reported gone. The fixed role never ran on a real cluster, so the corrected query shapes
 rest on the offline tests and on the samples (hand-written, to be replaced by recorded ones), not on a PASS of the check itself. The
 first PASS of the fixed role will come with the compact cluster run. The local `cleanup` phase of the script needs a PASS of the
 check: for this cluster the secret part of the leftovers (the `auth` directories of `installer.destroyed-*`) is removed by hand
