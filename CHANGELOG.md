@@ -15,8 +15,11 @@ it is written by hand until git-cliff is configured, with the first release.
   unpacked. `make test-gitops-chart` runs the same code on the published charts and checks three refusals.
 - Role `openshift_install` (lsn-security): the install-config requires IMDSv2 on every node (`metadataService.authentication: Required`
   on the control plane and the workers; `socle_openshift.imds_authentication: Optional` brings back the installer default, which lets a pod
-  read the credentials of its node by IMDSv1). The hop limit is not an install-config field: it is read on the first cluster
-  (`aws ec2 describe-instances`, MetadataOptions). A cluster installed before this change keeps IMDSv1 until it is rebuilt.
+  read the credentials of its node by IMDSv1). `Required` alone does not promise that a pod is blocked: it only requires a token. What
+  keeps a pod away from the node credentials is a hop limit of 1; with 2 or more a pod still gets a token. The hop limit is not an
+  install-config field: it is read on the first cluster (`aws ec2 describe-instances`, MetadataOptions, the `imds-read` phase of
+  the run script), and a value above 1 needs an AdminNetworkPolicy or a MachineSet change. A cluster installed before this
+  change keeps IMDSv1 until it is rebuilt.
 - Role `gitops`: default `cluster-argocd` 21.3.474 (helm-repository, 2026-12-13): its root installs `lsn-operator` v0.10.0 (the
   catalog `@sha256:5154782b…` is pinned by digest) and the Suite release 2027.1.0-alpha.12, `cluster-lasuite` 21.3.474 inside. A cluster set up with 21.3.471 goes from
   v0.8.1 to v0.10.0 in one OLM step (a skip, proven by the OLM job of lsn-operator only, not on a cluster of ours). Since 21.3.471
