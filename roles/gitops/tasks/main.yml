@@ -33,6 +33,23 @@
       the chart cluster-argocd refuses anything else. The value is not printed: it may hold a password.
     quiet: true
 
+# The chart cluster-argocd (helm E1 v6, provisional until its reviews end) takes the CloudNativePG catalog from two names, and
+# the namespaces of the stack must differ and fit the pattern of the AppProject of the Suite (lasuite-*). Refused here, with
+# the name of the setting, before the render. The values are short names that are not secrets, so they are printed.
+- name: Refuse a CloudNativePG catalog or a namespace that the chart refuses
+  ansible.builtin.assert:
+    that:
+      - gitops_cnpg_source in ['certified-operators', 'community-operators']
+      - gitops_platform_namespace is match('^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$')
+      - gitops_suite_namespace is match('^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$')
+      - gitops_platform_namespace != gitops_suite_namespace
+      - gitops_argocd_namespace not in [gitops_platform_namespace, gitops_suite_namespace]
+    fail_msg: >-
+      socle_gitops.cnpg_source must be certified-operators or community-operators (got {{ gitops_cnpg_source }});
+      platform_namespace and suite_namespace must be two different names that start with lasuite- (got
+      {{ gitops_platform_namespace }} and {{ gitops_suite_namespace }}), and neither may be the Argo CD namespace.
+    quiet: true
+
 # The pass 1 values install openshift-gitops-operator from redhat-operators, which OKD does not have: without
 # this refusal the role would wait 30 minutes for a CSV that never comes.
 - name: Refuse an apply on OKD until its day 2 exists

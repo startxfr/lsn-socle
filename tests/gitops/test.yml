@@ -218,6 +218,18 @@
             socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://user:Zq9-secret-pw@s3.example.invalid'}) }}"
           msg: must be https
           absent: Zq9-secret-pw
+        - name: an unknown CloudNativePG catalog
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'cnpg_source': 'my-catalog'}) }}"
+          msg: must be certified-operators or community-operators
+        - name: a platform namespace outside lasuite-*
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'platform_namespace': 'team-x'}) }}"
+          msg: must be two different names that start with lasuite-
+        - name: the same namespace for the platform and the Suite
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'platform_namespace': 'lasuite-a', 'suite_namespace': 'lasuite-a'}) }}"
+          msg: must be two different names that start with lasuite-
         - {name: outputs inside a Git repository, vars: {gitops_output_dir: "{{ playbook_dir }}/out"}, msg: inside the Git work tree}
       loop_control:
         loop_var: test_case

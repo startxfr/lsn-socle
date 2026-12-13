@@ -156,10 +156,10 @@ of the helm-repository.
 | `socle_gitops.root_chart_version` | no | Default: `argocd_chart_version`. |
 | `socle_gitops.root_value_files` | no | Default `[values-aoa-lasuite.yaml]`. |
 | `socle_gitops.argocd_values_file` | no | The values file of both passes, shipped in the pinned chart. Default `values-lasuite-gitops.yaml`. |
-| `socle_gitops.platform_namespace`, `suite_namespace` | no | The namespaces of the `SuitePlatform` stack and of the `Suite`. Defaults `lasuite-dev` and `lasuite-dev-allinone`. |
+| `socle_gitops.platform_namespace`, `suite_namespace` | no | The namespaces of the `SuitePlatform` stack and of the `Suite`. Defaults `lasuite-dev` and `lasuite-dev-allinone`. They must differ, start with `lasuite-` (the pattern of the AppProject of the suite; a name such as `team-x` fails the render of the chart), and neither may be the Argo CD namespace. |
 | `socle_gitops.s3_secret_name` | no | The name of the S3 Secret of the suite. Default `lasuite-s3`. |
 | `socle_gitops.domain` | no | The apps domain. Default `apps.<cluster>.<base domain>`. |
-| `socle_gitops.cnpg_source` | no | The catalog of CloudNativePG. Default `certified-operators`, `community-operators` on OKD. |
+| `socle_gitops.cnpg_source` | no | The catalog of CloudNativePG: `certified-operators` (default) or `community-operators` (default on OKD); any other value is refused. |
 | `socle_gitops.s3_region`, `s3_endpoint`, `bucket_prefix` | no | The object storage of the suite. Defaults: the region of `socle_aws`, `https://s3.<region>.amazonaws.com`, and the prefix of the first set of `socle_suite_s3`. An empty value is not passed. `s3_endpoint` must be `https://` followed by a host name (no `http`, no IP address, no credentials): the role refuses anything else before the chart sees it. |
 | `socle_gitops.root_values` | no | More values for the root, merged over the parameters above (`application.vars` of the root chart). Each key under `application.vars` must be declared by the chart `cluster-argocd` (helm E1 v5 and later): an unknown key fails the render. |
 | `socle_gitops.secrets` | no | The Secrets that Argo CD must never carry: a list of `{name, namespace, env_file}`. `env_file` is the **path** of a file of `KEY=VALUE` lines (blank lines and `#` comments are skipped, a value may contain `=`); its content is read on the controller and never logged. For example `lasuite-s3`, from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. |

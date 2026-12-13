@@ -6,6 +6,8 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `gitops` (helm E1 v6): `socle_gitops.cnpg_source` must be `certified-operators` or `community-operators`; `platform_namespace` and `suite_namespace`
+  must differ, start with `lasuite-` and not be the Argo CD namespace. Refused before the render, with tests.
 - Role `tofu`: `apply` prints the summary line of tofu (`Apply complete! Resources: N added, N changed, N destroyed.`, counts only), which the
   playbook output did not show; `make test-tofu` checks it.
 - Role `gitops` (helm E1 v5): `socle_gitops.s3_endpoint` must be `https://` with a host name (no IP address, credentials or path); the role refuses anything else
