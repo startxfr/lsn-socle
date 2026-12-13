@@ -267,7 +267,7 @@ written to `<output dir>/check-report.txt` (mode 600; **a later run overwrites i
 | Scope | Checks |
 |---|---|
 | `cluster` (8) | the OpenShift minor, the cluster version Available and not Failing, the cluster operators, the nodes Ready, the allocatable capacity (15 vCPU and 55 GiB, `WARN` only), one default StorageClass, the router domain, the catalogs `READY` |
-| `day2` | the above, plus user workload monitoring (`WARN`), the SCC `lsn-opensearch`, the CRDs that the suite needs and the version each serves, the Argo CD Applications of La Suite `Healthy` and `Synced`, the `SuitePlatform` `Available` |
+| `day2` | the above, plus user workload monitoring (`WARN`), the SCC `lsn-opensearch`, the CRDs that the suite needs and the version each serves, the Argo CD Applications of La Suite `Healthy` and `Synced`, the `SuitePlatform` `Available`, and no Application of any namespace that carries a secret-like name in its Helm parameters, values, `valuesObject`, plugin env or jsonnet variables (`FAIL`, names only, never a value; the name of a Secret is accepted, a password is not) |
 
 ## What the roles do with the keys
 

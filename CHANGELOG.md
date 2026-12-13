@@ -6,6 +6,9 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `check` (lsn-security, 2026-12-13): at scope `day2`, no Argo CD Application of any namespace may carry a secret-like name in its Helm parameters, values,
+  `valuesObject`, plugin env or jsonnet variables (`FAIL`; names only, never a value; the Applications stay in memory). `files/app-secret-names.py` is
+  lsn-security's script (sha256 `65f5cb64…55b7`), run with `-E -P` because `-I` hides the packages of the execution environment.
 - Role `gitops` (helm E1 v6): `socle_gitops.cnpg_source` must be `certified-operators` or `community-operators`; `platform_namespace` and `suite_namespace`
   must differ, start with `lasuite-` and not be the Argo CD namespace. Refused before the render, with tests.
 - Role `tofu`: `apply` prints the summary line of tofu (`Apply complete! Resources: N added, N changed, N destroyed.`, counts only), which the

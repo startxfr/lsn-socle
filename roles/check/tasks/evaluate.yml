@@ -129,6 +129,19 @@
              + (check_lasuite_apps | selectattr('health', 'equalto', 'Healthy') | rejectattr('sync', 'equalto', 'Synced')
                 | map(attribute='name') | list | difference(check_apps_drift)) }}
 
+    # lsn-security, 2026-12-13: the check of the names that app-secret-names.py found (names only, never a value). Any finding is a FAIL;
+    # a script that could not run (exit 2: input not JSON, PyYAML missing) is a FAIL too, never a PASS.
+    - name: No secret-like name in any Application
+      ansible.builtin.set_fact:
+        check_results: >-
+          {{ check_results + [{'name': 'Applications without secret-like names',
+             'status': 'PASS' if check_secret.rc | int == 0 else 'FAIL',
+             'detail': 'none in any namespace' if check_secret.rc | int == 0
+                       else (check_secret.names | join('; ') if check_secret.rc | int == 1
+                       else 'the check could not run: ' ~ (check_secret.error | default('', true) | truncate(200)))}] }}
+      vars:
+        check_secret: "{{ check_facts.app_secret | default({'rc': 2, 'names': [], 'error': 'not read'}) }}"
+
     - name: The SuitePlatform
       ansible.builtin.set_fact:
         check_results: >-

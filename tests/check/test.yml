@@ -19,6 +19,7 @@
       uwm: true
       scc: true
       apps_api: true
+      app_secret: {rc: 0, names: [], error: ''}
       applications:
         - {name: lsn-socle-root, project: lsn-socle-root, health: Healthy, sync: Synced}
         - {name: lasuite-operator, project: lasuite, health: Healthy, sync: Synced}
@@ -62,7 +63,7 @@
       ansible.builtin.assert:
         that:
           - check_results | rejectattr('status', 'equalto', 'PASS') | list | length == 0
-          - check_results | length == 17
+          - check_results | length == 18
           - check_cpu | float == 15.5
           - check_memory_gib | float == 60.0
         fail_msg: "{{ check_results | rejectattr('status', 'equalto', 'PASS') | list | to_json }}"
@@ -92,6 +93,7 @@
           - test_status['CRD certificates.cert-manager.io'] == 'PASS'
           - test_status['Argo CD Applications'] == 'FAIL'
           - test_status['SuitePlatform dev'] == 'FAIL'
+          - test_status['Applications without secret-like names'] == 'FAIL'
         fail_msg: "{{ check_results | to_json }}"
       vars:
         test_status: "{{ dict(check_results | map(attribute='name') | zip(check_results | map(attribute='status'))) }}"
@@ -218,3 +220,56 @@
       ansible.builtin.assert:
         that: check_results | length == 8
         quiet: true
+
+    # The check of the names that Applications carry (lsn-security, 2026-12-13). The fake Applications hold fake values
+    # (FAKEPASSWORDVALUE1 to 4): the script must name where they sit and never print them.
+    - name: Run app-secret-names.py on fake Applications
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: app_secrets.yml
+      vars:
+        check_apps_all_items: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/files/app-secret-names.fake.json') | from_json)['items'] }}"
+
+    - name: The four bad Applications are named, the good one is not, and no value is printed
+      ansible.builtin.assert:
+        that:
+          - check_app_secret.rc | int == 1
+          - check_app_secret.names | length == 4
+          - check_app_secret.names | select('search', 'ok1') | list | length == 0
+          - check_app_secret.names | join(' ') is search('dockercfg.list')
+          - check_app_secret.names | join(' ') is not search('FAKEPASSWORD')
+          - check_app_secret.error == ''
+        fail_msg: "rc {{ check_app_secret.rc }}, names only: {{ check_app_secret.names | to_json }}, error: {{ check_app_secret.error }}"
+
+    - name: Judge it, then judge a clean cluster
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: evaluate.yml
+      vars:
+        check_facts: "{{ test_good | combine({'app_secret': check_app_secret}) }}"
+
+    - name: A finding is a FAIL with the names, and the output holds no value
+      ansible.builtin.assert:
+        that:
+          - test_secret_result.status == 'FAIL'
+          - test_secret_result.detail is search('dockercfg.list')
+          - (check_results | to_json) is not search('FAKEPASSWORD')
+        quiet: true
+      vars:
+        test_secret_result: "{{ check_results | selectattr('name', 'equalto', 'Applications without secret-like names') | first }}"
+
+    - name: Judge a script that could not run (exit 2 is a FAIL, never a PASS)
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: evaluate.yml
+      vars:
+        check_facts: "{{ test_good | combine({'app_secret': {'rc': 2, 'names': [], 'error': 'cannot run: PyYAML missing'}}) }}"
+
+    - name: It fails closed
+      ansible.builtin.assert:
+        that:
+          - test_secret_result.status == 'FAIL'
+          - test_secret_result.detail is search('could not run')
+        quiet: true
+      vars:
+        test_secret_result: "{{ check_results | selectattr('name', 'equalto', 'Applications without secret-like names') | first }}"

@@ -58,6 +58,24 @@
         label: "{{ item.kind }}"
       register: check_read_day2
 
+# The Applications of every namespace, for the check that none of them carries a secret-like name. They stay in memory
+# (no_log: the specs are what may hold a secret) and only the names that app-secret-names.py prints are kept.
+- name: Read the Applications of every namespace
+  when: check_scope == 'day2'
+  block:
+    - name: Read them
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ check_kubeconfig_path }}"
+        api_version: argoproj.io/v1alpha1
+        kind: Application
+      register: check_apps_all
+      no_log: true
+
+    - name: Look for secret-like names in them
+      ansible.builtin.include_tasks: app_secrets.yml
+      vars:
+        check_apps_all_items: "{{ check_apps_all.resources | default([]) }}"
+
 - name: Index what was read
   ansible.builtin.set_fact:
     check_r: "{{ dict(check_read.results | map(attribute='item.key') | zip(check_read.results | map(attribute='resources', default=[]))) }}"
@@ -84,6 +102,7 @@
       nodes: []
       crds: {}
       applications: []
+      app_secret: "{{ check_app_secret | default({'rc': 2, 'names': [], 'error': 'not read'}) }}"
 
 - name: Add the conditions of the cluster version and of the SuitePlatform
   ansible.builtin.set_fact:
