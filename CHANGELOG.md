@@ -6,7 +6,9 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
-- Role `gitops` (lsn-security, helm E1 v6): the root Application carries `application.vars` and nothing else in its `valuesObject`, and no
+- **Breaking** (role `gitops`, lsn-security, helm E1 v6): `socle_gitops.root_values` used to be merged at the top of the root `valuesObject`; it is now a
+  flat map of strings merged into `application.vars`, and a nested value or a number is refused. Move anything else into the vars that the chart declares.
+  The root Application carries `application.vars` and nothing else in its `valuesObject`, and no
   `helm.parameters`, so no key can rewrite the AppProject of the Suite. `socle_gitops.root_values` is now a flat map of strings merged into
   `application.vars` (a nested value or a number is refused). `apply` also refuses, before it writes anything, a platform, Suite or operator
   namespace that another user made (`openshift.io/requester` not empty and not in `socle_gitops.namespace_admins`, default `kube:admin` and
