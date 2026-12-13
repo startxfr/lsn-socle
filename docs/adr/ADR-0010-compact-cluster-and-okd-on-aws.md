@@ -354,6 +354,22 @@ first PASS of the fixed role will come with the compact cluster run. The local `
 check: for this cluster the secret part of the leftovers (the `auth` directories of `installer.destroyed-*`) is removed by hand
 after an `ls`, and the logs, `metadata.json` and `installer-version.txt` stay as evidence.
 
+**The tagging reads of 2026-12-13 (read by the user, relayed by lsn-main).** The user ran the four read-only
+`resourcegroupstaggingapi get-resources` calls, one per tag, `kubernetes.io/cluster/<infraID>` and `lsn-socle=lsnsocle-okd`, in `eu-north-1`
+(the region of the cluster) and in `us-east-1`. All four answers are empty: no ARN under any header. The reads came about 22 hours after
+the destroy of 2026-12-12 (13:20, local time of the logs), not the "more than a day" planned above. The delay matters little here: the
+tagging index lags on recent tag changes, and everything the installer created had carried its tags for hours before the destroy, so
+it was indexed; a lag after a delete shows a resource that is already gone, it is not a reason for an empty answer.
+What this proves, and what it does not: **nothing carrying the two tags is left in these two regions, as the tagging API sees it.** Not
+covered by this read: the Route 53 records (they cannot be tagged, so the records `api` and `*.apps` of the cluster in the public zone
+are not shown by any tagging read), the IAM roles and instance profiles of the installer (not read directly, and not claimed to be listed by
+the tagging API), and any resource without these two tags (the installer tags what it creates, and no untagged resource is known). The
+Route 53 and IAM parts close with direct read-only reads (`route53 list-resource-record-sets` filtered on the cluster name,
+`iam list-roles` and `iam list-instance-profiles` filtered on the infraID prefix), to be run by the user after the compact run; an empty
+answer widens the claim in a later commit. The remaining points of the paragraph above are unchanged: the fixed `teardown_check` role
+has not had a PASS on a real cluster yet (the compact run will give the first one), and the `auth` directories of
+`installer.destroyed-*` are removed by the user by hand after an `ls`.
+
 ## Decision
 
 Chosen: the compact cluster defaults to 3 × `m6i.2xlarge` with the measure above deciding the `m6i.4xlarge` fallback;

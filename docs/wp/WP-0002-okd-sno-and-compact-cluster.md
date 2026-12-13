@@ -113,7 +113,8 @@ the WP-0003 figures of the single node):
       `defaultClusterScopedRoleDisabled: true`), teardown. Not run: `gitops`, `check` with the CRDs, cert-manager (the community
       version 1.16.5 was refused for the supported path). Results and decisions: [ADR-0010](../adr/ADR-0010-compact-cluster-and-okd-on-aws.md),
       section "The OKD trial of 2026-12-12". The `teardown-check` of this cluster is not run again (user decision, 2026-12-13): the EC2 reads of
-      2026-12-12 are the accepted proof, recorded in the same ADR. *(user)*
+      2026-12-12 are the accepted proof, recorded in the same ADR; four tagging reads of 2026-12-13 (two tags, two regions) were empty, also recorded there with
+      what they do not cover (Route 53 records, IAM roles and instance profiles). *(user)*
 - [ ] T5 Decide where the compact cluster runs, and ODF.
 - [ ] T6 Compact cluster on AWS (if T5 says so): sizing defaults (new 5), the port 25 NLB test (new 4),
       the run by the user with `check`; teardown. *(lsn-socle 0.5 d; user 0.5 d)*
