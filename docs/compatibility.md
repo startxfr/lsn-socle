@@ -36,7 +36,7 @@ Order of the work: [README](../README.md#roadmap). The columns after *Status* ar
 |---|---|---|---|---|---|---|---|
 | `aws_ipi` | AWS | OpenShift, IPI | 4.22 (the lab runs 4.22.24) | single node | in progress | | [WP-0001](wp/WP-0001-aws-ipi-sno-and-prerequisites.md) |
 | `aws_ipi` | AWS | OKD, IPI | 4.22 | single node | in progress | | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md) |
-| `aws_ipi` | AWS | OpenShift, IPI | 4.22 | compact (3 nodes) | in progress | | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md) |
+| `aws_ipi` | AWS | OpenShift, IPI | 4.22 (the run used 4.22.24) | compact (3 nodes, 3 × `m6i.2xlarge`) | tested on 2026-12-13 | 2026-12-13 | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md), [report](reports/2026-12-13-compact-run-c3.md) |
 | `aws_rosa` | AWS | ROSA | | | planned | | [WP-0003](wp/WP-0003-aws-rosa.md) (draft) |
 | `aws_eks` | AWS | EKS | | | planned | | [WP-0004](wp/WP-0004-aws-eks.md) (draft) |
 | Azure | Azure | ARO; AKS; OpenShift on bare metal or VM instances | | | planned | | no WP yet |
@@ -45,6 +45,13 @@ Order of the work: [README](../README.md#roadmap). The columns after *Status* ar
 | OVHcloud | OVHcloud | Managed Kubernetes; OpenShift on bare metal | | | planned | | no WP yet |
 | Hetzner | Hetzner | OpenShift on dedicated servers; Kubernetes only if a managed offer exists (to check) | | | planned | | no WP yet |
 | On premises | your data centre | OpenShift: Agent-based Installer, IPI on bare metal, UPI when needed; OKD | | | planned | | no WP yet |
+
+The compact row was run on 2026-12-13 (`lsnsocle-c3`): install, `check-cluster` (8 of 8 PASS), day 2 through Argo CD (16 Applications Healthy and
+Synced, `lsn-operator` v0.10.0 from `cluster-argocd` 21.3.474), `check`, the Suite `suite` Available, then the destroy and a
+`teardown-check` with 6 of 6 PASS. What the row does not say: the lab Suite `allinone` was not measured (the 47.3% CPU and 40.4% memory requested are
+for the platform and the Suite that GitOps deploys, [ADR-0010](adr/ADR-0010-compact-cluster-and-okd-on-aws.md)); the port 25 test through the
+NLB was not run; the Argo CD survival test and the live `bind` tests of `lsn-operator` v0.11 are for the next cluster; there is one
+`check` warning (user workload monitoring not enabled).
 
 The lab cluster `lsnsno` (OpenShift 4.22.24, single node, AWS `eu-north-1`) was **built by hand**
 for lsn-startx-context [WP-0003](https://github.com/startxfr/lsn-startx-context/blob/main/docs/wp/WP-0003-openshift-platform-baseline.md).
