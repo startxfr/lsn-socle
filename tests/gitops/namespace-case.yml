@@ -1,0 +1,27 @@
+---
+# One case of the namespace preflight (lsn-security, helm E1 v6): test_case.found are the Namespace objects that exist
+# among the targets; test_case.refused says whether the step must stop, and test_case.msg what the refusal names.
+- name: "Namespaces: {{ test_case.name }}"
+  block:
+    - name: Judge them
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: namespace_preflight.yml
+      vars:
+        gitops_ns_found: "{{ test_case.found }}"
+        gitops_ns_targets: [lasuite-dev, lasuite-dev-allinone]
+        gitops_namespace_admins: "{{ test_case.admins | default(['kube:admin', 'system:admin']) }}"
+
+    - name: It was accepted
+      ansible.builtin.assert:
+        that: not test_case.refused
+        fail_msg: "{{ test_case.name }} was accepted"
+        quiet: true
+  rescue:
+    - name: The refusal names the namespace and the requester
+      ansible.builtin.assert:
+        that:
+          - test_case.refused
+          - ansible_failed_result.msg is search(test_case.msg)
+        fail_msg: "{{ ansible_failed_result | to_json }}"
+        quiet: true

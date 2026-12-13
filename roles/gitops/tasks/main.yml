@@ -50,6 +50,21 @@
       {{ gitops_platform_namespace }} and {{ gitops_suite_namespace }}), and neither may be the Argo CD namespace.
     quiet: true
 
+# The values of the root Application are application.vars and nothing else (lsn-security, helm E1 v6): a valuesObject merges into
+# every value of the chart, so a key outside application.vars could rewrite the AppProject of the Suite (sourceRepos, destinations,
+# whitelists). root_values is therefore a flat map of strings that is merged into application.vars; a nested value (an old
+# style root_values: {application: {...}} or {suite: {...}}) is refused, and so is a number (quote it).
+- name: Refuse root values that are not flat strings
+  ansible.builtin.assert:
+    that:
+      - gitops_root_values is mapping
+      - gitops_root_values | dict2items | rejectattr('value', 'string') | list | length == 0
+    fail_msg: >-
+      socle_gitops.root_values are merged into application.vars of the root chart and nothing else: a flat map of strings
+      (quote a number). These keys are not a string: {{ (gitops_root_values | dict2items | rejectattr('value', 'string')
+      | map(attribute='key') | list) if gitops_root_values is mapping else 'the whole value' }}.
+    quiet: true
+
 # The pass 1 values install openshift-gitops-operator from redhat-operators, which OKD does not have: without
 # this refusal the role would wait 30 minutes for a CSV that never comes.
 - name: Refuse an apply on OKD until its day 2 exists

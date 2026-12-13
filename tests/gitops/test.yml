@@ -15,7 +15,7 @@
     test_socle_gitops:
       argocd_chart_version: 0.0.0-test
       suiteplatform: {name: dev}
-      root_values: {suite: {name: allinone}}
+      root_values: {extraVar: example-value}
     socle_gitops: "{{ test_socle_gitops }}"
   tasks:
     - name: Render
@@ -55,10 +55,58 @@
           - test_root.spec.source.targetRevision == '0.0.0-test'
           - test_root.spec.source.helm.valueFiles == ['values-aoa-lasuite.yaml']
           - test_root.spec.source.repoURL == 'https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable'
-          - test_root.spec.source.helm.valuesObject.suite.name == 'allinone'
+          - test_root.spec.source.helm.valuesObject.application.vars.extraVar == 'example-value'
+          - test_root.spec.source.helm.valuesObject.keys() | list == ['application']
+          - test_root.spec.source.helm.valuesObject.application.keys() | list == ['vars']
+          - test_root.spec.source.helm.keys() | sort | list == ['valueFiles', 'valuesObject']
           - test_root.spec.syncPolicy.automated.prune is true
           - test_root.spec.source.helm.valuesObject.application.vars.argocdNamespace == 'openshift-gitops'
         quiet: true
+
+    # lsn-security's check of secret-like names (roles/check/files) on the root Application that this role generates: clean as it is,
+    # and a secret put in root_values is named (the name only) and never printed.
+    - name: Run the secret-name check on the generated root Application
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -P, "{{ playbook_dir }}/../../roles/check/files/app-secret-names.py"]
+        stdin: "{{ {'items': [test_root]} | to_json }}"
+      register: test_secret_clean
+      failed_when: false
+      changed_when: false
+
+    - name: The generated root Application is clean
+      ansible.builtin.assert:
+        that:
+          - test_secret_clean.rc == 0
+          - test_secret_clean.stdout == ''
+        fail_msg: "rc {{ test_secret_clean.rc }}: {{ test_secret_clean.stdout }} {{ test_secret_clean.stderr }}"
+        quiet: true
+
+    - name: Render a root with a password in root_values
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+      vars:
+        gitops_action: render
+        socle_output_dir: "{{ test_out }}/leaky"
+        socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'registryPassword': 'FAKEPASSWORDVALUE9'}}) }}"
+
+    - name: The check names the key and never prints the value
+      vars:
+        test_leaky_root: "{{ lookup('ansible.builtin.file', test_out ~ '/leaky/gitops/root-application.yaml') | from_yaml }}"
+      block:
+        - name: Run it
+          ansible.builtin.command:
+            argv: ["{{ ansible_playbook_python }}", -E, -P, "{{ playbook_dir }}/../../roles/check/files/app-secret-names.py"]
+            stdin: "{{ {'items': [test_leaky_root]} | to_json }}"
+          register: test_secret_leaky
+          failed_when: false
+          changed_when: false
+        - name: It fails on the name, without the value
+          ansible.builtin.assert:
+            that:
+              - test_secret_leaky.rc == 1
+              - test_secret_leaky.stdout is search('registryPassword')
+              - test_secret_leaky.stdout is not search('FAKEPASSWORD')
+            quiet: true
 
     - name: The rights of Argo CD are the listed kinds, bound to its controller, labelled as lsn-socle's (ADR-0009)
       vars:
@@ -121,6 +169,33 @@
         - name: another package only
           subs: [{metadata: {name: s, namespace: x}, spec: {name: cert-manager}}]
           adopted: false
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
+    # A namespace that a self-provisioner made first would be adopted by Argo CD with their admin rights inside (lsn-security).
+    - name: Namespaces that someone else made
+      ansible.builtin.include_tasks: namespace-case.yml
+      loop:
+        - {name: none exists, found: [], refused: false}
+        - {name: made by an administrator or by Argo CD (no requester), found: [{metadata: {name: lasuite-dev}}], refused: false}
+        - name: made by the kubeadmin
+          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: "kube:admin"}}}]
+          refused: false
+        - name: made by a user
+          found: [{metadata: {name: lasuite-dev-allinone, annotations: {openshift.io/requester: alice}}}]
+          refused: true
+          msg: "lasuite-dev-allinone [(]requested by alice[)]"
+        - name: made by a user who is declared an administrator
+          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: alice}}}]
+          admins: [alice]
+          refused: false
+        - name: an empty requester
+          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: ""}}}]
+          refused: false
+        - name: a namespace outside the targets
+          found: [{metadata: {name: team-x, annotations: {openshift.io/requester: alice}}}]
+          refused: false
       loop_control:
         loop_var: test_case
         label: "{{ test_case.name }}"
@@ -218,6 +293,18 @@
             socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://user:Zq9-secret-pw@s3.example.invalid'}) }}"
           msg: must be https
           absent: Zq9-secret-pw
+        - name: a root value that is nested (it could reach the AppProject)
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'appProject': {'spec': {'sourceRepos': ['*']}}}}) }}"
+          msg: a flat map of strings
+        - name: an old style root value under application
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'application': {'vars': {'a': 'b'}}}}) }}"
+          msg: a flat map of strings
+        - name: a root value that is a number
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'n': 3}}) }}"
+          msg: a flat map of strings
         - name: an unknown CloudNativePG catalog
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'cnpg_source': 'my-catalog'}) }}"

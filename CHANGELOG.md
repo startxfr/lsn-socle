@@ -6,6 +6,12 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `gitops` (lsn-security, helm E1 v6): the root Application carries `application.vars` and nothing else in its `valuesObject`, and no
+  `helm.parameters`, so no key can rewrite the AppProject of the Suite. `socle_gitops.root_values` is now a flat map of strings merged into
+  `application.vars` (a nested value or a number is refused). `apply` also refuses, before it writes anything, a platform, Suite or operator
+  namespace that another user made (`openshift.io/requester` not empty and not in `socle_gitops.namespace_admins`, default `kube:admin` and
+  `system:admin`); new `socle_gitops.operator_namespace` (empty: not checked, not passed). Tests, and the secret-name check of the role `check` runs on the
+  generated root.
 - Role `check` (lsn-security, 2026-12-13): at scope `day2`, no Argo CD Application of any namespace may carry a secret-like name in its Helm parameters, values,
   `valuesObject`, plugin env or jsonnet variables (`FAIL`; names only, never a value; the Applications stay in memory). `files/app-secret-names.py` is
   lsn-security's script (sha256 `65f5cb64…55b7`), run with `-E -P` because `-I` hides the packages of the execution environment.

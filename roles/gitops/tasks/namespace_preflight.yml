@@ -1,0 +1,29 @@
+---
+# Read-only judgement (lsn-security, helm E1 v6): before the first sync, each namespace that Argo CD will manage must not exist, or
+# must have been created by an administrator. A namespace made by a self-provisioner (a `oc new-project`) carries their name in the
+# annotation openshift.io/requester and makes them admin there; Argo CD would then adopt it with their rights inside. A namespace
+# made by an administrator, or by Argo CD itself (CreateNamespace), has no requester. The administrators that are accepted are
+# gitops_namespace_admins. Expects gitops_ns_found: the Namespace objects that exist among gitops_ns_targets.
+- name: Start with no squatted namespace
+  ansible.builtin.set_fact:
+    gitops_ns_squatted: []
+
+- name: Keep the namespaces made by someone who is not an administrator
+  ansible.builtin.set_fact:
+    gitops_ns_squatted: "{{ gitops_ns_squatted + [item.metadata.name ~ ' (requested by ' ~ item.metadata.annotations['openshift.io/requester'] ~ ')'] }}"
+  loop: "{{ gitops_ns_found | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+  when:
+    - item.metadata.name in gitops_ns_targets
+    - (item.metadata.annotations | default({})).get('openshift.io/requester', '') | length > 0
+    - (item.metadata.annotations | default({}))['openshift.io/requester'] not in gitops_namespace_admins
+
+- name: Refuse to go on over a namespace that someone else made
+  ansible.builtin.assert:
+    that: gitops_ns_squatted | length == 0
+    fail_msg: >-
+      Refused before anything is applied: {{ gitops_ns_squatted | join(', ') }} already exist and were made by a user who is not in
+      socle_gitops.namespace_admins ({{ gitops_namespace_admins | join(', ') }}). Whoever made a namespace is admin in it, and Argo CD
+      would adopt it with their rights inside. Delete it, or let an administrator create it again (no requester), then run this step again.
+    quiet: true

@@ -13,8 +13,10 @@ spec:
     helm:
       valueFiles:
         {{ gitops_root_value_files | to_nice_yaml(indent=2) | indent(8) | trim }}
+      # Only application.vars (lsn-security, helm E1 v6): a valuesObject merges into every value of the chart, so any other key could
+      # rewrite the AppProject of the Suite. No helm.parameters either. make test-gitops fails on any other key.
       valuesObject:
-        {{ ({'application': {'vars': gitops_root_vars}} | combine(gitops_root_values, recursive=true)) | to_nice_yaml(indent=2) | indent(8) | trim }}
+        {{ {'application': {'vars': gitops_root_vars | combine(gitops_root_values)}} | to_nice_yaml(indent=2) | indent(8) | trim }}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ gitops_argocd_namespace }}
