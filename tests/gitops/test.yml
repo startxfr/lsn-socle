@@ -12,10 +12,11 @@
     socle_dns: {base_domain: socle.example.invalid}
     socle_aws: {region: eu-north-1}
     socle_suite_s3: {sets: {suite: {bucket_prefix: example-lsnsocle-test}}}
-    socle_gitops:
+    test_socle_gitops:
       argocd_chart_version: 0.0.0-test
       suiteplatform: {name: dev}
       root_values: {suite: {name: allinone}}
+    socle_gitops: "{{ test_socle_gitops }}"
   tasks:
     - name: Render
       ansible.builtin.include_role:
@@ -204,6 +205,18 @@
         - {name: the AppProject of the chart, vars: {gitops_project: lasuite}, msg: must not be lasuite}
         - {name: apply on OKD, vars: {gitops_action: apply, gitops_distribution: okd}, msg: Day 2 on OKD is not supported yet}
         - {name: apply without a pinned root chart, vars: {gitops_action: apply, gitops_root_chart_version: ""}, msg: pinned chart versions}
+        - name: an http S3 endpoint
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'http://s3.example.invalid'}) }}"
+          msg: must be https
+        - name: an S3 endpoint that is an IP address
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://10.0.0.5:9000'}) }}"
+          msg: must be https
+        - name: an S3 endpoint with credentials
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://user:pw@s3.example.invalid'}) }}"
+          msg: must be https
         - {name: outputs inside a Git repository, vars: {gitops_output_dir: "{{ playbook_dir }}/out"}, msg: inside the Git work tree}
       loop_control:
         loop_var: test_case

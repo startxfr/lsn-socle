@@ -18,6 +18,21 @@
       and each secret needs name, namespace and env_file.
     quiet: true
 
+# The chart cluster-argocd takes s3Endpoint only as an https URL with a host name. Refused here, before the chart
+# sees it, so that the error names the setting and nothing is rendered or applied (lsn-main, helm E1 v5).
+# An empty value is not passed to the chart, so it is allowed here.
+- name: Refuse an S3 endpoint that is not https with a host name
+  ansible.builtin.assert:
+    that:
+      - >-
+        gitops_s3_endpoint | length == 0
+        or (gitops_s3_endpoint is match('^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?/?$')
+            and gitops_s3_endpoint is not match('^https://[0-9.]+(:[0-9]{1,5})?/?$'))
+    fail_msg: >-
+      socle_gitops.s3_endpoint must be https://<host name>[:<port>] (no http, no IP address, no user, no path):
+      the chart cluster-argocd refuses anything else. Got: {{ gitops_s3_endpoint }}.
+    quiet: true
+
 # The pass 1 values install openshift-gitops-operator from redhat-operators, which OKD does not have: without
 # this refusal the role would wait 30 minutes for a CSV that never comes.
 - name: Refuse an apply on OKD until its day 2 exists
