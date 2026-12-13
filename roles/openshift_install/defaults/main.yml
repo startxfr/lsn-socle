@@ -35,6 +35,9 @@ openshift_install_compute_instance_type: >-
   {{ socle_openshift.compute_instance_type | default(openshift_install_shape_sizes[openshift_install_shape].compute_instance_type) }}
 openshift_install_root_volume: "{{ socle_openshift.root_volume | default(openshift_install_shape_sizes[openshift_install_shape].root_volume) }}"
 openshift_install_network_type: OVNKubernetes
+# IMDSv2 required on every node (lsn-security, 2026-12-13): the installer default is Optional, which lets a pod read the
+# credentials of the node by IMDSv1. Required makes the instances need a session token (HttpTokens=required).
+openshift_install_imds_authentication: "{{ socle_openshift.imds_authentication | default('Required') }}"
 openshift_install_machine_network: "{{ socle_openshift.machine_network | default('10.0.0.0/16') }}"
 # Run tag on everything the installer creates (WP-0001, validated by lsn-main 2026-12-10).
 openshift_install_user_tags:

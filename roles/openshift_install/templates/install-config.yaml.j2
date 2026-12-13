@@ -11,6 +11,8 @@ controlPlane:
   replicas: {{ openshift_install_control_plane_replicas | int }}
   platform:
     aws:
+      metadataService:
+        authentication: {{ openshift_install_imds_authentication }}
       type: {{ openshift_install_instance_type }}
       rootVolume:
         {{ openshift_install_root_volume | to_nice_yaml(indent=2) | indent(8) | trim }}
@@ -21,6 +23,8 @@ compute:
     replicas: {{ openshift_install_compute_replicas | int }}
     platform:
       aws:
+        metadataService:
+          authentication: {{ openshift_install_imds_authentication }}
         type: {{ openshift_install_compute_instance_type }}
         rootVolume:
           {{ openshift_install_root_volume | to_nice_yaml(indent=2) | indent(10) | trim }}

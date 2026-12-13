@@ -13,6 +13,10 @@ it is written by hand until git-cliff is configured, with the first release.
   passes, the root and each chart the root renders are pulled with `helm pull --verify` against a keyring that holds the one
   pinned "Startx DevTeam" key (shipped in the role, fingerprint pinned), and any failure stops the step; the verified archive is the one
   unpacked. `make test-gitops-chart` runs the same code on the published charts and checks three refusals.
+- Role `openshift_install` (lsn-security): the install-config requires IMDSv2 on every node (`metadataService.authentication: Required`
+  on the control plane and the workers; `socle_openshift.imds_authentication: Optional` brings back the installer default, which lets a pod
+  read the credentials of its node by IMDSv1). The hop limit is not an install-config field: it is read on the first cluster
+  (`aws ec2 describe-instances`, MetadataOptions). A cluster installed before this change keeps IMDSv1 until it is rebuilt.
 - Role `gitops`: default `cluster-argocd` 21.3.474 (helm-repository, 2026-12-13): its root installs `lsn-operator` v0.10.0 (the
   catalog `@sha256:5154782b…` is pinned by digest) and the Suite release 2027.1.0-alpha.12, `cluster-lasuite` 21.3.474 inside. A cluster set up with 21.3.471 goes from
   v0.8.1 to v0.10.0 in one OLM step (a skip, proven by the OLM job of lsn-operator only, not on a cluster of ours). Since 21.3.471

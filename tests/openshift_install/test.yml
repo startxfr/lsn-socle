@@ -61,6 +61,8 @@
           - test_config.controlPlane.platform.aws.rootVolume.size == 250
           - test_config.controlPlane.platform.aws.rootVolume.iops == 6000
           - test_config.platform.aws.region == 'eu-north-1'
+          - test_config.controlPlane.platform.aws.metadataService.authentication == 'Required'
+          - test_config.compute[0].platform.aws.metadataService.authentication == 'Required'
           - test_config.platform.aws.userTags['lsn-socle'] == 'lsnsocle-test'
           - (test_config.pullSecret | from_json).auths['registry.example.invalid'].auth == 'ZmFrZTpmYWtl'
           - test_config.sshKey == 'ssh-ed25519 AAAAfake lsn-socle-test'
@@ -108,7 +110,43 @@
           - test_compact.compute[0].replicas == 0
           - test_compact.controlPlane.platform.aws.type == 'm6i.2xlarge'
           - test_compact.controlPlane.platform.aws.rootVolume.size == 150
+          - test_compact.controlPlane.platform.aws.metadataService.authentication == 'Required'
         quiet: true
+
+    - name: A value other than Required or Optional is refused, Optional is accepted and written
+      block:
+        - name: Write the file with Optional
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.openshift_install
+          vars:
+            openshift_install_action: install-config
+            openshift_install_imds_authentication: Optional
+            socle_openshift: {version: 4.22.24, control_plane_replicas: 3, compute_replicas: 0}
+            socle_output_dir: "{{ test_out }}/imds-optional"
+        - name: Parse it
+          ansible.builtin.set_fact:
+            test_imds: "{{ lookup('ansible.builtin.file', test_out ~ '/imds-optional/installer/install-config.yaml') | from_yaml }}"
+          no_log: true
+        - name: Optional is written as it was asked
+          ansible.builtin.assert:
+            that: test_imds.controlPlane.platform.aws.metadataService.authentication == 'Optional'
+            quiet: true
+        - name: Try a value that is not allowed
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.openshift_install
+          vars:
+            openshift_install_action: install-config
+            openshift_install_imds_authentication: required-ish
+            socle_output_dir: "{{ test_out }}/imds-bad"
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: a bad IMDS value was accepted
+      rescue:
+        - name: The refusal is the one of the argument spec
+          ansible.builtin.assert:
+            that: "'openshift_install_imds_authentication' in ansible_failed_result.msg"
+            fail_msg: "wrong reason: {{ ansible_failed_result.msg | default('') }}"
+            quiet: true
 
     # destroy-cluster with a fake installer first on the PATH. Like the real one, a successful
     # `destroy cluster` removes metadata.json: the step must still keep it next to the outputs and succeed.

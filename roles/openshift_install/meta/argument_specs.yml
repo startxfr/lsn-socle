@@ -75,6 +75,13 @@ argument_specs:
         type: str
         default: OVNKubernetes
         description: Cluster network type.
+      openshift_install_imds_authentication:
+        type: str
+        default: Required
+        choices: [Required, Optional]
+        description: >-
+          Whether the instances require IMDSv2 (C(Required), the default: a session token is needed to read the instance metadata,
+          so a pod cannot read the credentials of its node by IMDSv1) or still allow IMDSv1 (C(Optional), the installer default).
       openshift_install_machine_network:
         type: str
         description: CIDR of the VPC the installer creates. Default C(10.0.0.0/16).

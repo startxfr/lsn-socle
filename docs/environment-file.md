@@ -100,6 +100,7 @@ See [How a playbook runs](#how-a-playbook-runs) and [The steps](#the-steps).
 | `socle_openshift.instance_type` | no | The AWS instance type of the control plane nodes. Default by shape, below. |
 | `socle_openshift.compute_instance_type` | no | The instance type of the workers. Default by shape, below. |
 | `socle_openshift.root_volume` | no | `{size, type, iops}` of the root volume. Default by shape, below. |
+| `socle_openshift.imds_authentication` | no | `Required` (default): the nodes need IMDSv2, so a pod cannot read the credentials of its node by IMDSv1 (lsn-security, 2026-12-13). `Optional` is the installer default and lets IMDSv1 through. |
 | `socle_openshift.machine_network` | no | The CIDR of the machine network. Default `10.0.0.0/16`. The network type is `OVNKubernetes`. |
 
 **Sizing by shape.** When the file sets none of `instance_type`, `compute_instance_type` and `root_volume`, the role picks them from the shape; a key that the file sets always wins.
