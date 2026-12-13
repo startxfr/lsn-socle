@@ -20,7 +20,20 @@
     argv: ["{{ tofu_binary }}", "-chdir={{ tofu_root_dir }}", apply, -input=false, -no-color, "{{ tofu_plan_file }}"]
   environment:
     TF_IN_AUTOMATION: "1"
+  register: tofu_applied
   changed_when: true
+
+# Only the summary line of tofu ("Apply complete! Resources: 0 added, 0 changed, 22 destroyed."): counts, no name, no value.
+# The rest of the output is not printed (it can hold resource attributes). The run of 2026-12-13 had no such line in its log.
+- name: Keep the summary line of the apply
+  ansible.builtin.set_fact:
+    tofu_apply_summary: >-
+      {{ tofu_applied.stdout | regex_search('Apply complete! Resources: [0-9]+ added, [0-9]+ changed, [0-9]+ destroyed[.]')
+         | default('tofu printed no apply summary line', true) }}
+
+- name: Say what the apply did
+  ansible.builtin.debug:
+    msg: "{{ tofu_apply_summary }}"
 
 - name: Remove the applied plan, it cannot be applied twice
   ansible.builtin.file:

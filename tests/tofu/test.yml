@@ -87,6 +87,7 @@
           - not test_plan_after.stat.exists
           - tofu_outputs.cluster == 'lsnsocle-test'
           - "'token' not in tofu_outputs"
+          - "tofu_apply_summary is match('Apply complete! Resources: [0-9]+ added, [0-9]+ changed, [0-9]+ destroyed[.]$')"
 
     - name: List the state
       ansible.builtin.include_role:

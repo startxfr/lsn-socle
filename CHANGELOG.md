@@ -6,6 +6,8 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `tofu`: `apply` prints the summary line of tofu (`Apply complete! Resources: N added, N changed, N destroyed.`, counts only), which the
+  playbook output did not show; `make test-tofu` checks it.
 - Role `gitops` (helm E1 v5): `socle_gitops.s3_endpoint` must be `https://` with a host name (no IP address, credentials or path); the role refuses anything else
   before the chart sees it, and `make test-gitops` checks three refusals. `docs/environment-file.md` says that the keys of `root_values` must be declared by
   `cluster-argocd`. The refusal does not print the value (it may hold a password); a test asserts that.
