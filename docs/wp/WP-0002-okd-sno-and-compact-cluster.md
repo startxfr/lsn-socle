@@ -104,6 +104,9 @@ the WP-0003 figures of the single node):
       are `Manual` with a pinned startingCSV (the role approves only the pinned plan), and tag-referenced images are a recorded gap.
       The role approves the first InstallPlan only under five conditions (exact CSV set, first install, our Subscription and
       catalog, bundle digest, resourceVersion precondition), each refusal with an offline test (lsn-main chose this, 2026-12-12).
+      From lsn-security (2026-12-13, lsn-operator N1): the SuitePlatform has `spec.network.policies.cloudNativePGNamespace`, whose default on
+      OpenShift is `openshift-operators`; our OKD path runs CNPG in `cnpg-system`, so the OKD values must set
+      `cloudNativePGNamespace: cnpg-system`, or CNPG is blocked (fail closed). Offline test: the OKD render carries it.
 - [x] T4 OKD single-node run by the user. Done 2026-12-12 (UTC): install 11:22 to 12:01, `check-cluster` PASS, then a time-boxed trial of
       the day 2 chain by hand (CloudNativePG, community Keycloak 26.8.2, lsn-operator v0.10.0-rc.2, a SuitePlatform, a Suite with Docs
       and a dummy S3: the realm and the client were created), the community Argo CD operator and its rights (cluster-admin unless
