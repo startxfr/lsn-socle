@@ -370,6 +370,38 @@ answer widens the claim in a later commit. The remaining points of the paragraph
 has not had a PASS on a real cluster yet (the compact run will give the first one), and the `auth` directories of
 `installer.destroyed-*` are removed by the user by hand after an `ls`.
 
+### The compact run of 2026-12-13 (`lsnsocle-c3`, all times UTC)
+
+Report: [2026-12-13-compact-run-c3.md](../reports/2026-12-13-compact-run-c3.md). 3 × `m6i.2xlarge`, 150 GiB gp3, OpenShift 4.22.24, eu-north-1.
+
+**The measure.** Allocatable 22.5 vCPU and 89.1 GiB in all (7.5 vCPU and 29.7 GiB per node). With the platform and the Suite that
+GitOps deploys (Docs, Drive and Messages, Available), the requests are **10.64 vCPU = 47.3%** (per node 46.1 to 48.6%) and **36.0 GiB =
+40.4%** (per node 39.2 to 41.3%), on 240 pods. That is 37.7 points under the 85% rule. Messages was Available without SES or MX. The
+6 volumes of the Suites were spread over the 3 zones. The 4 pods in error were retries of the `kube-controller-manager` installer.
+
+What the figure does not cover: the lab Suite `allinone` (1 replica) was applied 7 seconds before the second reading and was not
+measured. The wait of the helper matched `ProviderAvailable=True` as `Available=True` and left at the second poll (fixed). Both
+readings (240 and 243 pods) describe the same state, the GitOps Suite. The lab `allinone` could not have added its apps in any case:
+it refuses to adopt the apps that `suite` owns (the live no-adoption proof, in the report). The full `allinone` measure goes on the
+next run.
+
+**The decision.** `m6i.2xlarge` is confirmed as the default of the compact shape and the `m6i.4xlarge` fallback is not needed on this
+measure: the rule was "move to `m6i.4xlarge` if the CPU requests pass 85% once the Suite is Available", and they are at 47.3%. The
+headroom (11.9 vCPU, 53 GiB) is for the pods that restart together and for the lab `allinone`; if that Suite on its own pushes the
+total over 85% on the next run, this paragraph is reopened. The status stays `proposed`: the acceptance is the user's, after the
+runs listed in Decision.
+
+**The first PASS of the fixed `teardown_check` role.** After the destroy (22 resources, applied by checksum) the check gave 6 of 6
+PASS at 20:36: nothing tagged for the cluster (5 EC2 entries still listed by the tagging index, which lags, and EC2 reports all 5
+gone), no AMI and no snapshot owned by the account, no record of the cluster in the zone, the environment zone and its delegation in
+the parent zone intact. This replaces "the fixed role never ran on a real cluster": the corrected query shapes now rest on a
+real PASS, not only on the offline tests. The local secrets were removed by `cleanup`.
+
+**The OKD proof is closed.** The read-only reads of 2026-12-13 20:30 for `lsnsocle-okd` (Route 53 records of the cluster in the
+public zone, IAM roles and IAM instance profiles of the installer) were all empty. With the EC2 reads of 2026-12-12 and the four empty
+tagging reads of 2026-12-13, nothing of that cluster is left that these reads can see. What stays out of the claim: a resource
+without the two tags and not in Route 53 or IAM, and no read of load balancers by name; none is known.
+
 ## Decision
 
 Chosen: the compact cluster defaults to 3 × `m6i.2xlarge` with the measure above deciding the `m6i.4xlarge` fallback;
@@ -389,3 +421,4 @@ re-test of the fixes of 2026-12-11 on OpenShift, in this order:
   helm-hachley and on the listing.
 - Follow-up: record the measured figures here (allocated requests, the release image of OKD, the catalog packages) at
   the runs, turn the estimates into measures, then accept this ADR.
+  Done on 2026-12-13 for the compact allocated requests (above); still to record: the full lab `allinone` measure on the next compact run.
