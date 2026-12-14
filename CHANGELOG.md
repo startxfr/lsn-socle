@@ -6,6 +6,18 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `gitops` (lsn-security, second review of 2026-12-14): the effect check of the role bindings judges exact names (a User `system:serviceaccount:<ns>:<name>` as
+  that service account; a Group only the admin groups and `system:serviceaccounts:<its own namespace>`; a service account only of its namespace, `openshift-*`,
+  `kube-*` and `lasuite-operator`; every other `system:*` refused). The checks right after the creation and right before the root fail closed (every namespace
+  exists, is Active and carries the marker; one that did not exist at the start has no requester), and in an adopted namespace a workload that Argo CD does not
+  track is refused. The AppProject is replaced and read back like the root, and the live root is compared with the rendered one (repository, chart, version, files,
+  project, destination, prune, vars). The destinations of the child Applications of the verified root must be covered, else nothing is applied. Lists given as a
+  string are refused. A `tofu` failure prints only its `Error:` lines, with ARNs, account numbers and encoded messages removed.
+- Role `check` (lsn-security): the Applications are projected to names and states in one task under `no_log` before anything loops over them (a loop label does not
+  hide `item` with `-v`); the secret-name check treats a missing Application API as a check that could not run; script version 6 (a credential-shaped map key is a
+  finding and is not printed).
+- Role `openshift_install` (lsn-main, 2026-12-14): `install-config.yaml.kept` no longer holds the pull secret (it is redacted), and the whole installer directory,
+  its log included, is made readable by the user only after an install and a destroy.
 - **Breaking** (role `gitops`, lsn-security, helm E1 v6 and v7). Read before the first `apply` on a cluster that an earlier release set up.
   - `socle_gitops.root_values` is removed and refused if set: it overrode every checked var, and the chart declares exactly the vars that the role sets
     from `socle_gitops.*` (E1 v7 refuses any other key). `socle_gitops.operator_namespace` is gone too: `lsn-operator` runs in the fixed `lasuite-operator`

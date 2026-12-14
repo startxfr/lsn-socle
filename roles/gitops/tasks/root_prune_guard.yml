@@ -1,0 +1,14 @@
+---
+# A root of an earlier release that carries more than application.vars is not replaced while it prunes: replacing it changes what the chart
+# renders, and Argo CD would delete what the old values rendered (a child with its finalizer cascades to the Suite). Expects
+# gitops_live_root_problems (root_shape.yml) and gitops_root_prune. The prune of the children is their own and is not changed by this.
+- name: Refuse to replace a root that carries other values while it prunes
+  ansible.builtin.assert:
+    that: gitops_live_root_problems | length == 0 or not (gitops_root_prune | bool)
+    fail_msg: >-
+      The root Application {{ gitops_root_name | default('') }} of the cluster carries more than application.vars
+      ({{ gitops_live_root_problems | join(', ') }}).
+      Replacing it changes what the chart renders, and with the prune of the root on Argo CD deletes what the old values rendered. Run this step
+      once with socle_gitops.root_prune: false, read what Argo CD shows as OutOfSync, then run it again with prune. (The children keep their own
+      prune: read their syncPolicy too.) force replaces the object, so a finalizer of an older root is dropped.
+    quiet: true

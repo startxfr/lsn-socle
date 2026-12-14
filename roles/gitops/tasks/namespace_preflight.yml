@@ -7,13 +7,22 @@
 # marks what it creates with an annotation that a project admin cannot edit, and a requester "project" is accepted only with that marker (or when the
 # namespace was set up by an earlier release and is listed in socle_gitops.namespaces_adopted). A requester that is a user is refused even with the
 # marker: the marker is added to what exists when the role creates, so a project made in between would carry it.
-# The effect is checked too: a role binding for a user, a group or a service account that is not an administrator or the platform is refused.
-# gitops_namespace_admins and gitops_namespace_admin_groups are lists (a string would make `in` a substring test).
-# Expects gitops_ns_found (the Namespace objects that exist among gitops_ns_targets) and gitops_rb_found (their RoleBindings).
+#
+# The effect is checked too, by exact names (no prefix): a role binding is accepted for the administrators (users and admin groups, exact), for
+# the service accounts of its own namespace, of openshift-* and kube-* and of lasuite-operator, and for `system:serviceaccounts:<its namespace>`.
+# A User of the form system:serviceaccount:<ns>:<name> is judged as that service account; every other system:* user or group is refused.
+# In an adopted namespace, a workload that Argo CD does not track is refused too (an earlier owner can leave one running as a service account).
+#
+# Checks 2 and 3 (gitops_ns_require_marker) fail closed: every target must exist, be Active, and carry the marker; a namespace that did not exist at
+# check 1 (gitops_ns_existing_at_start) must have no requester at all (a user literally named "project" could land between check 1 and the creation).
+# gitops_namespace_admins, gitops_namespace_admin_groups and gitops_ns_adopted are lists (main.yml asserts it: a string would make `in` a substring test).
+# Expects gitops_ns_found, gitops_rb_found (role bindings), gitops_wl_found (workloads of the adopted namespaces).
 - name: Start with nothing refused
   ansible.builtin.set_fact:
     gitops_ns_squatted: []
+    gitops_ns_gone: []
     gitops_rb_foreign: []
+    gitops_wl_foreign: []
 
 - name: Keep the namespaces made by a user, or by the chart without the marker of this role
   ansible.builtin.set_fact:
@@ -21,37 +30,79 @@
   vars:
     gitops_ns_req: "{{ (item.metadata.annotations | default({})).get('openshift.io/requester', '') }}"
     gitops_ns_marked: "{{ (item.metadata.annotations | default({})).get(gitops_ns_marker_key, '') == gitops_ns_marker_value }}"
+    gitops_ns_fresh: "{{ (gitops_ns_require_marker | default(false)) is true and item.metadata.name not in gitops_ns_existing_at_start | default([]) }}"
   loop: "{{ gitops_ns_found | default([]) }}"
   loop_control:
     label: "{{ item.metadata.name }}"
   when:
     - item.metadata.name in gitops_ns_targets
     - gitops_ns_req | length > 0
-    - gitops_ns_req not in gitops_namespace_admins
-    - gitops_ns_req != 'project' or not (gitops_ns_marked or item.metadata.name in gitops_ns_adopted)
+    - >-
+      gitops_ns_fresh
+      or (gitops_ns_req not in gitops_namespace_admins
+          and (gitops_ns_req != 'project' or not (gitops_ns_marked or item.metadata.name in gitops_ns_adopted)))
 
-- name: Keep the subjects of role bindings that are neither an administrator nor the platform
+- name: Keep the namespaces that are missing, terminating or without the marker (checks 2 and 3)
+  ansible.builtin.set_fact:
+    gitops_ns_gone: "{{ gitops_ns_gone | list + [item] }}"
+  vars:
+    gitops_ns_one: "{{ gitops_ns_found | default([]) | selectattr('metadata.name', 'equalto', item) | list }}"
+    gitops_ns_obj: "{{ (gitops_ns_one | list + [{}]) | first }}"
+  loop: "{{ gitops_ns_targets }}"
+  when:
+    - gitops_ns_require_marker | default(false) is true
+    - >-
+      gitops_ns_one | length == 0
+      or gitops_ns_obj.metadata.deletionTimestamp is defined
+      or (gitops_ns_obj.status.phase | default('')) != 'Active'
+      or (gitops_ns_obj.metadata.annotations | default({})).get(gitops_ns_marker_key, '') != gitops_ns_marker_value
+
+- name: Keep the subjects of role bindings that are not an administrator, a service account of the platform or the group of their namespace
   ansible.builtin.set_fact:
     gitops_rb_foreign: "{{ gitops_rb_foreign + [item.0.metadata.namespace ~ ': ' ~ item.1.kind ~ ' ' ~ item.1.name] }}"
+  vars:
+    gitops_rb_ns: "{{ item.0.metadata.namespace }}"
+    gitops_sub_is_sa_user: "{{ item.1.kind == 'User' and item.1.name.startswith('system:serviceaccount:') }}"
+    gitops_sub_sa_ns: >-
+      {{ (item.1.name.split(':')[2] if item.1.name.split(':') | length >= 4 else '')
+         if gitops_sub_is_sa_user else (item.1.namespace | default('')) }}
+    gitops_sub_sa_ok: >-
+      {{ gitops_sub_sa_ns == gitops_rb_ns or gitops_sub_sa_ns.startswith('openshift-') or gitops_sub_sa_ns.startswith('kube-')
+         or gitops_sub_sa_ns == gitops_operator_lasuite_namespace }}
   loop: "{{ gitops_rb_found | default([]) | subelements('subjects', skip_missing=True) }}"
   loop_control:
     label: "{{ item.0.metadata.namespace }}/{{ item.0.metadata.name }}"
   when: >-
-    (item.1.kind == 'User' and not item.1.name.startswith('system:') and item.1.name not in gitops_namespace_admins)
-    or (item.1.kind == 'Group' and item.1.name not in gitops_namespace_admin_groups and not item.1.name.startswith('system:serviceaccounts'))
-    or (item.1.kind == 'ServiceAccount' and (item.1.namespace | default('')) not in gitops_ns_targets
-        and not (item.1.namespace | default('')).startswith('openshift-') and not (item.1.namespace | default('')).startswith('kube-'))
+    (item.1.kind == 'ServiceAccount' and not gitops_sub_sa_ok)
+    or (item.1.kind == 'User' and gitops_sub_is_sa_user and not gitops_sub_sa_ok)
+    or (item.1.kind == 'User' and not gitops_sub_is_sa_user and item.1.name not in gitops_namespace_admins)
+    or (item.1.kind == 'Group' and item.1.name not in gitops_namespace_admin_groups
+        and item.1.name != 'system:serviceaccounts:' ~ gitops_rb_ns)
+    or item.1.kind not in ['User', 'Group', 'ServiceAccount']
+
+- name: Keep the workloads that Argo CD does not track, in the namespaces of an earlier release
+  ansible.builtin.set_fact:
+    gitops_wl_foreign: "{{ gitops_wl_foreign + [item.metadata.namespace ~ ': ' ~ item.kind ~ ' ' ~ item.metadata.name] }}"
+  loop: "{{ gitops_wl_found | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.namespace }}/{{ item.metadata.name }}"
+  when: (item.metadata.annotations | default({})).get('argocd.argoproj.io/tracking-id', '') | length == 0
 
 - name: Refuse to go on over a namespace that someone else made or holds
   ansible.builtin.assert:
     that:
       - gitops_ns_squatted | length == 0
+      - gitops_ns_gone | length == 0
       - gitops_rb_foreign | length == 0
+      - gitops_wl_foreign | length == 0
     fail_msg: >-
       Refused before anything is applied. Namespaces made by another user, or by the chart without the marker of this role:
-      {{ gitops_ns_squatted | join(', ') or 'none' }}. Role bindings for subjects that are not administrators or the platform:
-      {{ gitops_rb_foreign | join(', ') or 'none' }}. Whoever made a namespace is admin in it, and Argo CD would adopt it with their rights
+      {{ gitops_ns_squatted | join(', ') or 'none' }}. Namespaces that are missing, terminating or without the marker after their creation:
+      {{ gitops_ns_gone | join(', ') or 'none' }}. Role bindings for subjects that are not administrators or the platform:
+      {{ gitops_rb_foreign | join(', ') or 'none' }}. Workloads that Argo CD does not track, in a namespace of an earlier release:
+      {{ gitops_wl_foreign | join(', ') or 'none' }}. Whoever made a namespace is admin in it, and Argo CD would adopt it with their rights
       inside. If the requester is an administrator, add that user to socle_gitops.namespace_admins. A namespace that an earlier release set up
-      (requester project) is listed in socle_gitops.namespaces_adopted once you have read who is bound in it. Delete a namespace only if it
-      holds no data (it may be an IdP administrator's or a user's work); an administrator can also create it again (no requester).
+      (requester project) is listed in socle_gitops.namespaces_adopted once you have read who is bound in it, which workloads run in it and which
+      service account token Secrets it holds (docs/environment-file.md). Delete a namespace only if it holds no data (it may be an IdP
+      administrator's or a user's work); an administrator can also create it again (no requester).
     quiet: true

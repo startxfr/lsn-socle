@@ -84,14 +84,18 @@
 - name: Refuse administrators that are not a list, and a list of namespaces that is not whole
   ansible.builtin.assert:
     that:
-      - gitops_namespace_admins is sequence
-      - gitops_namespace_admins is not string
+      - gitops_namespace_admins is sequence and gitops_namespace_admins is not string
       - gitops_namespace_admins | reject('string') | list | length == 0
+      - gitops_namespace_admin_groups is sequence and gitops_namespace_admin_groups is not string
+      - gitops_namespace_admin_groups | reject('string') | list | length == 0
+      - gitops_namespace_admin_groups | difference(['cluster-admins', 'system:cluster-admins', 'system:masters']) | length == 0
+      - gitops_ns_adopted is sequence and gitops_ns_adopted is not string
+      - gitops_ns_adopted | reject('string') | list | length == 0
       - gitops_ns_targets is sequence and gitops_ns_targets is not string
       - gitops_platform_namespace in gitops_ns_targets
       - gitops_suite_namespace in gitops_ns_targets
       - gitops_operator_lasuite_namespace in gitops_ns_targets
-      - gitops_ns_cluster_operators | difference(gitops_ns_targets) | length == 0
+      - "['cert-manager', 'default-cloudnativedb', 'opensearch-operator', 'rhcertmanager-operator'] | difference(gitops_ns_targets) | length == 0"
     fail_msg: >-
       socle_gitops.namespace_admins is a list of user names, and the namespaces that are checked are the three of La Suite and those of the
       cluster-wide operators of the root (gitops_ns_cluster_operators): none can be removed.
@@ -111,6 +115,11 @@
       - gitops_root_value_files | reject('match', '^[A-Za-z0-9._-]+$') | list | length == 0
       - gitops_root_chart_version == gitops_root_chart_version | trim
       - gitops_chart_repo_url == gitops_chart_repo_url | trim
+      - gitops_root_chart == gitops_root_chart | trim
+      - gitops_root_name == gitops_root_name | trim
+      - gitops_project == gitops_project | trim
+      - gitops_argocd_namespace == gitops_argocd_namespace | trim
+      - gitops_root_value_files | map('trim') | list == gitops_root_value_files
     fail_msg: >-
       The root Application needs an https repository, a chart name, an exact version (semver), a name and a project of one DNS label, and
       value files of plain file names: nothing else is written into its manifest.

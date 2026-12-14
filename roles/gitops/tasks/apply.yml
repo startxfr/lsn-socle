@@ -35,6 +35,8 @@
 
 - name: Check the namespaces again right after their creation
   ansible.builtin.include_tasks: namespace_check.yml
+  vars:
+    gitops_ns_require_marker: true
 
 - name: Look for a GitOps operator Subscription already on the cluster
   kubernetes.core.k8s_info:
@@ -68,6 +70,23 @@
 
 - name: Pull and verify every chart that will be installed, then unpack the one of the two passes
   ansible.builtin.include_tasks: verify_charts.yml
+
+# A changed root_value_files, root_chart_version or chart_repo_url can deploy into namespaces that are never created nor checked here: the
+# destinations of the child Applications that the verified root renders must all be covered (lsn-security S7).
+- name: Refuse a root that deploys into a namespace that is neither created and checked here nor a platform one
+  ansible.builtin.assert:
+    that: gitops_child_destinations_open | length == 0
+    fail_msg: >-
+      The verified root renders Applications that deploy into namespaces that this step does not create and check:
+      {{ gitops_child_destinations_open | join(', ') }}.
+      Covered: {{ gitops_ns_targets | join(', ') }}, openshift-*, kube-* and {{ gitops_argocd_namespace }}. Nothing was applied to the cluster beyond
+      the checks. Add them to gitops_ns_cluster_operators in the role (a reviewed change), or pin root_value_files and the chart versions.
+    quiet: true
+  vars:
+    gitops_child_destinations: "{{ lookup('ansible.builtin.file', gitops_output_path ~ '/gitops/verified/child-destinations.json') | from_json }}"
+    gitops_child_destinations_open: >-
+      {{ gitops_child_destinations | reject('match', '^(openshift|kube)-') | reject('equalto', gitops_argocd_namespace)
+         | difference(gitops_ns_targets) | list }}
 
 - name: Require the values file of both passes in that chart
   ansible.builtin.stat:
@@ -181,14 +200,52 @@
 # The requester check is a point in time: run it again right before the root, in this same step (lsn-security, helm E1 v7).
 - name: Check the namespaces again, immediately before the root Application
   ansible.builtin.include_tasks: namespace_check.yml
+  vars:
+    gitops_ns_require_marker: true
 
 # Before the root: an Application whose first syncs are refused stays Failed after its retries (ADR-0009).
-- name: Apply the rights Argo CD needs for La Suite, then the AppProject
+- name: Apply the rights Argo CD needs for La Suite
   kubernetes.core.k8s:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
     state: present
-    src: "{{ gitops_output_path }}/gitops/{{ item }}.yaml"
-  loop: [argocd-rights, appproject]
+    src: "{{ gitops_output_path }}/gitops/argocd-rights.yaml"
+
+# The AppProject is replaced too (a merge on a custom resource keeps what an earlier writer put in it: clusterResourceWhitelist, roles with a
+# JWT, sourceNamespaces, destinationServiceAccounts), then read back and compared with what was rendered (lsn-security S5).
+- name: Replace the AppProject of the root
+  kubernetes.core.k8s:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    state: present
+    force: true
+    src: "{{ gitops_output_path }}/gitops/appproject.yaml"
+
+- name: Read the AppProject as it is now
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: argoproj.io/v1alpha1
+    kind: AppProject
+    name: "{{ gitops_project }}"
+    namespace: "{{ gitops_argocd_namespace }}"
+  register: gitops_project_after
+  no_log: true
+
+- name: The AppProject is what was rendered, with nothing more
+  ansible.builtin.assert:
+    that:
+      - gitops_project_after.resources | default([]) | length == 1
+      - gitops_pj_live.spec.keys() | list | sort == gitops_pj_rendered.spec.keys() | list | sort
+      - gitops_pj_live.spec.sourceRepos == gitops_pj_rendered.spec.sourceRepos
+      - gitops_pj_live.spec.destinations | map(attribute='namespace') | list == gitops_pj_rendered.spec.destinations | map(attribute='namespace') | list
+      - gitops_pj_live.spec.destinations | map(attribute='server') | list == gitops_pj_rendered.spec.destinations | map(attribute='server') | list
+      - gitops_pj_live.spec.namespaceResourceWhitelist == gitops_pj_rendered.spec.namespaceResourceWhitelist
+    fail_msg: >-
+      The AppProject {{ gitops_project }} of the cluster is not what was rendered (its spec keys, sourceRepos, destinations or whitelist differ).
+      Read it with oc get appproject {{ gitops_project }} -n {{ gitops_argocd_namespace }} -o yaml (it holds no secret), and compare it with
+      {{ gitops_output_path }}/gitops/appproject.yaml.
+    quiet: true
+  vars:
+    gitops_pj_live: "{{ (gitops_project_after.resources | default([]) + [{'spec': {}}]) | first }}"
+    gitops_pj_rendered: "{{ lookup('ansible.builtin.file', gitops_output_path ~ '/gitops/appproject.yaml') | from_yaml }}"
 
 # The root is replaced, not merged: a merge patch on a custom resource keeps the old keys of its valuesObject (lsn-security M5). A root of an
 # earlier release that carries more than application.vars is read first (names only): replacing it changes what the chart renders, and a root
@@ -209,13 +266,7 @@
     gitops_live_root: "{{ (gitops_root_before.resources | default([]) + [{}]) | first }}"
 
 - name: Refuse to replace a root that carries other values while it prunes
-  ansible.builtin.assert:
-    that: gitops_live_root_problems | length == 0 or not (gitops_root_prune | bool)
-    fail_msg: >-
-      The root Application {{ gitops_root_name }} of the cluster carries more than application.vars ({{ gitops_live_root_problems | join(', ') }}).
-      Replacing it changes what the chart renders, and with prune on Argo CD deletes what the old values rendered. Run this step once with
-      socle_gitops.root_prune: false, read what Argo CD shows as OutOfSync, then run it again with prune.
-    quiet: true
+  ansible.builtin.include_tasks: root_prune_guard.yml
 
 - name: Replace the root Application
   kubernetes.core.k8s:
@@ -238,15 +289,16 @@
   ansible.builtin.include_tasks: root_shape.yml
   vars:
     gitops_live_root: "{{ (gitops_root_after.resources | default([]) + [{}]) | first }}"
+    gitops_rendered_root: "{{ lookup('ansible.builtin.file', gitops_output_path ~ '/gitops/root-application.yaml') | from_yaml }}"
 
-- name: The root Application holds application.vars and nothing else
+- name: The root Application holds application.vars and nothing else, and is what was rendered
   ansible.builtin.assert:
     that:
       - gitops_root_after.resources | default([]) | length == 1
       - gitops_live_root_problems | length == 0
     fail_msg: >-
       The root Application {{ gitops_root_name }} is not what was written: {{ gitops_live_root_problems | join(', ') or 'it is missing' }}.
-      It must carry spec.source.helm.valuesObject.application.vars and nothing else.
+      It must be the rendered {{ gitops_output_path }}/gitops/root-application.yaml: application.vars and nothing else.
     quiet: true
 
 # Done: Healthy, and Synced or OutOfSync after a successful last sync (vars/main.yml).
@@ -264,15 +316,21 @@
       retries: "{{ gitops_wait_retries }}"
       delay: "{{ gitops_wait_delay }}"
   rescue:
-    - name: Show each Application not done (sync, health, last operation)
+    # Only names and states: an Application holds its values, and the message of an operation can echo a rendering error with one of them.
+    - name: Keep the state of each Application not done
+      ansible.builtin.set_fact:
+        gitops_apps_not_done: >-
+          {%- set ns = namespace(l=[]) -%}
+          {%- for a in gitops_app_list if a.metadata.name in gitops_apps_pending -%}
+          {%- set _ = ns.l.append(a.metadata.name ~ ': ' ~ (a.status.sync.status | default('no sync status')) ~ ', '
+                                  ~ (a.status.health.status | default('no health')) ~ ', operation '
+                                  ~ (a.status.operationState.phase | default('none'))) -%}
+          {%- endfor -%}{{ ns.l }}
+      no_log: true
+
+    - name: Show each Application not done (sync, health, last operation; the message is in Argo CD)
       ansible.builtin.debug:
-        msg: >-
-          {{ item.status.sync.status | default('no sync status') }}, {{ item.status.health.status | default('no health') }},
-          operation {{ item.status.operationState.phase | default('none') }}:
-          {{ (item.status.operationState.message | default(''))[:400] }}
-      loop: "{{ gitops_app_list | selectattr('metadata.name', 'in', gitops_apps_pending) | list }}"
-      loop_control:
-        label: "{{ item.metadata.name }}"
+        msg: "{{ gitops_apps_not_done }}"
 
     - name: Fail with what to do
       ansible.builtin.fail:

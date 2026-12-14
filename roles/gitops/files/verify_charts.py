@@ -72,11 +72,14 @@ def main(key_file, fingerprint, root_file, work, *extra):
     spec = root['spec']
     helm_block = (spec.get('source') or {}).get('helm') or {}
     values_object = helm_block.get('valuesObject') or {}
+    application = values_object.get('application')
     if ('sources' in spec or set(helm_block) - {'valueFiles', 'valuesObject'} or list(values_object) != ['application']
-            or list(values_object['application']) != ['vars']):
-        raise Refused('the root Application must have one source, no helm parameters, and a valuesObject of application.vars only')
+            or not isinstance(application, dict) or list(application) != ['vars'] or not isinstance(application['vars'], dict)
+            or not all(isinstance(key, str) and isinstance(value, str) for key, value in application['vars'].items())):
+        raise Refused('the root Application must have one source, no helm parameters, and a valuesObject of application.vars only (strings)')
     src = spec['source']
     verified = []
+    destinations = set()  # the namespace of every child Application of the root: apply.yml checks that each is covered
 
     root_archive = pull_verified(src['chart'], src['targetRevision'], src['repoURL'], keyring, fingerprint, work)
     verified.append({'chart': src['chart'], 'version': src['targetRevision']})
@@ -111,12 +114,18 @@ def main(key_file, fingerprint, root_file, work, *extra):
         if not child or 'chart' not in child or 'repoURL' not in child or 'targetRevision' not in child:
             # `sources` (plural), a Git source with a path, or a missing field: not a pinned Helm chart, nothing to verify.
             raise Refused(f"{doc['metadata']['name']}: not a single Helm chart with repoURL, chart and targetRevision")
-        if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z.+_-]*', child['targetRevision']):
+        if not re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+([-+][0-9A-Za-z.+-]*)?', str(child['targetRevision'])):
             raise Refused(f"{doc['metadata']['name']}: unusable chart version {child['targetRevision']!r}")
+        destination = (doc['spec'].get('destination') or {}).get('namespace')
+        if not isinstance(destination, str) or not destination:
+            raise Refused(f"{doc['metadata']['name']}: no destination namespace")
+        destinations.add(destination)
         pull_verified(child['chart'], child['targetRevision'], child['repoURL'], keyring, fingerprint, work)
         entry = {'chart': child['chart'], 'version': child['targetRevision']}
         if entry not in verified:
             verified.append(entry)
+    with open(os.path.join(work, 'child-destinations.json'), 'w', encoding='utf-8') as handle:
+        json.dump(sorted(destinations), handle)
     print(json.dumps(verified))
 
 

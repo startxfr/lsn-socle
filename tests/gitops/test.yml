@@ -209,18 +209,6 @@
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: User, name: bob}]}]
           refused: true
           msg: "lasuite-dev: User bob"
-        - name: the platform is bound (Argo CD, lsn-operator, system groups, an administrator)
-          found: [{metadata: {name: lasuite-dev}}]
-          rolebindings:
-            - metadata: {namespace: lasuite-dev, name: rb}
-              subjects:
-                - {kind: ServiceAccount, name: argocd, namespace: openshift-gitops}
-                - {kind: ServiceAccount, name: lsn-operator, namespace: lasuite-operator}
-                - {kind: Group, name: "system:serviceaccounts:lasuite-dev"}
-                - {kind: Group, name: system:authenticated-nothing-else-matches-this-test}
-                - {kind: User, name: "kube:admin"}
-          refused: true
-          msg: "Group system:authenticated-nothing-else"
         - name: the platform alone is bound
           found: [{metadata: {name: lasuite-dev}}]
           rolebindings:
@@ -228,20 +216,128 @@
               subjects:
                 - {kind: ServiceAccount, name: argocd, namespace: openshift-gitops}
                 - {kind: ServiceAccount, name: lsn-operator, namespace: lasuite-operator}
+                - {kind: ServiceAccount, name: own, namespace: lasuite-dev}
                 - {kind: Group, name: "system:serviceaccounts:lasuite-dev"}
                 - {kind: Group, name: cluster-admins}
                 - {kind: User, name: "kube:admin"}
+                - {kind: User, name: "system:serviceaccount:openshift-gitops:argocd"}
           refused: false
         - name: a service account of a namespace that a user can make is bound
           found: [{metadata: {name: lasuite-dev}}]
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: ServiceAccount, name: sa, namespace: team-x}]}]
           refused: true
           msg: "ServiceAccount sa"
+        - name: another target is no excuse for a service account (only its own namespace, openshift-*, kube-* and lasuite-operator)
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: ServiceAccount, name: sa, namespace: lasuite-dev-allinone}]}]
+          refused: true
+          msg: "ServiceAccount sa"
+        - name: a service account that is bound through the User kind
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: User, name: "system:serviceaccount:evil:sa"}]}]
+          refused: true
+          msg: "User system:serviceaccount:evil:sa"
+        - name: the anonymous user
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: User, name: "system:anonymous"}]}]
+          refused: true
+          msg: "User system:anonymous"
+        - name: every service account of the cluster
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Group, name: "system:serviceaccounts"}]}]
+          refused: true
+          msg: "Group system:serviceaccounts[.]"
+        - name: the service accounts of another namespace
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Group, name: "system:serviceaccounts:evil"}]}]
+          refused: true
+          msg: "Group system:serviceaccounts:evil"
+        - name: a group that only starts like the group of service accounts
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Group, name: "system:serviceaccountsX"}]}]
+          refused: true
+          msg: "Group system:serviceaccountsX"
+        - name: every authenticated user
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Group, name: "system:authenticated"}]}]
+          refused: true
+          msg: "Group system:authenticated"
         - name: a group of users is bound
           found: [{metadata: {name: lasuite-dev}}]
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Group, name: developers}]}]
           refused: true
           msg: "Group developers"
+        - name: a kind that is not known
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Robot, name: r2}]}]
+          refused: true
+          msg: "Robot r2"
+        - name: a workload that Argo CD does not track, in an adopted namespace
+          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: project}}}]
+          adopted: [lasuite-dev]
+          workloads: [{kind: Deployment, metadata: {namespace: lasuite-dev, name: leftover}}]
+          refused: true
+          msg: "lasuite-dev: Deployment leftover"
+        - name: workloads that Argo CD tracks, in an adopted namespace
+          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: project}}}]
+          adopted: [lasuite-dev]
+          workloads:
+            - kind: Deployment
+              metadata:
+                namespace: lasuite-dev
+                name: app
+                annotations: {argocd.argoproj.io/tracking-id: "x:apps/Deployment:lasuite-dev/app"}
+          refused: false
+        - name: after the creation, a namespace is missing
+          found: [{metadata: {name: lasuite-dev, annotations: {lsn-socle.startx.fr/created-by: lsn-socle}}, status: {phase: Active}}]
+          targets: [lasuite-dev, lasuite-operator]
+          after_creation: true
+          existing: []
+          refused: true
+          msg: "missing, terminating or without the marker after their creation:\\s+lasuite-operator"
+        - name: after the creation, a namespace is terminating
+          found:
+            - metadata: {name: lasuite-dev, deletionTimestamp: "2026-12-14T10:00:00Z", annotations: {lsn-socle.startx.fr/created-by: lsn-socle}}
+              status: {phase: Terminating}
+          targets: [lasuite-dev]
+          after_creation: true
+          refused: true
+          msg: "lasuite-dev"
+        - name: after the creation, a namespace has no marker
+          found: [{metadata: {name: lasuite-dev}, status: {phase: Active}}]
+          targets: [lasuite-dev]
+          after_creation: true
+          refused: true
+          msg: "lasuite-dev"
+        - name: after the creation, a namespace that did not exist has a requester that is a user named project
+          found:
+            - metadata:
+                name: lasuite-dev
+                annotations: {openshift.io/requester: project, lsn-socle.startx.fr/created-by: lsn-socle}
+              status: {phase: Active}
+          targets: [lasuite-dev]
+          after_creation: true
+          existing: []
+          refused: true
+          msg: "lasuite-dev [(]requested by project[)]"
+        - name: after the creation, a namespace of an earlier run keeps requester project and the marker
+          found:
+            - metadata:
+                name: lasuite-dev
+                annotations: {openshift.io/requester: project, lsn-socle.startx.fr/created-by: lsn-socle}
+              status: {phase: Active}
+          targets: [lasuite-dev]
+          after_creation: true
+          existing: [lasuite-dev]
+          refused: false
+        - name: after the creation, everything is there, Active and marked
+          found:
+            - {metadata: {name: lasuite-dev, annotations: {lsn-socle.startx.fr/created-by: lsn-socle}}, status: {phase: Active}}
+            - {metadata: {name: lasuite-operator, annotations: {lsn-socle.startx.fr/created-by: lsn-socle}}, status: {phase: Active}}
+          targets: [lasuite-dev, lasuite-operator]
+          after_creation: true
+          existing: []
+          refused: false
         - name: a binding without subjects
           found: [{metadata: {name: lasuite-dev}}]
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}}]
@@ -267,6 +363,18 @@
         test_i_check3: "{{ test_names.index('Check the namespaces again, immediately before the root Application') }}"  # noqa: jinja[invalid]
         test_i_root: "{{ test_names.index('Replace the root Application') }}"  # noqa: jinja[invalid]
         test_replace: "{{ test_tasks | selectattr('name', 'equalto', 'Replace the root Application') | first }}"
+        test_check1: "{{ test_tasks | selectattr('name', 'equalto', 'Check the namespaces before anything is written') | first }}"
+        test_check2: "{{ test_tasks | selectattr('name', 'equalto', 'Check the namespaces again right after their creation') | first }}"
+        test_check3: "{{ test_tasks | selectattr('name', 'equalto', 'Check the namespaces again, immediately before the root Application') | first }}"
+        test_project_replace: "{{ test_tasks | selectattr('name', 'equalto', 'Replace the AppProject of the root') | first }}"
+        test_check_file: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/namespace_check.yml') | from_yaml }}"
+        test_check_loops: >-
+          {{ test_check_file | selectattr('name', 'in', ['Read the namespaces that Argo CD will manage', 'Read the role bindings of those namespaces'])
+             | map(attribute='loop') | list }}
+        test_n_verify: Pull and verify every chart that will be installed, then unpack the one of the two passes
+        test_n_dest: Refuse a root that deploys into a namespace that is neither created and checked here nor a platform one
+        test_i_verify: "{{ test_names.index(test_n_verify) }}"  # noqa: jinja[invalid]
+        test_i_dest: "{{ test_names.index(test_n_dest) }}"  # noqa: jinja[invalid]
       ansible.builtin.assert:
         that:
           - test_i_check1 < test_i_create
@@ -281,8 +389,78 @@
           - test_replace['kubernetes.core.k8s'].force is true
           - test_names | select('match', '^The root Application holds application.vars and nothing else') | list | length == 1
           - "'| flatten' in test_check_text"
+          # What each task covers (lsn-security S9, mutations b to d): the exact marker, the exact list, the checks 2 and 3 that fail closed.
+          - "'gitops_ns_marker_key' in test_create['kubernetes.core.k8s'].definition.metadata.annotations"
+          - "'gitops_ns_marker_value' in test_create['kubernetes.core.k8s'].definition.metadata.annotations"
+          - "test_create.loop | replace('{', '') | replace('}', '') | trim == 'gitops_ns_targets'"
+          - test_check1.vars is not defined or test_check1.vars.gitops_ns_require_marker is not defined
+          - test_check2.when is not defined and test_check2.vars.gitops_ns_require_marker is true
+          - test_check3.when is not defined and test_check3.vars.gitops_ns_require_marker is true
+          - "test_check2['ansible.builtin.include_tasks'] == 'namespace_check.yml' and test_check3['ansible.builtin.include_tasks'] == 'namespace_check.yml'"
+          - test_check_loops | length == 2
+          - "test_check_loops | map('replace', '{', '') | map('replace', '}', '') | map('trim') | unique | list == ['gitops_ns_targets']"
+          - test_project_replace['kubernetes.core.k8s'].force is true
+          - test_i_dest > test_i_verify and test_i_dest < test_i_pass1
         fail_msg: "apply.yml is not in the order that keeps the namespaces from being squatted: {{ test_names | to_json }}"
         quiet: true
+
+    # The judgement of the live root (names only), the comparison with the rendered one, and the prune guard (lsn-security M5, S6, S9).
+    - name: The live root Application
+      vars:
+        test_rr:
+          metadata: {name: lsn-socle-root}
+          spec:
+            project: lsn-socle-root
+            destination: {server: "https://kubernetes.default.svc", namespace: openshift-gitops}
+            syncPolicy: {automated: {prune: true, selfHeal: true}}
+            source:
+              repoURL: "https://h.example.invalid/stable"
+              chart: cluster-argocd
+              targetRevision: 1.2.3
+              helm:
+                valueFiles: [values-aoa-lasuite.yaml]
+                valuesObject: {application: {vars: {domain: apps.x.example.invalid}}}
+      ansible.builtin.include_tasks: root-shape-case.yml
+      loop:
+        - {name: there is none, live: {}, problems: []}
+        - {name: it is what was rendered, live: "{{ test_rr }}", rendered: "{{ test_rr }}", problems: []}
+        - name: it carries helm parameters
+          live: "{{ test_rr | combine({'spec': {'source': {'helm': {'parameters': [{'name': 'a', 'value': 'FAKEVALUE'}]}}}}, recursive=true) }}"
+          problems: [helm.parameters]
+        - name: it carries a key of values next to application
+          live: "{{ test_rr | combine({'spec': {'source': {'helm': {'valuesObject': {'suite': {'name': 'FAKEVALUE'}}}}}}, recursive=true) }}"
+          problems: [valuesObject.suite]
+        - name: it carries a key next to vars
+          live: "{{ test_rr | combine({'spec': {'source': {'helm': {'valuesObject': {'application': {'extra': 'FAKEVALUE'}}}}}}, recursive=true) }}"
+          problems: [valuesObject.application.extra]
+        - name: it has several sources
+          live: "{{ test_rr | combine({'spec': {'sources': [{'repoURL': 'FAKEVALUE'}]}}, recursive=true) }}"
+          problems: [spec.sources]
+        - name: a key that is not a plain name is not printed
+          live: "{{ test_rr | combine({'spec': {'source': {'helm': {'valuesObject': {'a b:FAKEVALUE': 1}}}}}, recursive=true) }}"
+          problems: [valuesObject.<key>]
+        - name: it has no vars
+          live: "{{ {'spec': {'source': {'helm': {'valuesObject': {'application': {}}}}}} }}"
+          problems: [valuesObject.application.vars missing]
+        - name: its vars are not the rendered ones
+          live: >-
+            {{ test_rr | combine({'spec': {'source': {'helm': {'valuesObject': {'application': {'vars': {'domain': 'other.example.invalid'}}}}}}},
+               recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ["differs: vars"]
+        - name: its chart version is not the rendered one
+          live: "{{ test_rr | combine({'spec': {'source': {'targetRevision': '9.9.9'}}}, recursive=true) }}"
+          rendered: "{{ test_rr }}"
+          problems: ["differs: targetRevision"]
+        - name: its repository, chart, project, destination, files and prune are not the rendered ones
+          live: >-
+            {{ test_rr | combine({'spec': {'project': 'p', 'destination': {'namespace': 'x'}, 'syncPolicy': {'automated': {'prune': false}},
+               'source': {'repoURL': 'https://o.example.invalid', 'chart': 'c', 'helm': {'valueFiles': ['v.yaml']}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ["differs: repoURL", "differs: chart", "differs: valueFiles", "differs: project", "differs: destination", "differs: prune"]
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
 
     - name: Takeover of the Argo CD instance that the operator creates
       ansible.builtin.include_tasks: takeover-case.yml

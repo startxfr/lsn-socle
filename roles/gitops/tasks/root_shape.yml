@@ -1,8 +1,9 @@
 ---
 # Judges the shape of the root Application as the cluster holds it (gitops_live_root, {} when there is none) and sets
-# gitops_live_root_problems: the NAMES of what breaks the rule that it carries application.vars and nothing else (lsn-security M5).
-# A merge patch keeps the old keys of a root that an earlier release wrote, so the live object is read and measured, not trusted.
-# Values are never read into the result, and a key that is not a plain name is shown as <key> (a map key can be a credential).
+# gitops_live_root_problems: the NAMES of what breaks the rule that it carries application.vars and nothing else (lsn-security M5), and, when
+# gitops_rendered_root is given, of what differs from the rendered root (S6: repoURL, chart, targetRevision, valueFiles, project, destination,
+# prune and the vars). A merge patch keeps the old keys of a root that an earlier release wrote, so the live object is read and measured.
+# Values are never read into the result (the vars are compared, never printed), and a key that is not a plain name is shown as <key>.
 - name: Judge the shape of the root Application
   ansible.builtin.set_fact:
     gitops_live_root_problems: >-
@@ -13,10 +14,27 @@
             | map('regex_replace', '^.*[^A-Za-z0-9._-].*$', '<key>') | map('regex_replace', '^', 'valuesObject.') | list)
          + (gitops_lr_app.keys() | list | difference(['vars'])
             | map('regex_replace', '^.*[^A-Za-z0-9._-].*$', '<key>') | map('regex_replace', '^', 'valuesObject.application.') | list)
-         + (['valuesObject.application.vars missing'] if (gitops_live_root | length > 0 and gitops_lr_app.vars is not defined) else []) }}
+         + (['valuesObject.application.vars missing'] if (gitops_live_root | length > 0 and gitops_lr_app.vars is not defined) else [])
+         + (gitops_lr_differs if (gitops_rendered_root | default({})) | length > 0 and gitops_live_root | length > 0 else []) }}
   vars:
     gitops_lr_spec: "{{ gitops_live_root.spec | default({}) }}"
-    gitops_lr_helm: "{{ (gitops_lr_spec.source | default({})).helm | default({}) }}"
+    gitops_lr_src: "{{ gitops_lr_spec.source | default({}) }}"
+    gitops_lr_helm: "{{ gitops_lr_src.helm | default({}) }}"
     gitops_lr_vo: "{{ gitops_lr_helm.valuesObject | default({}) }}"
     gitops_lr_app: "{{ gitops_lr_vo.application | default({}) }}"
+    gitops_rr_spec: "{{ (gitops_rendered_root | default({})).spec | default({}) }}"
+    gitops_rr_src: "{{ gitops_rr_spec.source | default({}) }}"
+    gitops_lr_auto: "{{ (gitops_lr_spec.syncPolicy | default({})).automated | default({}) }}"
+    gitops_rr_auto: "{{ (gitops_rr_spec.syncPolicy | default({})).automated | default({'x': 'x'}) }}"
+    gitops_rr_vars: >-
+      {{ (((gitops_rr_src.helm | default({})).valuesObject | default({})).application | default({})).vars | default({'x': 'x'}) }}
+    gitops_lr_differs: >-
+      {{ (['differs: repoURL'] if gitops_lr_src.repoURL | default('') != gitops_rr_src.repoURL | default('x') else [])
+         + (['differs: chart'] if gitops_lr_src.chart | default('') != gitops_rr_src.chart | default('x') else [])
+         + (['differs: targetRevision'] if gitops_lr_src.targetRevision | default('') != gitops_rr_src.targetRevision | default('x') else [])
+         + (['differs: valueFiles'] if gitops_lr_helm.valueFiles | default([]) != (gitops_rr_src.helm | default({})).valueFiles | default(['x']) else [])
+         + (['differs: project'] if gitops_lr_spec.project | default('') != gitops_rr_spec.project | default('x') else [])
+         + (['differs: destination'] if gitops_lr_spec.destination | default({}) != gitops_rr_spec.destination | default({'x': 'x'}) else [])
+         + (['differs: prune'] if gitops_lr_auto != gitops_rr_auto else [])
+         + (['differs: vars'] if gitops_lr_app.vars | default({}) != gitops_rr_vars else []) }}
   no_log: true

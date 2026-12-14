@@ -1,0 +1,40 @@
+---
+# One case of the judgement of the live root Application (lsn-security M5, S6): test_case.live is the object of the cluster ({} when there is none),
+# test_case.rendered the rendered one (empty: only the shape is judged); test_case.problems is the exact list of names that must come out.
+- name: "Root shape: {{ test_case.name }}"
+  ansible.builtin.include_role:
+    name: startx.lasuite_socle.gitops
+    tasks_from: root_shape.yml
+  vars:
+    gitops_live_root: "{{ test_case.live }}"
+    gitops_rendered_root: "{{ test_case.rendered | default({}) }}"
+
+- name: "Names only: {{ test_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - gitops_live_root_problems == test_case.problems
+      - gitops_live_root_problems | to_json is not search('FAKEVALUE')
+    fail_msg: "{{ gitops_live_root_problems | to_json }}"
+    quiet: true
+
+- name: "The prune guard: {{ test_case.name }}"
+  block:
+    - name: Judge it with prune on
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: root_prune_guard.yml
+      vars:
+        gitops_root_prune: true
+    - name: It was accepted, so there was nothing to refuse
+      ansible.builtin.assert:
+        that: >-
+          gitops_live_root_problems | length == 0
+          or gitops_live_root_problems | select('match', '^differs') | list | length == gitops_live_root_problems | length
+        quiet: true
+  rescue:
+    - name: Refused, with the names, and only when the root carries more than application.vars
+      ansible.builtin.assert:
+        that:
+          - gitops_live_root_problems | length > 0
+          - "ansible_failed_result.msg is search('root_prune: false')"
+        quiet: true

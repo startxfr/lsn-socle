@@ -98,6 +98,13 @@ gitops_namespace_admin_groups: [cluster-admins, system:cluster-admins, system:ma
 # After the first sync the chart writes openshift.io/requester: "project" on every namespace it manages (charts/project, lsn-security), so the
 # requester proves nothing then. The role marks the namespaces it creates with this annotation, which a project admin cannot edit. A namespace
 # of an earlier release (requester "project", no marker) is adopted only when its name is listed in socle_gitops.namespaces_adopted.
+# What an earlier owner can leave running in an adopted namespace, as a service account of the platform.
+gitops_ns_workload_kinds:
+  - {api: apps/v1, kind: Deployment}
+  - {api: apps/v1, kind: StatefulSet}
+  - {api: apps/v1, kind: DaemonSet}
+  - {api: batch/v1, kind: CronJob}
+  - {api: batch/v1, kind: Job}
 gitops_ns_marker_key: lsn-socle.startx.fr/created-by
 gitops_ns_marker_value: lsn-socle
 gitops_ns_adopted: "{{ socle_gitops.namespaces_adopted | default([]) }}"
