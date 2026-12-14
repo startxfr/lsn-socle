@@ -230,11 +230,11 @@
       vars:
         check_apps_all_items: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/files/app-secret-names.fake.json') | from_json)['items'] }}"
 
-    - name: The four bad Applications are named, the good one is not, and no value is printed
+    - name: The five bad Applications are named, the good ones are not, and no value is printed
       ansible.builtin.assert:
         that:
           - check_app_secret.rc | int == 1
-          - check_app_secret.names | length == 4
+          - check_app_secret.names | length == 5
           - check_app_secret.names | select('search', 'ok1') | list | length == 0
           - check_app_secret.names | join(' ') is search('dockercfg.list')
           - check_app_secret.names | join(' ') is not search('FAKEPASSWORD')

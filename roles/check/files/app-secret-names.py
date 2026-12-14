@@ -2,7 +2,7 @@
 # Read-only check: no Argo CD Application may carry a secret-like value in its Helm parameters, values, valuesObject,
 # fileParameters, plugin env or jsonnet variables. Reads `oc get applications.argoproj.io -A -o json` on stdin.
 # Prints NAMES ONLY (namespace/application: where path), never a value. Exit 0 clean, 1 finding, 2 cannot run (fail closed).
-# Run with python3 -I.
+# Run with python3 -I on a host; in an execution environment whose packages live in the user site, python -E -P.
 import json, re, sys
 try:
     import yaml
@@ -15,13 +15,19 @@ SECRETISH = re.compile(r'(pass(word|wd)?|token|secret|credentials?|creds?|api[-_
 NAME_ONLY = re.compile(r'^(existingSecret|[A-Za-z0-9]*[Ss]ecret[Nn]ame|[A-Za-z0-9]*[Ss]ecretRef|name|key)$')
 NAME_PARENT = re.compile(r'([Ss]ecretRef|[Ss]ecretKeyRef|[Ss]ecret)$')
 DNS = re.compile(r'^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$')
+DATA_KEY = re.compile(r'^[-._a-zA-Z0-9]{1,253}$')   # a key of a Secret (AWS_SECRET_ACCESS_KEY, tls.key): a name, not a value
+USERINFO = re.compile(r'://[^/@\s]*@')
 
 def name_only(path, value):
     last = path[-1]
     parent = path[-2] if len(path) > 1 else ''
-    if not isinstance(value, str) or not DNS.match(value):
+    if not isinstance(value, str):
         return False
-    if last in ('name', 'key'):
+    if last == 'key' and NAME_PARENT.search(parent):
+        return bool(DATA_KEY.match(value))
+    if not DNS.match(value):
+        return False
+    if last == 'name':
         return bool(NAME_PARENT.search(parent))
     return bool(NAME_ONLY.match(last))
 
@@ -50,6 +56,8 @@ def main():
         sources = ([spec['source']] if spec.get('source') else []) + list(spec.get('sources') or [])
         out = []
         for src in sources:
+            if USERINFO.search(str(src.get('repoURL', ''))):
+                out.append('repoURL holds a user name or a password')
             h = src.get('helm') or {}
             for p in h.get('parameters') or []:
                 check_path('parameter', str(p.get('name', '')).split('.'), p.get('value'), out)
