@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Read-only check: no Argo CD Application may carry a secret-like value in its Helm parameters, values, valuesObject,
 # fileParameters, plugin env or jsonnet variables. Reads `oc get applications.argoproj.io -A -o json` on stdin.
-# Prints NAMES ONLY (namespace/application: where path), never a value. Exit 0 clean, 1 finding, 2 cannot run (fail closed).
+# v5. Prints NAMES ONLY (namespace/application: where path), never a value. Exit 0 clean, 1 finding, 2 cannot run (fail closed).
 # Run with python3 -I on a host; in an execution environment whose packages live in the user site, python -E -P.
 import json, re, sys
 try:
@@ -20,6 +20,9 @@ SAFE_SEGMENT = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,62}$|^[0-9]{1,6}$')
 DNS = re.compile(r'^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$')
 DATA_KEY = re.compile(r'^[-._a-zA-Z0-9]{1,253}$')   # a key of a Secret (AWS_SECRET_ACCESS_KEY, tls.key): a name, not a value
 USERINFO = re.compile(r'://[^/@\s]*@')
+# The shape of a credential, wherever it sits (an AWS key id under storage.ident is not under a secret-like name): AWS key ids,
+# GitHub tokens, a PEM private key.
+KEY_SHAPE = re.compile(r'(^|[^A-Z0-9])(AKIA|ASIA|ABIA|ACCA|A3T[A-Z0-9])[A-Z0-9]{16}($|[^A-Z0-9])|-----BEGIN [A-Z ]*PRIVATE KEY|(^|[^A-Za-z0-9_])(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})')
 
 def looks_random(value):
     # A name is words joined by dashes or dots; a long run of hex, or letters and digits mixed with no separator, is a token.
@@ -75,6 +78,9 @@ def walk(obj, path, count=None):
 def check_path(where, path, value, out):
     if isinstance(value, str) and USERINFO.search(value):
         out.append('%s %s (a URL with a user name or a password)' % (where, shown(path) or '<value>'))
+        return
+    if isinstance(value, str) and KEY_SHAPE.search(value):
+        out.append('%s %s (a value with the shape of a key id, token or private key)' % (where, shown(path) or '<value>'))
         return
     if any(SECRETISH.search(p) for p in path) and not name_only(path, value):
         out.append('%s %s' % (where, shown(path)))

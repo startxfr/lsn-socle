@@ -281,9 +281,9 @@
         checksum_algorithm: sha256
       register: test_script
 
-    - name: Its sha256 is the pinned one (lsn-security v4)
+    - name: Its sha256 is the pinned one (lsn-security v5)
       ansible.builtin.assert:
-        that: test_script.stat.checksum == 'ea9e83eef1dc1ea73b082977eac136ca87f3b22b9742fa93cdebe24cd71372d2'
+        that: test_script.stat.checksum == 'a133c29f24bbea85844f55cdc54c9bf5055085d039d9df75701c060fa90fea3d'
         fail_msg: "app-secret-names.py is not the version that lsn-security reviewed: {{ test_script.stat.checksum }}"
         quiet: true
 
@@ -300,4 +300,39 @@
         that:
           - check_app_secret.rc | int == 2
           - check_app_secret.error is search('not served')
+        quiet: true
+
+    # A credential by its shape, under a name that says nothing (lsn-security v5). The values are built here, so that no key id, token or
+    # private key is committed (a key id has no bypass in the guard of the repository).
+    - name: Key-shaped values under harmless names
+      ansible.builtin.set_fact:
+        test_shaped:
+          - {name: aws-key-id, path: {storage: {ident: "{{ 'AK' ~ 'IA' ~ 'ABCDEFGHIJKLMNOP' }}"}}}
+          - {name: github-token, path: {cfg: {user: "{{ 'gh' ~ 'p_' ~ 'a' * 36 }}"}}}
+          - {name: private-key, path: {tls: {material: "{{ '-----BEGIN ' ~ 'RSA PRIVATE KEY-----' }}"}}}
+          - {name: lookalike, path: {release: {name: 'AKIAN-release-2027'}}}
+      no_log: true
+
+    - name: Run the script on each of them
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -E, -P, "{{ playbook_dir }}/../../roles/check/files/app-secret-names.py"]
+        stdin: "{{ {'items': [{'metadata': {'namespace': 'n', 'name': item.name}, 'spec': {'source': {'helm': {'valuesObject': item.path}}}}]} | to_json }}"
+      loop: "{{ test_shaped }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: test_shaped_run
+      failed_when: false
+      changed_when: false
+      no_log: true
+
+    - name: The three shapes are named by path, the lookalike is clean, and no value is printed
+      ansible.builtin.assert:
+        that:
+          - test_shaped_run.results[0].rc == 1
+          - test_shaped_run.results[1].rc == 1
+          - test_shaped_run.results[2].rc == 1
+          - test_shaped_run.results[3].rc == 0
+          - test_shaped_run.results | map(attribute='stdout') | join(' ') is not search('ABCDEFGH')
+          - test_shaped_run.results | map(attribute='stdout') | join(' ') is not search('BEGIN')
+          - test_shaped_run.results[0].stdout is search('storage.ident')
         quiet: true
