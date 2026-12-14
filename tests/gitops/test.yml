@@ -56,6 +56,7 @@
           - test_root.spec.source.helm.valueFiles == ['values-aoa-lasuite.yaml']
           - test_root.spec.source.repoURL == 'https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable'
           - test_root.spec.source.helm.valuesObject.application.vars.extraVar == 'example-value'
+          - test_root.spec.source.helm.valuesObject.application.vars.operatorNamespace is not defined
           - test_root.spec.source.helm.valuesObject.keys() | list == ['application']
           - test_root.spec.source.helm.valuesObject.application.keys() | list == ['vars']
           - test_root.spec.source.helm.keys() | sort | list == ['valueFiles', 'valuesObject']
@@ -305,6 +306,10 @@
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'n': 3}}) }}"
           msg: a flat map of strings
+        - name: the namespace of lsn-operator is the one of the Suite
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'operator_namespace': 'lasuite-dev-allinone'}) }}"
+          msg: must be two different names
         - name: an unknown CloudNativePG catalog
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'cnpg_source': 'my-catalog'}) }}"

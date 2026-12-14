@@ -44,10 +44,13 @@
       - gitops_suite_namespace is match('^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$')
       - gitops_platform_namespace != gitops_suite_namespace
       - gitops_argocd_namespace not in [gitops_platform_namespace, gitops_suite_namespace]
+      - gitops_operator_lasuite_namespace not in [gitops_platform_namespace, gitops_suite_namespace, gitops_argocd_namespace]
+      - gitops_operator_lasuite_namespace is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
     fail_msg: >-
       socle_gitops.cnpg_source must be certified-operators or community-operators (got {{ gitops_cnpg_source }});
       platform_namespace and suite_namespace must be two different names that start with lasuite- (got
-      {{ gitops_platform_namespace }} and {{ gitops_suite_namespace }}), and neither may be the Argo CD namespace.
+      {{ gitops_platform_namespace }} and {{ gitops_suite_namespace }}), and neither may be the Argo CD namespace or the namespace of
+      lsn-operator ({{ gitops_operator_lasuite_namespace }}).
     quiet: true
 
 # The values of the root Application are application.vars and nothing else (lsn-security, helm E1 v6): a valuesObject merges into

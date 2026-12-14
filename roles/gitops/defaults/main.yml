@@ -90,10 +90,11 @@ gitops_s3_secret_name: "{{ socle_gitops.s3_secret_name | default('lasuite-s3') }
 gitops_apps_domain: "{{ socle_gitops.domain | default('apps.' ~ gitops_cluster ~ '.' ~ (socle_dns.base_domain | default('example.invalid'))) }}"
 # CloudNativePG: the certified build on OpenShift, the community one on OKD.
 # Who may have created a namespace that Argo CD manages (the annotation openshift.io/requester); empty requester is always accepted.
-# The namespace of lsn-operator (helm E1 v6 moves it to an openshift-* namespace, which self-provisioners cannot request): empty =
-# not checked and not passed to the chart, which then uses its own default.
+# The namespace of lsn-operator is the fixed literal lasuite-operator (user decision 2026-12-13, "A + admin pre-creation"): this role
+# creates it as an administrator before the root Application, and the preflight checks its requester like the two others. It is
+# not a variable of the chart (E1 v7 removes it from application.vars and refuses it), so it is never passed.
 gitops_namespace_admins: "{{ socle_gitops.namespace_admins | default(['kube:admin', 'system:admin']) }}"
-gitops_operator_lasuite_namespace: "{{ socle_gitops.operator_namespace | default('') }}"
+gitops_operator_lasuite_namespace: "{{ socle_gitops.operator_namespace | default('lasuite-operator') }}"
 gitops_ns_targets: >-
   {{ [gitops_platform_namespace, gitops_suite_namespace]
      + ([gitops_operator_lasuite_namespace] if gitops_operator_lasuite_namespace | length > 0 else []) }}
@@ -111,8 +112,7 @@ gitops_root_vars: >-
   {{ {'domain': gitops_apps_domain, 'platformNamespace': gitops_platform_namespace,
       'suiteNamespace': gitops_suite_namespace, 'platformName': gitops_platform_name,
       's3SecretName': gitops_s3_secret_name, 'cnpgSource': gitops_cnpg_source,
-      's3Endpoint': gitops_s3_endpoint, 's3Region': gitops_s3_region, 'bucketPrefix': gitops_bucket_prefix,
-      'operatorNamespace': gitops_operator_lasuite_namespace}
+      's3Endpoint': gitops_s3_endpoint, 's3Region': gitops_s3_region, 'bucketPrefix': gitops_bucket_prefix}
      | dict2items | rejectattr('value', 'equalto', '') | items2dict
      | combine({'argocdNamespace': gitops_argocd_namespace}) }}
 # More root values, merged over application.vars.

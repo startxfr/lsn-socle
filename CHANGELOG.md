@@ -12,7 +12,8 @@ it is written by hand until git-cliff is configured, with the first release.
   `helm.parameters`, so no key can rewrite the AppProject of the Suite. `socle_gitops.root_values` is now a flat map of strings merged into
   `application.vars` (a nested value or a number is refused). `apply` also refuses, before it writes anything, a platform, Suite or operator
   namespace that another user made (`openshift.io/requester` not empty and not in `socle_gitops.namespace_admins`, default `kube:admin` and
-  `system:admin`); new `socle_gitops.operator_namespace` (empty: not checked, not passed). Tests, and the secret-name check of the role `check` runs on the
+  `system:admin`); the namespace of `lsn-operator` is the fixed `lasuite-operator` (user decision of 2026-12-13): checked like the others, created by `apply` as the administrator before the root
+  Application, never passed to the chart (`socle_gitops.operator_namespace` can name another one). Tests, and the secret-name check of the role `check` runs on the
   generated root.
 - Role `check` (lsn-security, 2026-12-13): at scope `day2`, no Argo CD Application of any namespace may carry a secret-like name in its Helm parameters, values,
   `valuesObject`, plugin env or jsonnet variables (`FAIL`; names only, never a value; the Applications stay in memory). `files/app-secret-names.py` is

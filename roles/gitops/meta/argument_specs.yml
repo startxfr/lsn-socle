@@ -43,7 +43,9 @@ argument_specs:
         description: "Users who may have created a namespace that Argo CD manages (openshift.io/requester); default kube:admin and system:admin."
       gitops_operator_lasuite_namespace:
         type: str
-        description: "Namespace of lsn-operator (C(socle_gitops.operator_namespace)); empty means not checked and not passed to the chart."
+        description: >-
+          Namespace of lsn-operator (C(socle_gitops.operator_namespace)); default lasuite-operator, checked and created
+          as the administrator, never passed to the chart.
       gitops_root_values:
         type: dict
         description: >-
