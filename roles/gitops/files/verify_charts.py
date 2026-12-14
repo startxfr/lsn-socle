@@ -67,7 +67,15 @@ def main(key_file, fingerprint, root_file, work, *extra):
     keyring = make_keyring(key_file, fingerprint, work)
     with open(root_file, encoding='utf-8') as handle:
         root = yaml.safe_load(handle)
-    src = root['spec']['source']
+    # The precondition of the chart (lsn-security, helm E1 v7): the root Application has one source, and its helm block holds
+    # valueFiles and a valuesObject of application.vars only, no parameters. Anything else could rewrite the AppProject.
+    spec = root['spec']
+    helm_block = (spec.get('source') or {}).get('helm') or {}
+    values_object = helm_block.get('valuesObject') or {}
+    if ('sources' in spec or set(helm_block) - {'valueFiles', 'valuesObject'} or list(values_object) != ['application']
+            or list(values_object['application']) != ['vars']):
+        raise Refused('the root Application must have one source, no helm parameters, and a valuesObject of application.vars only')
+    src = spec['source']
     verified = []
 
     root_archive = pull_verified(src['chart'], src['targetRevision'], src['repoURL'], keyring, fingerprint, work)

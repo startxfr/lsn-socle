@@ -1,0 +1,10 @@
+---
+# One key that the role sets from socle_gitops, put in root_values: it must be refused (lsn-security M1).
+- name: "Root values that set {{ test_key }}"
+  ansible.builtin.include_tasks: refused.yml
+  vars:
+    test_case:
+      name: "root_values sets {{ test_key }}"
+      vars:
+        socle_gitops: "{{ test_socle_gitops | combine({'root_values': {test_key: 'x'}}) }}"
+      msg: none of the keys that the role sets

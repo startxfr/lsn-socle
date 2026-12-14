@@ -209,3 +209,26 @@
         fail_msg: >-
           Not covered: {{ test_coverage.uncovered }}; managed-by namespaces: {{ test_coverage.managed_by }}; SCC: {{ test_coverage.scc }}.
           Extend gitops_rights_cluster or gitops_rights_namespaced (ADR-0009), or have the namespace labelled managed-by.
+
+    # lsn-security M2: every namespace that a child Application deploys into is either an openshift-* or kube-* one (a self-provisioner
+    # cannot request those), the Argo CD namespace, one of the three of La Suite, or in gitops_ns_cluster_operators: created as the
+    # administrator and requester-checked by `apply`. A destination that nobody covers fails closed.
+    - name: Load the namespaces that the role covers
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../../roles/gitops/defaults/main.yml"
+        name: test_role
+
+    - name: Every destination of the root is covered by the namespace checks of the role
+      vars:
+        test_coverage: "{{ test_coverage_run.stdout | from_json }}"
+        test_covered: "{{ ['lasuite-dev', 'lasuite-dev-allinone', 'lasuite-operator'] + test_role.gitops_ns_cluster_operators }}"
+        test_dest_open: >-
+          {{ test_coverage.destinations | reject('match', '^(openshift|kube)-') | reject('equalto', 'openshift-gitops')
+             | difference(test_covered) | list }}
+      ansible.builtin.assert:
+        that:
+          - test_dest_open == []
+          - test_coverage.managed_by | difference(test_covered) | list == []
+        fail_msg: >-
+          Destinations that the namespace checks of the role do not cover: {{ test_dest_open }}. Add them to gitops_ns_cluster_operators
+          (roles/gitops/defaults/main.yml). All destinations of the root: {{ test_coverage.destinations }}.

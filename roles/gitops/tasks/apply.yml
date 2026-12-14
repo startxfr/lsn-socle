@@ -14,6 +14,27 @@
 - name: Check the namespaces before anything is written
   ansible.builtin.include_tasks: namespace_check.yml
 
+# Every namespace that Argo CD will manage is created here, as the administrator that runs this step, before any wait and any Secret: the
+# three of La Suite, those of the cluster-wide operators that the root deploys, and those of the Secrets. Argo CD then adopts namespaces that an
+# administrator made, and a name cannot be taken later (lsn-security M2, M3). The creation merges into an object that already exists, so the check
+# runs again right after it, before anything else is written: a project that a user made between the first check and this step is refused there.
+- name: Create the namespaces as the administrator, the platform one labelled as the chart and lsn-operator do
+  kubernetes.core.k8s:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ item }}"
+        labels: >-
+          {{ {'lasuite.startx.fr/platform': gitops_platform_name}
+             if (item == gitops_platform_namespace and gitops_platform_name | length > 0) else {} }}
+  loop: "{{ gitops_ns_targets }}"
+
+- name: Check the namespaces again right after their creation
+  ansible.builtin.include_tasks: namespace_check.yml
+
 - name: Look for a GitOps operator Subscription already on the cluster
   kubernetes.core.k8s_info:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
@@ -149,24 +170,6 @@
   retries: "{{ gitops_wait_retries }}"
   delay: "{{ gitops_wait_delay }}"
 
-# The three namespaces of La Suite (lsn-operator, platform, Suite) are created here, as the administrator that runs this step and before
-# the root Application, so that nobody can make them first and be admin in them: Argo CD then adopts namespaces that an administrator
-# made, and a name that exists cannot be taken later (lsn-security, helm E1 v7). The check above found that they did not exist or had
-# no foreign requester.
-- name: Create the namespaces of the Secrets and of La Suite, the platform one labelled as the chart and lsn-operator do
-  kubernetes.core.k8s:
-    kubeconfig: "{{ gitops_kubeconfig_path }}"
-    state: present
-    definition:
-      apiVersion: v1
-      kind: Namespace
-      metadata:
-        name: "{{ item }}"
-        labels: >-
-          {{ {'lasuite.startx.fr/platform': gitops_platform_name}
-             if (item == gitops_platform_namespace and gitops_platform_name | length > 0) else {} }}
-  loop: "{{ (gitops_secrets | map(attribute='namespace') | list + gitops_ns_targets) | unique | list }}"
-
 - name: Create the Secrets that Argo CD must not carry, from local files
   ansible.builtin.include_tasks: secret.yml
   loop: "{{ gitops_secrets }}"
@@ -179,12 +182,71 @@
   ansible.builtin.include_tasks: namespace_check.yml
 
 # Before the root: an Application whose first syncs are refused stays Failed after its retries (ADR-0009).
-- name: Apply the rights Argo CD needs for La Suite, then the AppProject and the root Application
+- name: Apply the rights Argo CD needs for La Suite, then the AppProject
   kubernetes.core.k8s:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
     state: present
     src: "{{ gitops_output_path }}/gitops/{{ item }}.yaml"
-  loop: [argocd-rights, appproject, root-application]
+  loop: [argocd-rights, appproject]
+
+# The root is replaced, not merged: a merge patch on a custom resource keeps the old keys of its valuesObject (lsn-security M5). A root of an
+# earlier release that carries more than application.vars is read first (names only): replacing it changes what the chart renders, and a root
+# that prunes would delete what the old values rendered, a child with its finalizer cascading to the Suite.
+- name: Read the root Application of the cluster, if there is one
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: argoproj.io/v1alpha1
+    kind: Application
+    name: "{{ gitops_root_name }}"
+    namespace: "{{ gitops_argocd_namespace }}"
+  register: gitops_root_before
+  no_log: true
+
+- name: Judge its shape
+  ansible.builtin.include_tasks: root_shape.yml
+  vars:
+    gitops_live_root: "{{ (gitops_root_before.resources | default([]) + [{}]) | first }}"
+
+- name: Refuse to replace a root that carries other values while it prunes
+  ansible.builtin.assert:
+    that: gitops_live_root_problems | length == 0 or not (gitops_root_prune | bool)
+    fail_msg: >-
+      The root Application {{ gitops_root_name }} of the cluster carries more than application.vars ({{ gitops_live_root_problems | join(', ') }}).
+      Replacing it changes what the chart renders, and with prune on Argo CD deletes what the old values rendered. Run this step once with
+      socle_gitops.root_prune: false, read what Argo CD shows as OutOfSync, then run it again with prune.
+    quiet: true
+
+- name: Replace the root Application
+  kubernetes.core.k8s:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    state: present
+    force: true
+    src: "{{ gitops_output_path }}/gitops/root-application.yaml"
+
+- name: Read the root Application as it is now
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: argoproj.io/v1alpha1
+    kind: Application
+    name: "{{ gitops_root_name }}"
+    namespace: "{{ gitops_argocd_namespace }}"
+  register: gitops_root_after
+  no_log: true
+
+- name: Judge its shape again
+  ansible.builtin.include_tasks: root_shape.yml
+  vars:
+    gitops_live_root: "{{ (gitops_root_after.resources | default([]) + [{}]) | first }}"
+
+- name: The root Application holds application.vars and nothing else
+  ansible.builtin.assert:
+    that:
+      - gitops_root_after.resources | default([]) | length == 1
+      - gitops_live_root_problems | length == 0
+    fail_msg: >-
+      The root Application {{ gitops_root_name }} is not what was written: {{ gitops_live_root_problems | join(', ') or 'it is missing' }}.
+      It must carry spec.source.helm.valuesObject.application.vars and nothing else.
+    quiet: true
 
 # Done: Healthy, and Synced or OutOfSync after a successful last sync (vars/main.yml).
 - name: Wait for the Applications
@@ -197,6 +259,7 @@
         namespace: "{{ gitops_argocd_namespace }}"
       register: gitops_apps
       until: gitops_app_list | length > 0 and gitops_apps_pending | length == 0
+      no_log: true # the Applications hold their values: a failed read must not print them
       retries: "{{ gitops_wait_retries }}"
       delay: "{{ gitops_wait_delay }}"
   rescue:

@@ -56,12 +56,14 @@ def main(root_file, work, rights_file):
     namespaced = {(r['namespace'], r['group'], res) for r in rights['namespaced'] for res in r['resources']}
 
     objects = []  # {group, kind, namespace (None: cluster-scoped), doc}
+    destinations = set()  # the namespace of every child Application and of every namespaced object it renders
     with open(root_file, encoding='utf-8') as handle:
         root_docs = list(yaml.safe_load_all(handle))
     for app in root_docs:
         if not app or app.get('kind') != 'Application':
             continue
         src, dest = app['spec']['source'], app['spec']['destination']['namespace']
+        destinations.add(dest)
         tgz = os.path.join(work, f"{src['chart']}-{src['targetRevision']}.tgz")
         if not os.path.exists(tgz):
             helm('pull', src['chart'], '--version', src['targetRevision'], '--repo', src['repoURL'], '-d', work)
@@ -81,6 +83,8 @@ def main(root_file, work, rights_file):
                 ns = dest
             if kind in CLUSTER_KINDS:
                 ns = None
+            if ns is not None:
+                destinations.add(ns)
             objects.append({'group': group, 'kind': kind, 'namespace': ns, 'doc': doc})
 
     managed = sorted({o['doc']['metadata']['name'] for o in objects if o['kind'] == 'Namespace'
@@ -102,7 +106,8 @@ def main(root_file, work, rights_file):
     scc = {o['doc']['metadata']['name']: {'volumes_sorted': o['doc'].get('volumes') == sorted(o['doc'].get('volumes') or []),
                                           'userNamespaceLevel': o['doc'].get('userNamespaceLevel')}
            for o in objects if o['kind'] == 'SecurityContextConstraints'}
-    print(json.dumps({'objects': len(objects), 'managed_by': managed, 'uncovered': sorted(uncovered), 'scc': scc}))
+    print(json.dumps({'objects': len(objects), 'managed_by': managed, 'uncovered': sorted(uncovered), 'scc': scc,
+                      'destinations': sorted(destinations)}))
 
 
 if __name__ == '__main__':

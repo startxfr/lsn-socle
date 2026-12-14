@@ -201,6 +201,47 @@
         loop_var: test_case
         label: "{{ test_case.name }}"
 
+    # Every key that the role sets from socle_gitops is refused in root_values: it would bypass every check (lsn-security M1).
+    - name: Root values that set a key of the role
+      ansible.builtin.include_tasks: reserved-case.yml
+      loop: [domain, platformNamespace, suiteNamespace, platformName, s3SecretName, cnpgSource, s3Endpoint, s3Region, bucketPrefix,
+             argocdNamespace, operatorNamespace]
+      loop_control:
+        loop_var: test_key
+
+    # The order of apply.yml and what each task covers, parsed (not a substring): the namespaces are created and checked before any
+    # wait and any Secret, and checked again right before the root, which is replaced and measured (lsn-security M3, M5).
+    - name: The tasks of apply.yml, in order
+      vars:
+        test_tasks: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/apply.yml') | from_yaml }}"
+        test_names: "{{ test_tasks | map(attribute='name') | list }}"
+        test_create: "{{ test_tasks | selectattr('name', 'match', '^Create the namespaces as the administrator') | first }}"
+        test_check_text: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/namespace_check.yml') }}"
+        test_i_check1: "{{ test_names.index('Check the namespaces before anything is written') }}"  # noqa: jinja[invalid]
+        test_i_create: "{{ test_names.index(test_create.name) }}"  # noqa: jinja[invalid]
+        test_i_check2: "{{ test_names.index('Check the namespaces again right after their creation') }}"  # noqa: jinja[invalid]
+        test_pass1: "{{ test_names | select('match', '^Pass 1, the operator') | first }}"
+        test_i_pass1: "{{ test_names.index(test_pass1) }}"  # noqa: jinja[invalid]
+        test_i_secrets: "{{ test_names.index('Create the Secrets that Argo CD must not carry, from local files') }}"  # noqa: jinja[invalid]
+        test_i_check3: "{{ test_names.index('Check the namespaces again, immediately before the root Application') }}"  # noqa: jinja[invalid]
+        test_i_root: "{{ test_names.index('Replace the root Application') }}"  # noqa: jinja[invalid]
+        test_replace: "{{ test_tasks | selectattr('name', 'equalto', 'Replace the root Application') | first }}"
+      ansible.builtin.assert:
+        that:
+          - test_i_check1 < test_i_create
+          - test_i_create < test_i_check2
+          - test_i_check2 < test_i_secrets
+          - test_i_check2 < test_i_pass1
+          - test_i_secrets < test_i_check3
+          - test_i_check3 < test_i_root
+          - "'gitops_ns_targets' in test_create.loop"
+          - test_create['kubernetes.core.k8s'].state == 'present'
+          - test_replace['kubernetes.core.k8s'].force is true
+          - test_names | select('match', '^The root Application holds application.vars and nothing else') | list | length == 1
+          - "'| flatten' in test_check_text"
+        fail_msg: "apply.yml is not in the order that keeps the namespaces from being squatted: {{ test_names | to_json }}"
+        quiet: true
+
     - name: Takeover of the Argo CD instance that the operator creates
       ansible.builtin.include_tasks: takeover-case.yml
       loop:
@@ -306,10 +347,54 @@
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'n': 3}}) }}"
           msg: a flat map of strings
-        - name: the namespace of lsn-operator is the one of the Suite
+        - name: the Suite in the namespace of lsn-operator
           vars:
-            socle_gitops: "{{ test_socle_gitops | combine({'operator_namespace': 'lasuite-dev-allinone'}) }}"
+            socle_gitops: "{{ test_socle_gitops | combine({'suite_namespace': 'lasuite-operator'}) }}"
           msg: must be two different names
+        - name: a Suite namespace outside lasuite-*
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'suite_namespace': 'team-x'}) }}"
+          msg: must be two different names
+        - name: a Suite namespace that is too long
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'suite_namespace': 'lasuite-' ~ 'a' * 60}) }}"
+          msg: must be two different names
+        - name: a platform namespace that is too long
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'platform_namespace': 'lasuite-' ~ 'a' * 60}) }}"
+          msg: must be two different names
+        - name: administrators given as a string (a substring test)
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'namespace_admins': 'kube:admin'}) }}"
+          msg: is a list of user names
+        - name: a platform name with a line break (it injected helm parameters into the children)
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'suiteplatform': {'name': 'dev\nglobal.x: y'}}) }}"
+          msg: printable ASCII
+        - name: an S3 endpoint with a line break at its end
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://s3.example.invalid\n'}) }}"
+          msg: must be https
+        - name: an S3 endpoint with a path
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://s3.example.invalid/bucket'}) }}"
+          msg: must be https
+        - name: an S3 endpoint that is a hex host
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://0x7f000001'}) }}"
+          msg: must be https
+        - name: an S3 endpoint with a port above 65535
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://s3.example.invalid:99999'}) }}"
+          msg: must be https
+        - name: a root chart version that adds a key to the manifest
+          vars:
+            gitops_root_chart_version: "1.0.0\nsources: [x]"
+          msg: an exact version
+        - name: a repository that adds a key to the manifest
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'chart_repo_url': 'https://h.example.invalid/x\nsources: [x]'}) }}"
+          msg: an https repository
         - name: an unknown CloudNativePG catalog
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'cnpg_source': 'my-catalog'}) }}"
@@ -384,11 +469,4 @@
           - "test_apply | regex_findall('^    chart_repo_url[:]', multiline=True) | length == 0"
           - "test_apply | regex_findall('^    chart_version[:]', multiline=True) | length == 0"
           - "'helm_pull' not in test_apply"
-          # The requester check runs before anything is written and again right before the root Application, after the three
-          # namespaces were created as the administrator (lsn-security, helm E1 v7).
-          - "test_apply | regex_findall('include_tasks: namespace_check[.]yml') | length == 2"
-          - "test_apply.index('namespace_check.yml') < test_apply.index('Pass 1, the operator')"
-          - "test_apply.index('Create the namespaces of the Secrets and of La Suite') < test_apply.rindex('namespace_check.yml')"
-          - "test_apply.rindex('namespace_check.yml') < test_apply.index('[argocd-rights, appproject, root-application]')"
-          - "'+ gitops_ns_targets' in test_apply"
         fail_msg: the Helm tasks of apply.yml must install gitops_verified_chart and name no repository

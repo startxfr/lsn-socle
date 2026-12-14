@@ -3,7 +3,8 @@
 # must have been created by an administrator. A namespace made by a self-provisioner (a `oc new-project`) carries their name in the
 # annotation openshift.io/requester and makes them admin there; Argo CD would then adopt it with their rights inside. A namespace
 # made by an administrator, or by Argo CD itself (CreateNamespace), has no requester. The administrators that are accepted are
-# gitops_namespace_admins. Expects gitops_ns_found: the Namespace objects that exist among gitops_ns_targets.
+# gitops_namespace_admins (a list: a string would make the test a substring test).
+# Expects gitops_ns_found: the Namespace objects that exist among gitops_ns_targets.
 - name: Start with no squatted namespace
   ansible.builtin.set_fact:
     gitops_ns_squatted: []
@@ -25,5 +26,7 @@
     fail_msg: >-
       Refused before anything is applied: {{ gitops_ns_squatted | join(', ') }} already exist and were made by a user who is not in
       socle_gitops.namespace_admins ({{ gitops_namespace_admins | join(', ') }}). Whoever made a namespace is admin in it, and Argo CD
-      would adopt it with their rights inside. Delete it, or let an administrator create it again (no requester), then run this step again.
+      would adopt it with their rights inside. If the requester is an administrator, add that user to socle_gitops.namespace_admins and run this step again.
+      Delete a namespace only if it holds no data (it may be an IdP administrator's or a user's work); an administrator can also create it
+      again (no requester) before this step runs.
     quiet: true

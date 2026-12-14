@@ -90,14 +90,21 @@ gitops_s3_secret_name: "{{ socle_gitops.s3_secret_name | default('lasuite-s3') }
 gitops_apps_domain: "{{ socle_gitops.domain | default('apps.' ~ gitops_cluster ~ '.' ~ (socle_dns.base_domain | default('example.invalid'))) }}"
 # CloudNativePG: the certified build on OpenShift, the community one on OKD.
 # Who may have created a namespace that Argo CD manages (the annotation openshift.io/requester); empty requester is always accepted.
-# The namespace of lsn-operator is the fixed literal lasuite-operator (user decision 2026-12-13, "A + admin pre-creation"): this role
-# creates it as an administrator before the root Application, and the preflight checks its requester like the two others. It is
-# not a variable of the chart (E1 v7 removes it from application.vars and refuses it), so it is never passed.
+# The namespace of lsn-operator is the fixed literal lasuite-operator (user decision 2026-12-13, "A + admin pre-creation"), not a
+# setting: this role creates it as an administrator before the root Application, and the preflight checks its requester like the others.
+# It is not a variable of the chart (E1 v7 removes it from application.vars and refuses it), so it is never passed.
 gitops_namespace_admins: "{{ socle_gitops.namespace_admins | default(['kube:admin', 'system:admin']) }}"
-gitops_operator_lasuite_namespace: "{{ socle_gitops.operator_namespace | default('lasuite-operator') }}"
+gitops_operator_lasuite_namespace: lasuite-operator
+# The namespaces of the cluster-wide operators that the root deploys (AllNamespaces operators with OLM ClusterRoles). None is an
+# openshift-* or kube-* namespace, so a self-provisioner can make one first: they are created as the administrator and checked too
+# (lsn-security M2). make test-gitops-chart renders the root and fails when a destination of a child Application is neither here nor
+# an openshift-* or kube-* namespace nor one of the three above.
+gitops_ns_cluster_operators: [opensearch-operator, rhcertmanager-operator, default-cloudnativedb]
+# Every namespace that Argo CD will manage and that is checked and created as the administrator, the namespaces of the Secrets
+# of socle_gitops.secrets included (they were created but never checked).
 gitops_ns_targets: >-
-  {{ [gitops_platform_namespace, gitops_suite_namespace]
-     + ([gitops_operator_lasuite_namespace] if gitops_operator_lasuite_namespace | length > 0 else []) }}
+  {{ ([gitops_platform_namespace, gitops_suite_namespace, gitops_operator_lasuite_namespace]
+      + gitops_ns_cluster_operators + (gitops_secrets | map(attribute='namespace') | list)) | unique | list }}
 gitops_cnpg_source: >-
   {{ socle_gitops.cnpg_source | default('community-operators'
      if (socle_openshift.distribution | default('ocp')) == 'okd' else 'certified-operators') }}
@@ -108,6 +115,12 @@ gitops_s3_endpoint: "{{ socle_gitops.s3_endpoint | default(('https://s3.' ~ gito
 gitops_bucket_prefix: >-
   {{ socle_gitops.bucket_prefix | default((socle_suite_s3.sets | default({})).values()
      | map(attribute='bucket_prefix') | first | default('')) }}
+# The keys that the role sets from socle_gitops itself: root_values may not set them again (lsn-security M1).
+# The S3 endpoint of the chart (helm-hachley, E1 v6): https, a host name whose last label starts with a letter, an optional port.
+gitops_s3_endpoint_pattern: "^https://([A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?[.])*\
+  [A-Za-z]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?(:[1-9][0-9]{0,4})?$"
+gitops_root_reserved_keys: [domain, platformNamespace, suiteNamespace, platformName, s3SecretName, cnpgSource, s3Endpoint, s3Region,
+                            bucketPrefix, argocdNamespace, operatorNamespace]
 gitops_root_vars: >-
   {{ {'domain': gitops_apps_domain, 'platformNamespace': gitops_platform_namespace,
       'suiteNamespace': gitops_suite_namespace, 'platformName': gitops_platform_name,
@@ -115,9 +128,10 @@ gitops_root_vars: >-
       's3Endpoint': gitops_s3_endpoint, 's3Region': gitops_s3_region, 'bucketPrefix': gitops_bucket_prefix}
      | dict2items | rejectattr('value', 'equalto', '') | items2dict
      | combine({'argocdNamespace': gitops_argocd_namespace}) }}
-# More root values, merged over application.vars.
+# More application.vars of the root (none of the reserved keys), then everything that is written into the root: the value that is checked.
 gitops_root_values: "{{ socle_gitops.root_values | default({}) }}"
-gitops_root_prune: true
+gitops_root_vars_final: "{{ gitops_root_vars | combine(gitops_root_values) }}"
+gitops_root_prune: "{{ socle_gitops.root_prune | default(true) | bool }}"
 
 # The writes the Argo CD application controller needs for La Suite and that the default ClusterRole of
 # OpenShift GitOps 1.22 does not grant (ADR-0009). Applied before the root Application; namespaced kinds

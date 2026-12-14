@@ -1,0 +1,22 @@
+---
+# Judges the shape of the root Application as the cluster holds it (gitops_live_root, {} when there is none) and sets
+# gitops_live_root_problems: the NAMES of what breaks the rule that it carries application.vars and nothing else (lsn-security M5).
+# A merge patch keeps the old keys of a root that an earlier release wrote, so the live object is read and measured, not trusted.
+# Values are never read into the result, and a key that is not a plain name is shown as <key> (a map key can be a credential).
+- name: Judge the shape of the root Application
+  ansible.builtin.set_fact:
+    gitops_live_root_problems: >-
+      {{ (['spec.sources'] if 'sources' in gitops_lr_spec else [])
+         + (gitops_lr_helm.keys() | list | difference(['valueFiles', 'valuesObject'])
+            | map('regex_replace', '^.*[^A-Za-z0-9._-].*$', '<key>') | map('regex_replace', '^', 'helm.') | list)
+         + (gitops_lr_vo.keys() | list | difference(['application'])
+            | map('regex_replace', '^.*[^A-Za-z0-9._-].*$', '<key>') | map('regex_replace', '^', 'valuesObject.') | list)
+         + (gitops_lr_app.keys() | list | difference(['vars'])
+            | map('regex_replace', '^.*[^A-Za-z0-9._-].*$', '<key>') | map('regex_replace', '^', 'valuesObject.application.') | list)
+         + (['valuesObject.application.vars missing'] if (gitops_live_root | length > 0 and gitops_lr_app.vars is not defined) else []) }}
+  vars:
+    gitops_lr_spec: "{{ gitops_live_root.spec | default({}) }}"
+    gitops_lr_helm: "{{ (gitops_lr_spec.source | default({})).helm | default({}) }}"
+    gitops_lr_vo: "{{ gitops_lr_helm.valuesObject | default({}) }}"
+    gitops_lr_app: "{{ gitops_lr_vo.application | default({}) }}"
+  no_log: true

@@ -18,54 +18,108 @@
       and each secret needs name, namespace and env_file.
     quiet: true
 
-# The chart cluster-argocd takes s3Endpoint only as an https URL with a host name. Refused here, before the chart
-# sees it, so that the error names the setting and nothing is rendered or applied (lsn-main, helm E1 v5).
-# An empty value is not passed to the chart, so it is allowed here.
-- name: Refuse an S3 endpoint that is not https with a host name
+# Everything that reaches the chart or the cluster is checked on its final value, with the end of the string anchored: a regular
+# expression with $ accepts a trailing newline, so each check also asks that the value is its own trim (lsn-security, helm E1 v7).
+# The values are short names and addresses, never secrets, so a refusal may print them.
+
+# helm-hachley's rule of the chart (E1 v6, provisional until its reviews end), stricter here: no path, the last label starts with a
+# letter, a port of 65535 at most, 253 characters at most. A hex host such as 0x7f000001 and a port of 99999 are refused.
+- name: Refuse an S3 endpoint that the chart refuses
   ansible.builtin.assert:
     that:
       - >-
         gitops_s3_endpoint | length == 0
-        or (gitops_s3_endpoint is match('^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?/?$')
-            and gitops_s3_endpoint is not match('^https://[0-9.]+(:[0-9]{1,5})?/?$'))
+        or (gitops_s3_endpoint | length <= 253 and gitops_s3_endpoint == (gitops_s3_endpoint | trim)
+            and gitops_s3_endpoint is match(gitops_s3_endpoint_pattern)
+            and ((gitops_s3_endpoint | regex_findall(':([0-9]+)$') | first | default('1')) | int) <= 65535)
     fail_msg: >-
-      socle_gitops.s3_endpoint must be https://<host name>[:<port>] (no http, no IP address, no user, no path):
+      socle_gitops.s3_endpoint must be https://<host name>[:<port>] (no http, no IP address or hex host, no user, no path, a port up to 65535):
       the chart cluster-argocd refuses anything else. The value is not printed: it may hold a password.
     quiet: true
 
-# The chart cluster-argocd (helm E1 v6, provisional until its reviews end) takes the CloudNativePG catalog from two names, and
-# the namespaces of the stack must differ and fit the pattern of the AppProject of the Suite (lasuite-*). Refused here, with
-# the name of the setting, before the render. The values are short names that are not secrets, so they are printed.
+# The role sets these keys of application.vars from its own checked variables. root_values may not set them again: it would
+# bypass every check below (lsn-security M1).
+- name: Refuse root values that are not flat strings, or that set a key of the role
+  ansible.builtin.assert:
+    that:
+      - gitops_root_values is mapping
+      - gitops_root_values | dict2items | rejectattr('value', 'string') | list | length == 0
+      - gitops_root_values.keys() | list | intersect(gitops_root_reserved_keys) | length == 0
+    fail_msg: >-
+      socle_gitops.root_values are extra application.vars of the root chart, a flat map of strings (quote a number), and none of the
+      keys that the role sets from socle_gitops itself ({{ gitops_root_reserved_keys | join(', ') }}). Not a string:
+      {{ (gitops_root_values | dict2items | rejectattr('value', 'string') | map(attribute='key') | list)
+         if gitops_root_values is mapping else 'the whole value' }}.
+      Reserved: {{ (gitops_root_values.keys() | list | intersect(gitops_root_reserved_keys)) if gitops_root_values is mapping else '' }}.
+    quiet: true
+
+- name: Refuse a value of application.vars outside the safe characters
+  ansible.builtin.assert:
+    that:
+      - gitops_root_vars_final.values() | list == gitops_root_vars_final.values() | map('trim') | list
+      - gitops_root_vars_final | dict2items | rejectattr('value', 'match', '^[A-Za-z0-9._:/-]{0,253}$') | list | length == 0
+    fail_msg: >-
+      Every value of application.vars is printable ASCII from A-Za-z0-9._:/- (253 characters at most), without a space or a line break at
+      its ends. Not safe: {{ gitops_root_vars_final | dict2items | rejectattr('value', 'match', '^[A-Za-z0-9._:/-]{0,253}$')
+      | map(attribute='key') | list }}.
+    quiet: true
+
+# The chart takes the CloudNativePG catalog from two names, and the namespaces of the stack must differ and fit the pattern of the
+# AppProject of the Suite (lasuite-*). lsn-operator has one fixed namespace, lasuite-operator (user decision of 2026-12-13): it is not
+# a variable of the chart and not a setting here.
 - name: Refuse a CloudNativePG catalog or a namespace that the chart refuses
   ansible.builtin.assert:
     that:
       - gitops_cnpg_source in ['certified-operators', 'community-operators']
       - gitops_platform_namespace is match('^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$')
       - gitops_suite_namespace is match('^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$')
+      - gitops_platform_namespace == gitops_platform_namespace | trim
+      - gitops_suite_namespace == gitops_suite_namespace | trim
       - gitops_platform_namespace != gitops_suite_namespace
       - gitops_argocd_namespace not in [gitops_platform_namespace, gitops_suite_namespace]
+      - gitops_operator_lasuite_namespace == 'lasuite-operator'
       - gitops_operator_lasuite_namespace not in [gitops_platform_namespace, gitops_suite_namespace, gitops_argocd_namespace]
-      - gitops_operator_lasuite_namespace is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
     fail_msg: >-
       socle_gitops.cnpg_source must be certified-operators or community-operators (got {{ gitops_cnpg_source }});
       platform_namespace and suite_namespace must be two different names that start with lasuite- (got
-      {{ gitops_platform_namespace }} and {{ gitops_suite_namespace }}), and neither may be the Argo CD namespace or the namespace of
-      lsn-operator ({{ gitops_operator_lasuite_namespace }}).
+      {{ gitops_platform_namespace }} and {{ gitops_suite_namespace }}), and neither may be the Argo CD namespace or lasuite-operator.
     quiet: true
 
-# The values of the root Application are application.vars and nothing else (lsn-security, helm E1 v6): a valuesObject merges into
-# every value of the chart, so a key outside application.vars could rewrite the AppProject of the Suite (sourceRepos, destinations,
-# whitelists). root_values is therefore a flat map of strings that is merged into application.vars; a nested value (an old
-# style root_values: {application: {...}} or {suite: {...}}) is refused, and so is a number (quote it).
-- name: Refuse root values that are not flat strings
+# gitops_namespace_admins as a string would make "in" a substring test: the requester `admin` or `kube` would be accepted (S1).
+# gitops_ns_targets cannot be emptied: the namespaces below are always in it.
+- name: Refuse administrators that are not a list, and a list of namespaces that is not whole
   ansible.builtin.assert:
     that:
-      - gitops_root_values is mapping
-      - gitops_root_values | dict2items | rejectattr('value', 'string') | list | length == 0
+      - gitops_namespace_admins is sequence
+      - gitops_namespace_admins is not string
+      - gitops_namespace_admins | reject('string') | list | length == 0
+      - gitops_ns_targets is sequence and gitops_ns_targets is not string
+      - gitops_platform_namespace in gitops_ns_targets
+      - gitops_suite_namespace in gitops_ns_targets
+      - gitops_operator_lasuite_namespace in gitops_ns_targets
+      - gitops_ns_cluster_operators | difference(gitops_ns_targets) | length == 0
     fail_msg: >-
-      socle_gitops.root_values are merged into application.vars of the root chart and nothing else: a flat map of strings
-      (quote a number). These keys are not a string: {{ (gitops_root_values | dict2items | rejectattr('value', 'string')
-      | map(attribute='key') | list) if gitops_root_values is mapping else 'the whole value' }}.
+      socle_gitops.namespace_admins is a list of user names, and the namespaces that are checked are the three of La Suite and those of the
+      cluster-wide operators of the root (gitops_ns_cluster_operators): none can be removed.
+    quiet: true
+
+# The scalars of the root Application and of its AppProject are written with to_json (the templates), and checked here so that a
+# crafted value cannot add a key (a `sources:` for instance) to the generated YAML (S3).
+- name: Refuse a root Application that is not a pinned chart of an https repository
+  ansible.builtin.assert:
+    that:
+      - gitops_chart_repo_url is match('^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$')
+      - gitops_root_chart is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - gitops_root_chart_version is match('^[0-9]+[.][0-9]+[.][0-9]+([-+][0-9A-Za-z.+-]*)?$')
+      - gitops_root_name is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - gitops_project is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - gitops_argocd_namespace is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - gitops_root_value_files | reject('match', '^[A-Za-z0-9._-]+$') | list | length == 0
+      - gitops_root_chart_version == gitops_root_chart_version | trim
+      - gitops_chart_repo_url == gitops_chart_repo_url | trim
+    fail_msg: >-
+      The root Application needs an https repository, a chart name, an exact version (semver), a name and a project of one DNS label, and
+      value files of plain file names: nothing else is written into its manifest.
     quiet: true
 
 # The pass 1 values install openshift-gitops-operator from redhat-operators, which OKD does not have: without

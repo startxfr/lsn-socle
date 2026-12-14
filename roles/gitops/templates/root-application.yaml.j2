@@ -2,24 +2,24 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: {{ gitops_root_name }}
-  namespace: {{ gitops_argocd_namespace }}
+  name: {{ gitops_root_name | to_json }}
+  namespace: {{ gitops_argocd_namespace | to_json }}
 spec:
-  project: {{ gitops_project }}
+  project: {{ gitops_project | to_json }}
   source:
-    repoURL: {{ gitops_chart_repo_url }}
-    chart: {{ gitops_root_chart }}
-    targetRevision: "{{ gitops_root_chart_version }}"
+    repoURL: {{ gitops_chart_repo_url | to_json }}
+    chart: {{ gitops_root_chart | to_json }}
+    targetRevision: {{ gitops_root_chart_version | to_json }}
     helm:
       valueFiles:
         {{ gitops_root_value_files | to_nice_yaml(indent=2) | indent(8) | trim }}
       # Only application.vars (lsn-security, helm E1 v6): a valuesObject merges into every value of the chart, so any other key could
       # rewrite the AppProject of the Suite. No helm.parameters either. make test-gitops fails on any other key.
       valuesObject:
-        {{ {'application': {'vars': gitops_root_vars | combine(gitops_root_values)}} | to_nice_yaml(indent=2) | indent(8) | trim }}
+        {{ {'application': {'vars': gitops_root_vars_final}} | to_nice_yaml(indent=2) | indent(8) | trim }}
   destination:
     server: https://kubernetes.default.svc
-    namespace: {{ gitops_argocd_namespace }}
+    namespace: {{ gitops_argocd_namespace | to_json }}
   syncPolicy:
     automated:
       prune: {{ gitops_root_prune | bool | lower }}
