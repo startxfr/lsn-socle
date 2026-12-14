@@ -37,20 +37,14 @@
       the chart cluster-argocd refuses anything else. The value is not printed: it may hold a password.
     quiet: true
 
-# The role sets these keys of application.vars from its own checked variables. root_values may not set them again: it would
-# bypass every check below (lsn-security M1).
-- name: Refuse root values that are not flat strings, or that set a key of the role
+# socle_gitops.root_values is gone (lsn-security M1, E1 v7): the chart declares exactly the vars that the role sets from its own checked keys, and
+# refuses any other key, so a free-form value could only bypass the checks or break the root.
+- name: Refuse root_values, which was removed
   ansible.builtin.assert:
-    that:
-      - gitops_root_values is mapping
-      - gitops_root_values | dict2items | rejectattr('value', 'string') | list | length == 0
-      - gitops_root_values.keys() | list | intersect(gitops_root_reserved_keys) | length == 0
+    that: (socle_gitops | default({})).get('root_values', {}) | length == 0
     fail_msg: >-
-      socle_gitops.root_values are extra application.vars of the root chart, a flat map of strings (quote a number), and none of the
-      keys that the role sets from socle_gitops itself ({{ gitops_root_reserved_keys | join(', ') }}). Not a string:
-      {{ (gitops_root_values | dict2items | rejectattr('value', 'string') | map(attribute='key') | list)
-         if gitops_root_values is mapping else 'the whole value' }}.
-      Reserved: {{ (gitops_root_values.keys() | list | intersect(gitops_root_reserved_keys)) if gitops_root_values is mapping else '' }}.
+      socle_gitops.root_values was removed: the chart declares only the vars that this role sets from socle_gitops.* (domain, namespaces, s3_*,
+      cnpg_source...), each of them checked. Remove root_values from the environment file.
     quiet: true
 
 - name: Refuse a value of application.vars outside the safe characters

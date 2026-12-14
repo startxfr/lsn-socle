@@ -15,7 +15,6 @@
     test_socle_gitops:
       argocd_chart_version: 0.0.0-test
       suiteplatform: {name: dev}
-      root_values: {extraVar: example-value}
     socle_gitops: "{{ test_socle_gitops }}"
   tasks:
     - name: Render
@@ -55,7 +54,6 @@
           - test_root.spec.source.targetRevision == '0.0.0-test'
           - test_root.spec.source.helm.valueFiles == ['values-aoa-lasuite.yaml']
           - test_root.spec.source.repoURL == 'https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable'
-          - test_root.spec.source.helm.valuesObject.application.vars.extraVar == 'example-value'
           - test_root.spec.source.helm.valuesObject.application.vars.operatorNamespace is not defined
           - test_root.spec.source.helm.valuesObject.keys() | list == ['application']
           - test_root.spec.source.helm.valuesObject.application.keys() | list == ['vars']
@@ -65,7 +63,7 @@
         quiet: true
 
     # lsn-security's check of secret-like names (roles/check/files) on the root Application that this role generates: clean as it is,
-    # and a secret put in root_values is named (the name only) and never printed.
+    # and a secret that someone adds to the root by hand is named (the name only) and never printed.
     - name: Run the secret-name check on the generated root Application
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", -E, -P, "{{ playbook_dir }}/../../roles/check/files/app-secret-names.py"]
@@ -82,17 +80,11 @@
         fail_msg: "rc {{ test_secret_clean.rc }}: {{ test_secret_clean.stdout }} {{ test_secret_clean.stderr }}"
         quiet: true
 
-    - name: Render a root with a password in root_values
-      ansible.builtin.include_role:
-        name: startx.lasuite_socle.gitops
+    - name: The check names a secret that someone adds to the root, and never prints the value
       vars:
-        gitops_action: render
-        socle_output_dir: "{{ test_out }}/leaky"
-        socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'registryPassword': 'FAKEPASSWORDVALUE9'}}) }}"
-
-    - name: The check names the key and never prints the value
-      vars:
-        test_leaky_root: "{{ lookup('ansible.builtin.file', test_out ~ '/leaky/gitops/root-application.yaml') | from_yaml }}"
+        test_leaky_root: >-
+          {{ test_root | combine({'spec': {'source': {'helm': {'valuesObject': {'application': {'vars':
+             {'registryPassword': 'FAKEPASSWORDVALUE9'}}}}}}}, recursive=true) }}
       block:
         - name: Run it
           ansible.builtin.command:
@@ -197,17 +189,66 @@
         - name: a namespace outside the targets
           found: [{metadata: {name: team-x, annotations: {openshift.io/requester: alice}}}]
           refused: false
+        - name: made by the chart after the first sync, with the marker of this role
+          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: project, lsn-socle.startx.fr/created-by: lsn-socle}}}]
+          refused: false
+        - name: made by the chart, without the marker (a project that a user made, or an earlier release)
+          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: project}}}]
+          refused: true
+          msg: "lasuite-dev [(]requested by project[)]"
+        - name: made by the chart in an earlier release, adopted by name
+          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: project}}}]
+          adopted: [lasuite-dev]
+          refused: false
+        - name: made by a user, who also carries the marker (added by a merge into what existed)
+          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: alice, lsn-socle.startx.fr/created-by: lsn-socle}}}]
+          refused: true
+          msg: "lasuite-dev [(]requested by alice[)]"
+        - name: a user is bound in a namespace of an administrator
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: User, name: bob}]}]
+          refused: true
+          msg: "lasuite-dev: User bob"
+        - name: the platform is bound (Argo CD, lsn-operator, system groups, an administrator)
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings:
+            - metadata: {namespace: lasuite-dev, name: rb}
+              subjects:
+                - {kind: ServiceAccount, name: argocd, namespace: openshift-gitops}
+                - {kind: ServiceAccount, name: lsn-operator, namespace: lasuite-operator}
+                - {kind: Group, name: "system:serviceaccounts:lasuite-dev"}
+                - {kind: Group, name: system:authenticated-nothing-else-matches-this-test}
+                - {kind: User, name: "kube:admin"}
+          refused: true
+          msg: "Group system:authenticated-nothing-else"
+        - name: the platform alone is bound
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings:
+            - metadata: {namespace: lasuite-dev, name: rb}
+              subjects:
+                - {kind: ServiceAccount, name: argocd, namespace: openshift-gitops}
+                - {kind: ServiceAccount, name: lsn-operator, namespace: lasuite-operator}
+                - {kind: Group, name: "system:serviceaccounts:lasuite-dev"}
+                - {kind: Group, name: cluster-admins}
+                - {kind: User, name: "kube:admin"}
+          refused: false
+        - name: a service account of a namespace that a user can make is bound
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: ServiceAccount, name: sa, namespace: team-x}]}]
+          refused: true
+          msg: "ServiceAccount sa"
+        - name: a group of users is bound
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Group, name: developers}]}]
+          refused: true
+          msg: "Group developers"
+        - name: a binding without subjects
+          found: [{metadata: {name: lasuite-dev}}]
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}}]
+          refused: false
       loop_control:
         loop_var: test_case
         label: "{{ test_case.name }}"
-
-    # Every key that the role sets from socle_gitops is refused in root_values: it would bypass every check (lsn-security M1).
-    - name: Root values that set a key of the role
-      ansible.builtin.include_tasks: reserved-case.yml
-      loop: [domain, platformNamespace, suiteNamespace, platformName, s3SecretName, cnpgSource, s3Endpoint, s3Region, bucketPrefix,
-             argocdNamespace, operatorNamespace]
-      loop_control:
-        loop_var: test_key
 
     # The order of apply.yml and what each task covers, parsed (not a substring): the namespaces are created and checked before any
     # wait and any Secret, and checked again right before the root, which is replaced and measured (lsn-security M3, M5).
@@ -236,6 +277,7 @@
           - test_i_check3 < test_i_root
           - "'gitops_ns_targets' in test_create.loop"
           - test_create['kubernetes.core.k8s'].state == 'present'
+          - test_create['kubernetes.core.k8s'].definition.metadata.annotations is defined
           - test_replace['kubernetes.core.k8s'].force is true
           - test_names | select('match', '^The root Application holds application.vars and nothing else') | list | length == 1
           - "'| flatten' in test_check_text"
@@ -335,18 +377,14 @@
             socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://user:Zq9-secret-pw@s3.example.invalid'}) }}"
           msg: must be https
           absent: Zq9-secret-pw
-        - name: a root value that is nested (it could reach the AppProject)
+        - name: root_values, which was removed (it overrode every checked var)
           vars:
-            socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'appProject': {'spec': {'sourceRepos': ['*']}}}}) }}"
-          msg: a flat map of strings
-        - name: an old style root value under application
+            socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'platformNamespace': 'kube-system'}}) }}"
+          msg: root_values was removed
+        - name: root_values with an extra key (the chart refuses undeclared vars)
           vars:
-            socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'application': {'vars': {'a': 'b'}}}}) }}"
-          msg: a flat map of strings
-        - name: a root value that is a number
-          vars:
-            socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'n': 3}}) }}"
-          msg: a flat map of strings
+            socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'extraVar': 'x'}}) }}"
+          msg: root_values was removed
         - name: the Suite in the namespace of lsn-operator
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'suite_namespace': 'lasuite-operator'}) }}"

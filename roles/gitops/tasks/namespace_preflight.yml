@@ -1,32 +1,57 @@
 ---
-# Read-only judgement (lsn-security, helm E1 v6): before the first sync, each namespace that Argo CD will manage must not exist, or
-# must have been created by an administrator. A namespace made by a self-provisioner (a `oc new-project`) carries their name in the
-# annotation openshift.io/requester and makes them admin there; Argo CD would then adopt it with their rights inside. A namespace
-# made by an administrator, or by Argo CD itself (CreateNamespace), has no requester. The administrators that are accepted are
-# gitops_namespace_admins (a list: a string would make the test a substring test).
-# Expects gitops_ns_found: the Namespace objects that exist among gitops_ns_targets.
-- name: Start with no squatted namespace
+# Read-only judgement (lsn-security, helm E1 v7): before the first sync, each namespace that Argo CD will manage must not exist, or must have been
+# created by an administrator. A namespace made by a self-provisioner (`oc new-project`) carries their name in openshift.io/requester and makes them
+# admin there; Argo CD would adopt it with their rights inside. A namespace made by an administrator, or by this role, has no requester.
+#
+# After the first sync the chart writes the requester "project" on every namespace it manages, so the requester alone proves nothing then. The role
+# marks what it creates with an annotation that a project admin cannot edit, and a requester "project" is accepted only with that marker (or when the
+# namespace was set up by an earlier release and is listed in socle_gitops.namespaces_adopted). A requester that is a user is refused even with the
+# marker: the marker is added to what exists when the role creates, so a project made in between would carry it.
+# The effect is checked too: a role binding for a user, a group or a service account that is not an administrator or the platform is refused.
+# gitops_namespace_admins and gitops_namespace_admin_groups are lists (a string would make `in` a substring test).
+# Expects gitops_ns_found (the Namespace objects that exist among gitops_ns_targets) and gitops_rb_found (their RoleBindings).
+- name: Start with nothing refused
   ansible.builtin.set_fact:
     gitops_ns_squatted: []
+    gitops_rb_foreign: []
 
-- name: Keep the namespaces made by someone who is not an administrator
+- name: Keep the namespaces made by a user, or by the chart without the marker of this role
   ansible.builtin.set_fact:
-    gitops_ns_squatted: "{{ gitops_ns_squatted + [item.metadata.name ~ ' (requested by ' ~ item.metadata.annotations['openshift.io/requester'] ~ ')'] }}"
+    gitops_ns_squatted: "{{ gitops_ns_squatted + [item.metadata.name ~ ' (requested by ' ~ gitops_ns_req ~ ')'] }}"
+  vars:
+    gitops_ns_req: "{{ (item.metadata.annotations | default({})).get('openshift.io/requester', '') }}"
+    gitops_ns_marked: "{{ (item.metadata.annotations | default({})).get(gitops_ns_marker_key, '') == gitops_ns_marker_value }}"
   loop: "{{ gitops_ns_found | default([]) }}"
   loop_control:
     label: "{{ item.metadata.name }}"
   when:
     - item.metadata.name in gitops_ns_targets
-    - (item.metadata.annotations | default({})).get('openshift.io/requester', '') | length > 0
-    - (item.metadata.annotations | default({}))['openshift.io/requester'] not in gitops_namespace_admins
+    - gitops_ns_req | length > 0
+    - gitops_ns_req not in gitops_namespace_admins
+    - gitops_ns_req != 'project' or not (gitops_ns_marked or item.metadata.name in gitops_ns_adopted)
 
-- name: Refuse to go on over a namespace that someone else made
+- name: Keep the subjects of role bindings that are neither an administrator nor the platform
+  ansible.builtin.set_fact:
+    gitops_rb_foreign: "{{ gitops_rb_foreign + [item.0.metadata.namespace ~ ': ' ~ item.1.kind ~ ' ' ~ item.1.name] }}"
+  loop: "{{ gitops_rb_found | default([]) | subelements('subjects', skip_missing=True) }}"
+  loop_control:
+    label: "{{ item.0.metadata.namespace }}/{{ item.0.metadata.name }}"
+  when: >-
+    (item.1.kind == 'User' and not item.1.name.startswith('system:') and item.1.name not in gitops_namespace_admins)
+    or (item.1.kind == 'Group' and item.1.name not in gitops_namespace_admin_groups and not item.1.name.startswith('system:serviceaccounts'))
+    or (item.1.kind == 'ServiceAccount' and (item.1.namespace | default('')) not in gitops_ns_targets
+        and not (item.1.namespace | default('')).startswith('openshift-') and not (item.1.namespace | default('')).startswith('kube-'))
+
+- name: Refuse to go on over a namespace that someone else made or holds
   ansible.builtin.assert:
-    that: gitops_ns_squatted | length == 0
+    that:
+      - gitops_ns_squatted | length == 0
+      - gitops_rb_foreign | length == 0
     fail_msg: >-
-      Refused before anything is applied: {{ gitops_ns_squatted | join(', ') }} already exist and were made by a user who is not in
-      socle_gitops.namespace_admins ({{ gitops_namespace_admins | join(', ') }}). Whoever made a namespace is admin in it, and Argo CD
-      would adopt it with their rights inside. If the requester is an administrator, add that user to socle_gitops.namespace_admins and run this step again.
-      Delete a namespace only if it holds no data (it may be an IdP administrator's or a user's work); an administrator can also create it
-      again (no requester) before this step runs.
+      Refused before anything is applied. Namespaces made by another user, or by the chart without the marker of this role:
+      {{ gitops_ns_squatted | join(', ') or 'none' }}. Role bindings for subjects that are not administrators or the platform:
+      {{ gitops_rb_foreign | join(', ') or 'none' }}. Whoever made a namespace is admin in it, and Argo CD would adopt it with their rights
+      inside. If the requester is an administrator, add that user to socle_gitops.namespace_admins. A namespace that an earlier release set up
+      (requester project) is listed in socle_gitops.namespaces_adopted once you have read who is bound in it. Delete a namespace only if it
+      holds no data (it may be an IdP administrator's or a user's work); an administrator can also create it again (no requester).
     quiet: true

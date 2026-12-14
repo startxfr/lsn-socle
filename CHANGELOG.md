@@ -7,27 +7,28 @@ it is written by hand until git-cliff is configured, with the first release.
 ## Unreleased
 
 - **Breaking** (role `gitops`, lsn-security, helm E1 v6 and v7). Read before the first `apply` on a cluster that an earlier release set up.
-  - The root Application carries `application.vars` and nothing else in its `valuesObject`, and no `helm.parameters`: no key can rewrite the
-    AppProject of the Suite. `socle_gitops.root_values` used to be merged at the top of the `valuesObject`; it is now a flat map of strings
-    merged into `application.vars`, and a nested value, a number, or a key that the role sets itself (domain, platformNamespace, suiteNamespace,
-    platformName, s3SecretName, cnpgSource, s3Endpoint, s3Region, bucketPrefix, argocdNamespace, operatorNamespace) is refused.
+  - `socle_gitops.root_values` is removed and refused if set: it overrode every checked var, and the chart declares exactly the vars that the role sets
+    from `socle_gitops.*` (E1 v7 refuses any other key). `socle_gitops.operator_namespace` is gone too: `lsn-operator` runs in the fixed `lasuite-operator`
+    (user decision of 2026-12-13). The root Application carries `application.vars` and nothing else in its `valuesObject`, and no `helm.parameters`.
   - The root Application is **replaced**, not merge-patched (a merge keeps old keys), and `apply` reads it back and fails if it holds anything
     but `application.vars`. A root of an earlier release that holds more than that is not replaced while it prunes (a dropped key changes what
     the chart renders, and a pruned child with its finalizer cascades to the Suite): run the first `apply` after the upgrade with
     `socle_gitops.root_prune: false`, read what Argo CD shows as OutOfSync, then run it again without it.
-  - `socle_gitops.operator_namespace` is gone: the namespace of `lsn-operator` is the fixed `lasuite-operator` (user decision of 2026-12-13).
+  - On a cluster that an earlier release set up, the namespaces were made by the chart (requester `project`) and carry no marker: `apply` refuses
+    them until you read who is bound in each (`oc get rolebindings -n <name>`) and list it in `socle_gitops.namespaces_adopted`.
 - Role `gitops` (lsn-security, helm E1 v7): `apply` creates as the administrator, before any wait and any Secret, every namespace that Argo CD
-  will manage (platform, Suite, `lasuite-operator`, the namespaces of the cluster-wide operators of the root, those of `socle_gitops.secrets`), and
-  refuses one that another user made (`openshift.io/requester` not empty and not in `socle_gitops.namespace_admins`, default `kube:admin` and
-  `system:admin`). The check runs before the creation, right after it, and again right before the root Application. `make test-gitops-chart` fails
-  when the root deploys into a namespace that these checks do not cover.
+  will manage (platform, Suite, `lasuite-operator`, the namespaces of the cluster-wide operators of the root, those of `socle_gitops.secrets`),
+  marked with `lsn-socle.startx.fr/created-by`, and refuses one that another user made (`openshift.io/requester` not empty and not in
+  `socle_gitops.namespace_admins`, default `kube:admin` and `system:admin`; `project` only with the marker) and a role binding for a subject that is not
+  an administrator or the platform. The check runs before the creation, right after it, and again right before the root Application.
+  `make test-gitops-chart` fails when the root deploys into a namespace that these checks do not cover.
 - Role `gitops` (lsn-security, helm E1 v6): `s3_endpoint`, `cnpg_source` and the namespaces are checked as the chart checks them, on their final value
   and with the end of the string anchored; every value of `application.vars` is limited to `A-Za-z0-9._:/-`; the scalars of the root Application and of its
   AppProject are written as JSON and checked, so a crafted value cannot add a key (`sources:`) to the manifest. Environment files are trusted operator
   files: they are templated and given the highest precedence, so keep them out of shared hands.
 - Role `check` (lsn-security, 2026-12-13): at scope `day2`, no Argo CD Application of any namespace may carry a secret-like name in its Helm parameters, values,
   `valuesObject`, plugin env or jsonnet variables (`FAIL`; names only, never a value; the Applications stay in memory). `files/app-secret-names.py` is
-  lsn-security's script (sha256 `ea9e83ee…72d2`, version 4: also a user name or a password in any URL, kustomize, secret-like values that are not names), run with `-E -P` because `-I` hides the packages of the execution environment.
+  lsn-security's script (sha256 `a133c29f…ea3d`, version 5: also a user name or a password in any URL, kustomize, secret-like values that are not names, and a value with the shape of an AWS key id, a GitHub token or a private key under any name), run with `-E -P` because `-I` hides the packages of the execution environment.
 - Role `gitops` (helm E1 v6): `socle_gitops.cnpg_source` must be `certified-operators` or `community-operators`; `platform_namespace` and `suite_namespace`
   must differ, start with `lasuite-` and not be the Argo CD namespace. Refused before the render, with tests.
 - Role `tofu`: `apply` prints the summary line of tofu (`Apply complete! Resources: N added, N changed, N destroyed.`, counts only), which the

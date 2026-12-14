@@ -37,15 +37,15 @@ argument_specs:
       gitops_root_chart: {type: str, description: "Chart of the root Application (default C(cluster-argocd))."}
       gitops_root_value_files: {type: list, elements: str, description: "Value files of the root chart (default C(values-aoa-lasuite.yaml))."}
       gitops_root_chart_version: {type: str, description: "Exact version of the root chart (default the cluster-argocd version); required by C(apply)."}
+      gitops_namespace_admin_groups: {type: list, elements: str, description: "Groups accepted in the role bindings of the namespaces that Argo CD manages."}
+      gitops_ns_adopted:
+        type: list
+        elements: str
+        description: "Namespaces of an earlier release (requester project, no marker) that are accepted and then marked."
       gitops_namespace_admins:
         type: list
         elements: str
         description: "Users who may have created a namespace that Argo CD manages (openshift.io/requester); default kube:admin and system:admin."
-      gitops_root_values:
-        type: dict
-        description: >-
-          More application.vars of the root chart: a flat map of strings, merged over the vars of the role.
-          Nothing else reaches the valuesObject.
       gitops_root_prune: {type: bool, default: true, description: "Let Argo CD prune (safe with annotation tracking, ADR-0007)."}
       gitops_secrets:
         type: list

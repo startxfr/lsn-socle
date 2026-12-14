@@ -27,6 +27,7 @@
       kind: Namespace
       metadata:
         name: "{{ item }}"
+        annotations: "{{ {gitops_ns_marker_key: gitops_ns_marker_value} }}"
         labels: >-
           {{ {'lasuite.startx.fr/platform': gitops_platform_name}
              if (item == gitops_platform_namespace and gitops_platform_name | length > 0) else {} }}
