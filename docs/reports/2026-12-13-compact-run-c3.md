@@ -111,10 +111,10 @@ deploys `suite` in the same namespace.
 
 ## The teardown
 
-The plan was 22 resources to destroy (0 to add, 0 to change), applied by its checksum. The `teardown-check` passed 6 of 6: nothing
+The plan was 22 resources to destroy (0 to add, 0 to change; 22 **planned**, the apply log has no summary line, so the count destroyed is not recorded), applied by its checksum. The `teardown-check` passed 6 of 6: nothing
 tagged for the cluster (5 EC2 entries stayed in the tagging index, which lags, and EC2 reports all 5 as gone), the AMIs and
 snapshots owned by the account are none, the cluster records in the environment zone are none, and the environment zone and its
-delegation in the parent zone are still there. The local secrets were removed by `cleanup` (the `auth` directories hold the kubeconfig
+delegation in the parent zone are still there. What the check does not cover: a resource that is untagged, or that exists in IAM only, is not seen by the tagging reads (the Route 53 records and the IAM roles of the OKD cluster were read directly, those of this cluster were not). The local secrets were removed by `cleanup` (the `auth` directories hold the kubeconfig
 and the `kubeadmin` password). This is the first PASS of the fixed `teardown_check` role on a real cluster and closes the follow-up
 of ADR-0010 on it. The OKD part is closed too: the Route 53 and IAM reads for `lsnsocle-okd` are empty.
 

@@ -1,8 +1,11 @@
 # Compatibility
 
 What `lsn-socle` builds, on which targets and with which versions, and for which `lsn-operator`.
-**Nothing has been run yet.** The first target is *in progress* (its code exists and passes the offline checks), every
-other row is *planned*. A row becomes `tested` only when a person has run the target end to end and written the date here.
+One target has been run end to end: the compact cluster on AWS, on 2026-12-13 (`lsnsocle-c3`, see its row and the
+[report](reports/2026-12-13-compact-run-c3.md)). That run used the execution environment `lsn-socle-ee@sha256:d34e276e…a421` and the
+code that existed that day. **The changes of 2026-12-14** (the S3 and namespace checks, the root Application of `application.vars` only, the namespaces
+created as the administrator, the check of the names in the Applications) **are tested offline only**; the next cluster is their first run. The
+other rows are in progress or *planned*. A row becomes `tested` only when a person has run the target end to end and written the date here.
 
 What a cluster must provide for `lsn-operator` is decided by the operator, in its own
 [compatibility matrix](https://github.com/startxfr/lsn-operator/blob/main/docs/compatibility.md).
@@ -36,7 +39,7 @@ Order of the work: [README](../README.md#roadmap). The columns after *Status* ar
 |---|---|---|---|---|---|---|---|
 | `aws_ipi` | AWS | OpenShift, IPI | 4.22 (the lab runs 4.22.24) | single node | in progress | | [WP-0001](wp/WP-0001-aws-ipi-sno-and-prerequisites.md) |
 | `aws_ipi` | AWS | OKD, IPI | 4.22 | single node | in progress | | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md) |
-| `aws_ipi` | AWS | OpenShift, IPI | 4.22 (the run used 4.22.24) | compact (3 nodes, 3 × `m6i.2xlarge`) | tested on 2026-12-13 | 2026-12-13 | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md), [report](reports/2026-12-13-compact-run-c3.md) |
+| `aws_ipi` | AWS | OpenShift, IPI | 4.22 (the run used 4.22.24) | compact (3 nodes, 3 × `m6i.2xlarge`) | tested on 2026-12-13 (execution environment `d34e276e…a421`; the changes of 2026-12-14 are tested offline only) | 2026-12-13 | [WP-0002](wp/WP-0002-okd-sno-and-compact-cluster.md), [report](reports/2026-12-13-compact-run-c3.md) |
 | `aws_rosa` | AWS | ROSA | | | planned | | [WP-0003](wp/WP-0003-aws-rosa.md) (draft) |
 | `aws_eks` | AWS | EKS | | | planned | | [WP-0004](wp/WP-0004-aws-eks.md) (draft) |
 | Azure | Azure | ARO; AKS; OpenShift on bare metal or VM instances | | | planned | | no WP yet |

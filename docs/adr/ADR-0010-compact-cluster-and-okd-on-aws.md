@@ -394,7 +394,7 @@ runs listed in Decision.
 **The first PASS of the fixed `teardown_check` role.** After the destroy (22 resources, applied by checksum) the check gave 6 of 6
 PASS at 20:36: nothing tagged for the cluster (5 EC2 entries still listed by the tagging index, which lags, and EC2 reports all 5
 gone), no AMI and no snapshot owned by the account, no record of the cluster in the zone, the environment zone and its delegation in
-the parent zone intact. This replaces "the fixed role never ran on a real cluster": the corrected query shapes now rest on a
+the parent zone intact (22 resources were planned to destroy; the apply log has no summary line). The check does not see an untagged resource or one that exists in IAM only. This replaces "the fixed role never ran on a real cluster": the corrected query shapes now rest on a
 real PASS, not only on the offline tests. The local secrets were removed by `cleanup`.
 
 **The OKD proof is closed.** The read-only reads of 2026-12-13 20:30 for `lsnsocle-okd` (Route 53 records of the cluster in the
