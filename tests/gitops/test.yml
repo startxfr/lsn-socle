@@ -384,4 +384,11 @@
           - "test_apply | regex_findall('^    chart_repo_url[:]', multiline=True) | length == 0"
           - "test_apply | regex_findall('^    chart_version[:]', multiline=True) | length == 0"
           - "'helm_pull' not in test_apply"
+          # The requester check runs before anything is written and again right before the root Application, after the three
+          # namespaces were created as the administrator (lsn-security, helm E1 v7).
+          - "test_apply | regex_findall('include_tasks: namespace_check[.]yml') | length == 2"
+          - "test_apply.index('namespace_check.yml') < test_apply.index('Pass 1, the operator')"
+          - "test_apply.index('Create the namespaces of the Secrets and of La Suite') < test_apply.rindex('namespace_check.yml')"
+          - "test_apply.rindex('namespace_check.yml') < test_apply.index('[argocd-rights, appproject, root-application]')"
+          - "'+ gitops_ns_targets' in test_apply"
         fail_msg: the Helm tasks of apply.yml must install gitops_verified_chart and name no repository

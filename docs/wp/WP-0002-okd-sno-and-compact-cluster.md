@@ -134,6 +134,13 @@ the WP-0003 figures of the single node):
 - [ ] T9 CI hardening of `ee.yml` (lsn-security, follow-up of the signing change): the `ee` job holds the Quay password
   and runs unhashed `pip install`s. Pin them with hashes (`pip install --require-hashes -r ee/requirements-ci.txt`) or
   move the push into its own job that runs no pip.
+- [ ] T10 (v0.12 backlog, lsn-security and helm-security, 2026-12-14) Close the root Application from the cluster side. A
+      ValidatingAdmissionPolicy on `applications.argoproj.io` in the GitOps namespace: the La Suite root Application may carry only
+      `spec.source.helm.valuesObject.application.vars`, with no `helm.parameters` and no other values. Threat: a user with update rights
+      on Applications in that namespace who did not write the root can rewrite its values and, through them, the AppProject of the
+      Suite. Until then the control is on the caller side: the `gitops` role renders only `application.vars` and its test fails on any
+      other key, and the chart README states it as a precondition (accepted by helm-security for E1 v7). *(lsn-socle design, the policy
+      after lsn-security's review; also the sibling check of the survival test on the next cluster)*
 - [ ] T8 The compatibility page: the OKD and compact rows, with their dates.
 
 ## Done criteria

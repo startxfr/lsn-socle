@@ -6,6 +6,8 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Role `gitops` (lsn-security, helm E1 v7): `apply` creates the three namespaces of La Suite (lsn-operator, platform, Suite) as the administrator before the root
+  Application, and runs the requester check twice: before anything is written and again immediately before the root Application. A test checks the order in `apply.yml`.
 - **Breaking** (role `gitops`, lsn-security, helm E1 v6): `socle_gitops.root_values` used to be merged at the top of the root `valuesObject`; it is now a
   flat map of strings merged into `application.vars`, and a nested value or a number is refused. Move anything else into the vars that the chart declares.
   The root Application carries `application.vars` and nothing else in its `valuesObject`, and no

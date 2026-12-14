@@ -1,0 +1,17 @@
+---
+# Read the namespaces that Argo CD will manage and refuse one that another user made (namespace_preflight.yml). Included twice by
+# apply.yml: at the start (nothing is written yet) and again immediately before the root Application, because the requester check is a
+# point in time (lsn-security, helm E1 v7). Read-only.
+- name: Read the namespaces that Argo CD will manage
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: v1
+    kind: Namespace
+    name: "{{ item }}"
+  loop: "{{ gitops_ns_targets }}"
+  register: gitops_ns_reads
+
+- name: Refuse a namespace that someone else made
+  ansible.builtin.include_tasks: namespace_preflight.yml
+  vars:
+    gitops_ns_found: "{{ gitops_ns_reads.results | map(attribute='resources') | flatten }}"

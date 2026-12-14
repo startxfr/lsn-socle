@@ -11,19 +11,8 @@
     quiet: true
 
 # Read-only, before anything is written: a namespace that a self-provisioner made first must not be adopted by Argo CD.
-- name: Read the namespaces that Argo CD will manage
-  kubernetes.core.k8s_info:
-    kubeconfig: "{{ gitops_kubeconfig_path }}"
-    api_version: v1
-    kind: Namespace
-    name: "{{ item }}"
-  loop: "{{ gitops_ns_targets }}"
-  register: gitops_ns_reads
-
-- name: Refuse a namespace that someone else made
-  ansible.builtin.include_tasks: namespace_preflight.yml
-  vars:
-    gitops_ns_found: "{{ gitops_ns_reads.results | map(attribute='resources') | flatten }}"
+- name: Check the namespaces before anything is written
+  ansible.builtin.include_tasks: namespace_check.yml
 
 - name: Look for a GitOps operator Subscription already on the cluster
   kubernetes.core.k8s_info:
@@ -160,9 +149,11 @@
   retries: "{{ gitops_wait_retries }}"
   delay: "{{ gitops_wait_delay }}"
 
-# The namespace of lsn-operator is created here, as the administrator that runs this step, before the root Application, so that
-  # nobody else can make it first and be admin in it (the preflight above checked that it did not exist or had no foreign requester).
-- name: Create the namespaces of the Secrets and of lsn-operator, the platform one labelled as the chart and lsn-operator do
+# The three namespaces of La Suite (lsn-operator, platform, Suite) are created here, as the administrator that runs this step and before
+# the root Application, so that nobody can make them first and be admin in them: Argo CD then adopts namespaces that an administrator
+# made, and a name that exists cannot be taken later (lsn-security, helm E1 v7). The check above found that they did not exist or had
+# no foreign requester.
+- name: Create the namespaces of the Secrets and of La Suite, the platform one labelled as the chart and lsn-operator do
   kubernetes.core.k8s:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
     state: present
@@ -174,7 +165,7 @@
         labels: >-
           {{ {'lasuite.startx.fr/platform': gitops_platform_name}
              if (item == gitops_platform_namespace and gitops_platform_name | length > 0) else {} }}
-  loop: "{{ (gitops_secrets | map(attribute='namespace') | list + [gitops_operator_lasuite_namespace]) | unique | list }}"
+  loop: "{{ (gitops_secrets | map(attribute='namespace') | list + gitops_ns_targets) | unique | list }}"
 
 - name: Create the Secrets that Argo CD must not carry, from local files
   ansible.builtin.include_tasks: secret.yml
@@ -182,6 +173,10 @@
   loop_control:
     loop_var: gitops_secret
     label: "{{ gitops_secret.namespace }}/{{ gitops_secret.name }}"
+
+# The requester check is a point in time: run it again right before the root, in this same step (lsn-security, helm E1 v7).
+- name: Check the namespaces again, immediately before the root Application
+  ansible.builtin.include_tasks: namespace_check.yml
 
 # Before the root: an Application whose first syncs are refused stays Failed after its retries (ADR-0009).
 - name: Apply the rights Argo CD needs for La Suite, then the AppProject and the root Application
