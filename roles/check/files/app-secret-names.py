@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Read-only check: no Argo CD Application may carry a secret-like value in its Helm parameters, values, valuesObject,
 # fileParameters, plugin env or jsonnet variables. Reads `oc get applications.argoproj.io -A -o json` on stdin.
-# v5. Prints NAMES ONLY (namespace/application: where path), never a value. Exit 0 clean, 1 finding, 2 cannot run (fail closed).
+# v6. Prints NAMES ONLY (namespace/application: where path), never a value. Exit 0 clean, 1 finding, 2 cannot run (fail closed).
 # Run with python3 -I on a host; in an execution environment whose packages live in the user site, python -E -P.
 import json, re, sys
 try:
@@ -30,12 +30,16 @@ def looks_random(value):
         return True
     return len(value) >= 16 and not re.search(r'[-._]', value) and re.search(r'[0-9]', value) and re.search(r'[A-Za-z]', value)
 
+def key_like(seg):
+    # A map key or a parameter name can itself be a credential (users: {<key id>: ...}): never printed, and a finding.
+    return bool(KEY_SHAPE.search(seg)) or bool(looks_random(seg))
+
 def shown(path):
     # The path is printed only up to the first secret-like segment, and a segment that is not a plain word is never printed:
     # a map key can itself be a credential (htpasswd: {"alice:<hash>": ...}).
     out = []
     for seg in path:
-        out.append(seg if SAFE_SEGMENT.match(seg) else '<key>')
+        out.append(seg if SAFE_SEGMENT.match(seg) and not key_like(seg) else '<key>')
         if SECRETISH.search(seg):
             if len(out) < len(path):
                 out.append('*')
@@ -66,16 +70,21 @@ def walk(obj, path, count=None):
     count[0] += 1
     if count[0] > MAX_NODES:
         raise TooLarge()
-    if isinstance(obj, dict):
+    if isinstance(obj, dict) and obj:
         for k, v in obj.items():
             yield from walk(v, path + [str(k)], count)
-    elif isinstance(obj, list):
+    elif isinstance(obj, list) and obj:
         for i, v in enumerate(obj):
             yield from walk(v, path + [str(i)], count)
     else:
         yield path, obj
 
 def check_path(where, path, value, out):
+    if any(key_like(seg) for seg in path):
+        out.append('%s %s (a name with the shape of a key id, token or random secret)' % (where, shown(path) or '<value>'))
+        return
+    if isinstance(value, (dict, list)):
+        return  # an empty map or list: only its name is judged (secret: {} is a common placeholder)
     if isinstance(value, str) and USERINFO.search(value):
         out.append('%s %s (a URL with a user name or a password)' % (where, shown(path) or '<value>'))
         return

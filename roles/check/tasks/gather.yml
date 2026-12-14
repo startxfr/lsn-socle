@@ -155,19 +155,28 @@
   loop_control:
     label: "{{ item.item }}"
 
+# The Applications hold their values (helm parameters, valuesObject): loop_control.label hides an item only in the default output, and with -v and in
+# the event data of the runner `item` is the whole object. So the projection to names and states is ONE task with no_log, and the loop is over that
+# projection (lsn-security MF2).
+- name: Keep the name, project and state of each Argo CD Application (never its values)
+  ansible.builtin.set_fact:
+    check_apps_view: >-
+      {%- set ns = namespace(l=[]) -%}
+      {%- for a in check_d.apps.resources | default([]) -%}
+      {%- set oos = a.status.resources | default([]) | selectattr('status', 'defined') | selectattr('status', 'equalto', 'OutOfSync') | list -%}
+      {%- set _ = ns.l.append({
+           'name': a.metadata.name,
+           'project': a.spec.project | default(''),
+           'health': a.status.health.status | default('Unknown'),
+           'sync': a.status.sync.status | default('Unknown'),
+           'phase': a.status.operationState.phase | default(''),
+           'out_of_sync': oos | map(attribute='kind') | zip(oos | map(attribute='name')) | map('join', '/') | list}) -%}
+      {%- endfor -%}{{ ns.l }}
+  no_log: true
+
 - name: Add the Argo CD Applications
   ansible.builtin.set_fact:
-    check_facts: >-
-      {{ check_facts | combine({'applications': check_facts.applications + [{
-           'name': item.metadata.name,
-           'project': item.spec.project | default(''),
-           'health': item.status.health.status | default('Unknown'),
-           'sync': item.status.sync.status | default('Unknown'),
-           'phase': item.status.operationState.phase | default(''),
-           'out_of_sync': item.status.resources | default([]) | selectattr('status', 'defined') | selectattr('status', 'equalto', 'OutOfSync')
-                          | map(attribute='kind') | zip(item.status.resources | default([]) | selectattr('status', 'defined')
-                                                        | selectattr('status', 'equalto', 'OutOfSync') | map(attribute='name'))
-                          | map('join', '/') | list}]}) }}
-  loop: "{{ check_d.apps.resources | default([]) }}"
+    check_facts: "{{ check_facts | combine({'applications': check_facts.applications + [item]}) }}"
+  loop: "{{ check_apps_view }}"
   loop_control:
-    label: "{{ item.metadata.name }}"
+    label: "{{ item.name }}"
