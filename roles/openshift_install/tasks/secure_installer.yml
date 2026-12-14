@@ -1,0 +1,9 @@
+---
+# The installer writes its log with the umask of the user (mode 644), and the log can hold the kubeadmin password and the API address; auth/ holds
+# the kubeconfig. Every file of the installer directory becomes readable by the user only, whatever the installer made of it (lsn-main, 2026-12-14).
+- name: Make the installer directory readable by the user only
+  ansible.builtin.file:
+    path: "{{ openshift_install_dir }}"
+    state: directory
+    recurse: true
+    mode: "u=rwX,go-rwx"

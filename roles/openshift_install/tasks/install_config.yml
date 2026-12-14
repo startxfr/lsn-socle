@@ -31,14 +31,11 @@
   loop_control:
     label: "{{ item.item }}"
 
-- name: Write install-config.yaml, and a copy kept after the installer consumes it
+- name: Write install-config.yaml (the installer consumes it)
   ansible.builtin.template:
     src: install-config.yaml.j2
-    dest: "{{ item }}"
+    dest: "{{ openshift_install_dir }}/install-config.yaml"
     mode: "0600"
-  loop:
-    - "{{ openshift_install_dir }}/install-config.yaml"
-    - "{{ openshift_install_output_path }}/install-config.yaml.kept"
   vars:
     # OKD without a pull secret file: the placeholder the OKD documentation gives (the field is required).
     openshift_install_pull_secret: >-
@@ -47,6 +44,18 @@
          else {'auths': {'fake': {'auth': 'id:pass' | b64encode}}} }}
     openshift_install_ssh_public_key: "{{ lookup('ansible.builtin.file', openshift_install_ssh_public_key_path) }}"
   no_log: true # the file holds the pull secret
+
+# The copy that stays after the installer consumed the file is the same configuration with the pull secret REDACTED: it is there to be read,
+# never to be reused, and it must not leave the real pull secret on the workstation (lsn-main, 2026-12-14).
+- name: Write a copy of install-config.yaml for the record, without the pull secret
+  ansible.builtin.template:
+    src: install-config.yaml.j2
+    dest: "{{ openshift_install_output_path }}/install-config.yaml.kept"
+    mode: "0600"
+  vars:
+    openshift_install_pull_secret: {auths: {redacted: {auth: redacted}}}
+    openshift_install_ssh_public_key: "{{ lookup('ansible.builtin.file', openshift_install_ssh_public_key_path) }}"
+  no_log: true
 
 - name: Tell the person what to read
   ansible.builtin.debug:

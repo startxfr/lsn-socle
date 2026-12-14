@@ -68,6 +68,19 @@
           - test_config.sshKey == 'ssh-ed25519 AAAAfake lsn-socle-test'
         quiet: true
 
+    - name: Read the copy that is kept
+      ansible.builtin.set_fact:
+        test_kept_text: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/install-config.yaml.kept') }}"
+      no_log: true
+
+    - name: The kept copy has no pull secret, and the real one is not in it
+      ansible.builtin.assert:
+        that:
+          - test_kept_text is search('redacted')
+          - test_kept_text is not search('ZmFrZTpmYWtl')
+          - test_kept_text is not search('registry.example.invalid')
+        quiet: true
+
     - name: Pretend the cluster exists
       ansible.builtin.copy:
         dest: "{{ test_out }}/cluster/installer/metadata.json"
@@ -164,7 +177,7 @@
           #!/bin/sh
           case "$1" in
             version) echo "openshift-install 4.22.24" ;;
-            destroy) rm -f "$4/metadata.json"; echo "destroyed" > "$4/.openshift_install.log" ;;
+            destroy) rm -f "$4/metadata.json"; (umask 022; echo "destroyed" > "$4/.openshift_install.log") ;;
             *) exit 1 ;;
           esac
 
@@ -185,6 +198,20 @@
         patterns: "installer*"
         file_type: directory
       register: test_destroyed_dirs
+
+    - name: Read the log that the fake installer made with mode 644
+      ansible.builtin.find:
+        paths: "{{ test_destroyed_dirs.files[0].path }}"
+        patterns: ".openshift_install.log"
+        hidden: true
+      register: test_destroyed_log
+
+    - name: The log of the installer is readable by the user only (it can hold the kubeadmin password)
+      ansible.builtin.assert:
+        that:
+          - test_destroyed_log.files | length == 1
+          - test_destroyed_log.files[0].mode == '0600'
+        quiet: true
 
     - name: The metadata is kept, the installer directory is set aside
       ansible.builtin.assert:

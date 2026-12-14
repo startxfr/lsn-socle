@@ -61,6 +61,10 @@
           - "A failed install can leave machines that cost money: tear down with the step destroy-cluster before retrying."
           - "Last lines (lines that could hold a secret are left out):"
           - "{{ openshift_install_log_excerpt }}"
+  always:
+    # The log (mode 644 by default) and auth/ become readable by the user only, whether the install succeeded or not.
+    - name: Make the installer directory readable by the user only
+      ansible.builtin.include_tasks: secure_installer.yml
 
 - name: Keep the cluster metadata (infraID for the teardown check) next to the outputs
   ansible.builtin.copy:

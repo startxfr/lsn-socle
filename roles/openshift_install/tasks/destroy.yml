@@ -35,6 +35,9 @@
           - "openshift-install destroy cluster failed: run the step again (it resumes). Full log: {{ openshift_install_dir }}/.openshift_install.log"
           - "Last lines (lines that could hold a secret are left out):"
           - "{{ openshift_install_log_excerpt }}"
+  always:
+    - name: Make the installer directory readable by the user only
+      ansible.builtin.include_tasks: secure_installer.yml
 
 - name: Set the installer directory aside, so that the same name can be installed again
   ansible.builtin.command:
