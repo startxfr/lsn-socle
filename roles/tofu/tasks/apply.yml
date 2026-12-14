@@ -31,7 +31,10 @@
   ansible.builtin.fail:
     msg: >-
       tofu apply failed (exit {{ tofu_applied.rc }}).
-      {{ (tofu_applied.stdout_lines | default([]) + tofu_applied.stderr_lines | default([])) | select('match', '^Error:') | list | join(' | ') }}
+      {{ (tofu_applied.stdout_lines | default([]) + tofu_applied.stderr_lines | default([])) | select('match', '^Error:')
+         | map('regex_replace', 'arn:aws[^ ]*', '<arn>') | map('regex_replace', '[0-9]{12}', '<acct>')
+         | map('regex_replace', 'Encoded authorization failure message:.*$', 'Encoded authorization failure message: <removed>')
+         | map('truncate', 300) | list | join(' | ') }}
       Read the full output on the host with the plan step; it is not printed here.
   when: tofu_applied.rc | int != 0
 
