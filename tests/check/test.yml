@@ -230,13 +230,13 @@
       vars:
         check_apps_all_items: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/files/app-secret-names.fake.json') | from_json)['items'] }}"
 
-    - name: The five bad Applications are named, the good ones are not, and no value is printed
+    - name: The fifteen bad Applications are named, the good ones are not, and no value is printed
       ansible.builtin.assert:
         that:
           - check_app_secret.rc | int == 1
-          - check_app_secret.names | length == 5
+          - check_app_secret.names | length == 15
           - check_app_secret.names | select('search', 'ok1') | list | length == 0
-          - check_app_secret.names | join(' ') is search('dockercfg.list')
+          - check_app_secret.names | join(' ') is search('dockercfg')
           - check_app_secret.names | join(' ') is not search('FAKEPASSWORD')
           - check_app_secret.error == ''
         fail_msg: "rc {{ check_app_secret.rc }}, names only: {{ check_app_secret.names | to_json }}, error: {{ check_app_secret.error }}"
@@ -252,7 +252,7 @@
       ansible.builtin.assert:
         that:
           - test_secret_result.status == 'FAIL'
-          - test_secret_result.detail is search('dockercfg.list')
+          - test_secret_result.detail is search('dockercfg')
           - (check_results | to_json) is not search('FAKEPASSWORD')
         quiet: true
       vars:
@@ -273,3 +273,31 @@
         quiet: true
       vars:
         test_secret_result: "{{ check_results | selectattr('name', 'equalto', 'Applications without secret-like names') | first }}"
+
+    # The script is lsn-security's and is pinned: a widened rule or an exit 0 on an exception would pass every other test here.
+    - name: The script is the reviewed one
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/../../roles/check/files/app-secret-names.py"
+        checksum_algorithm: sha256
+      register: test_script
+
+    - name: Its sha256 is the pinned one (lsn-security v4)
+      ansible.builtin.assert:
+        that: test_script.stat.checksum == 'ea9e83eef1dc1ea73b082977eac136ca87f3b22b9742fa93cdebe24cd71372d2'
+        fail_msg: "app-secret-names.py is not the version that lsn-security reviewed: {{ test_script.stat.checksum }}"
+        quiet: true
+
+    - name: Judge a cluster that does not serve the Application API (not a PASS)
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: app_secrets.yml
+      vars:
+        check_apps_all_items: []
+        check_apps_api_found: false
+
+    - name: It is a check that could not run
+      ansible.builtin.assert:
+        that:
+          - check_app_secret.rc | int == 2
+          - check_app_secret.error is search('not served')
+        quiet: true

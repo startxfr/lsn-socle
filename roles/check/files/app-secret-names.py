@@ -9,21 +9,42 @@ try:
 except Exception:
     print("cannot run: PyYAML missing", file=sys.stderr); sys.exit(2)
 
-SECRETISH = re.compile(r'(pass(word|wd)?|token|secret|credentials?|creds?|api[-_]?key|private[-_]?key|access[-_]?key|'
+SECRETISH = re.compile(r'(pass(word|wd)?|pwd|(^|[^a-z])pw($|[^a-z])|token|secret|credentials?|creds?|api[-_]?key|private[-_]?key|access[-_]?key|'
                        r'secret[-_]?key|auth[-_]?key|bearer|client[-_]?secret)', re.I)
 # Keys whose value is the NAME of a Secret, accepted only when the value is a DNS-1123 name (checked in memory, never printed).
-NAME_ONLY = re.compile(r'^(existingSecret|[A-Za-z0-9]*[Ss]ecret[Nn]ame|[A-Za-z0-9]*[Ss]ecretRef|name|key)$')
+NAME_ONLY = re.compile(r'^(existingSecret|[A-Za-z0-9]*[Ss]ecret[Nn]ame|[A-Za-z0-9]*[Ss]ecretRef)$')
 NAME_PARENT = re.compile(r'([Ss]ecretRef|[Ss]ecretKeyRef|[Ss]ecret)$')
+KEY_PARENT = re.compile(r'([Ss]ecretRef|[Ss]ecretKeyRef)$')     # a data key is a name only under a reference
+HEX = re.compile(r'^[0-9a-fA-F]{20,}$')
+SAFE_SEGMENT = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,62}$|^[0-9]{1,6}$')
 DNS = re.compile(r'^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$')
 DATA_KEY = re.compile(r'^[-._a-zA-Z0-9]{1,253}$')   # a key of a Secret (AWS_SECRET_ACCESS_KEY, tls.key): a name, not a value
 USERINFO = re.compile(r'://[^/@\s]*@')
 
+def looks_random(value):
+    # A name is words joined by dashes or dots; a long run of hex, or letters and digits mixed with no separator, is a token.
+    if HEX.match(value):
+        return True
+    return len(value) >= 16 and not re.search(r'[-._]', value) and re.search(r'[0-9]', value) and re.search(r'[A-Za-z]', value)
+
+def shown(path):
+    # The path is printed only up to the first secret-like segment, and a segment that is not a plain word is never printed:
+    # a map key can itself be a credential (htpasswd: {"alice:<hash>": ...}).
+    out = []
+    for seg in path:
+        out.append(seg if SAFE_SEGMENT.match(seg) else '<key>')
+        if SECRETISH.search(seg):
+            if len(out) < len(path):
+                out.append('*')
+            break
+    return '.'.join(out)
+
 def name_only(path, value):
     last = path[-1]
     parent = path[-2] if len(path) > 1 else ''
-    if not isinstance(value, str):
+    if not isinstance(value, str) or looks_random(value):
         return False
-    if last == 'key' and NAME_PARENT.search(parent):
+    if last == 'key' and KEY_PARENT.search(parent):
         return bool(DATA_KEY.match(value))
     if not DNS.match(value):
         return False
@@ -31,19 +52,32 @@ def name_only(path, value):
         return bool(NAME_PARENT.search(parent))
     return bool(NAME_ONLY.match(last))
 
-def walk(obj, path):
+MAX_NODES = 200000
+
+class TooLarge(Exception):
+    pass
+
+def walk(obj, path, count=None):
+    # Bounded: YAML aliases can make a small document a huge tree.
+    count = count if count is not None else [0]
+    count[0] += 1
+    if count[0] > MAX_NODES:
+        raise TooLarge()
     if isinstance(obj, dict):
         for k, v in obj.items():
-            yield from walk(v, path + [str(k)])
+            yield from walk(v, path + [str(k)], count)
     elif isinstance(obj, list):
         for i, v in enumerate(obj):
-            yield from walk(v, path + [str(i)])
+            yield from walk(v, path + [str(i)], count)
     else:
         yield path, obj
 
 def check_path(where, path, value, out):
+    if isinstance(value, str) and USERINFO.search(value):
+        out.append('%s %s (a URL with a user name or a password)' % (where, shown(path) or '<value>'))
+        return
     if any(SECRETISH.search(p) for p in path) and not name_only(path, value):
-        out.append('%s %s' % (where, '.'.join(path)))
+        out.append('%s %s' % (where, shown(path)))
 
 def main():
     try:
@@ -52,6 +86,18 @@ def main():
         print("cannot run: input is not JSON", file=sys.stderr); return 2
     found = 0
     for app in doc.get('items', []):
+        try:
+            found += check_app(app)
+        except Exception as e:
+            found += 1
+            md = app.get('metadata', {}) if isinstance(app, dict) else {}
+            why = 'too large' if isinstance(e, TooLarge) else 'cannot be read'
+            print('%s/%s: %s (checked by hand)' % (md.get('namespace', '?'), md.get('name', '?'), why))
+    return 1 if found else 0
+
+def check_app(app):
+    found = 0
+    if True:
         md = app.get('metadata', {}); spec = app.get('spec', {})
         sources = ([spec['source']] if spec.get('source') else []) + list(spec.get('sources') or [])
         out = []
@@ -74,6 +120,9 @@ def main():
                 check_path('valuesObject', path, val, out)
             for e in ((src.get('plugin') or {}).get('env') or []):
                 check_path('plugin env', [str(e.get('name', ''))], e.get('value'), out)
+            k = src.get('kustomize') or {}
+            for path, val in walk(k, []):
+                check_path('kustomize', path, val, out)
             j = ((src.get('directory') or {}).get('jsonnet') or {})
             for kind in ('extVars', 'tlas'):
                 for e in j.get(kind) or []:
@@ -81,6 +130,11 @@ def main():
         if out:
             found += 1
             print('%s/%s: %s' % (md.get('namespace', '?'), md.get('name', '?'), ', '.join(sorted(set(out)))))
-    return 1 if found else 0
+    return found
 
-sys.exit(main())
+try:
+    rc = main()
+except Exception:
+    print("cannot run: unexpected input", file=sys.stderr)
+    rc = 2
+sys.exit(rc)

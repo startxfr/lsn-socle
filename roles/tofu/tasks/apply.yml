@@ -15,6 +15,8 @@
       else 'the saved plan is not the one whose SHA-256 was given; read the new plan and give its SHA-256' }}.
     quiet: true
 
+# The output of tofu can hold resource attributes (a failure prints the values of the plan), so it is never shown: no_log on the command,
+# then the summary line on success, and only the lines that start with "Error:" on failure (S5, lsn-security).
 - name: Apply the saved plan
   ansible.builtin.command:
     argv: ["{{ tofu_binary }}", "-chdir={{ tofu_root_dir }}", apply, -input=false, -no-color, "{{ tofu_plan_file }}"]
@@ -22,13 +24,22 @@
     TF_IN_AUTOMATION: "1"
   register: tofu_applied
   changed_when: true
+  failed_when: false
+  no_log: true
+
+- name: Say why the apply failed (the error lines only)
+  ansible.builtin.fail:
+    msg: >-
+      tofu apply failed (exit {{ tofu_applied.rc }}).
+      {{ (tofu_applied.stdout_lines | default([]) + tofu_applied.stderr_lines | default([])) | select('match', '^Error:') | list | join(' | ') }}
+      Read the full output on the host with the plan step; it is not printed here.
+  when: tofu_applied.rc | int != 0
 
 # Only the summary line of tofu ("Apply complete! Resources: 0 added, 0 changed, 22 destroyed."): counts, no name, no value.
-# The rest of the output is not printed (it can hold resource attributes). The run of 2026-12-13 had no such line in its log.
 - name: Keep the summary line of the apply
   ansible.builtin.set_fact:
     tofu_apply_summary: >-
-      {{ tofu_applied.stdout | regex_search('Apply complete! Resources: [0-9]+ added, [0-9]+ changed, [0-9]+ destroyed[.]')
+      {{ tofu_applied.stdout | regex_search('Apply complete! Resources: ([0-9]+ (imported|added|changed|destroyed|forgotten)(, )?)+[.]')
          | default('tofu printed no apply summary line', true) }}
 
 - name: Say what the apply did

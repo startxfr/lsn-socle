@@ -57,9 +57,11 @@
       loop_control:
         label: "{{ item.kind }}"
       register: check_read_day2
+      no_log: true # the Applications hold their values: nothing of a failed read is printed
 
 # The Applications of every namespace, for the check that none of them carries a secret-like name. They stay in memory
-# (no_log: the specs are what may hold a secret) and only the names that app-secret-names.py prints are kept.
+# (no_log: the specs are what may hold a secret) and only the names that app-secret-names.py prints are kept. no_log also hides why a
+# read failed, so a failure says its usual causes in a fixed message (S8).
 - name: Read the Applications of every namespace
   when: check_scope == 'day2'
   block:
@@ -75,8 +77,14 @@
       ansible.builtin.include_tasks: app_secrets.yml
       vars:
         check_apps_all_items: "{{ check_apps_all.resources | default([]) }}"
+        check_apps_api_found: "{{ check_apps_all.api_found | default(false) }}"
+  rescue:
+    - name: Say why the Applications could not be checked, without their content
+      ansible.builtin.set_fact:
+        check_app_secret: {rc: 2, names: [], error: "the Applications could not be read (Forbidden, a timeout or an API that is not served)"}
 
 - name: Index what was read
+  no_log: true # check_d holds the Applications, with their values
   ansible.builtin.set_fact:
     check_r: "{{ dict(check_read.results | map(attribute='item.key') | zip(check_read.results | map(attribute='resources', default=[]))) }}"
     check_d: "{{ dict((check_read_day2.results | default([])) | map(attribute='item.key') | zip(check_read_day2.results | default([]))) }}"
