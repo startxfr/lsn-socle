@@ -156,12 +156,17 @@
           gone: [snap-0a1b, tgw-0a1b, eipassoc-0a1b, acl-0a1b, sgr-0a1b, rtbassoc-0a1b]
           kept: "<id>"
         - name: IAM unique ids
-          line: "{{ 'Error: ' ~ ['AROA', 'AIDA', 'AIPA', 'ANPA', 'ANVA', 'ASCA', 'AGPA', 'ASIA', 'AKIA'] | map('regex_replace', '$', 'ABCDEFGHIJKLMNOP') | join(' ') }}"
+          line: >-
+            {{ 'Error: ' ~ ['AROA', 'AIDA', 'AIPA', 'ANPA', 'ANVA', 'ASCA', 'AGPA', 'ASIA', 'AKIA'] | map('regex_replace', '$', 'ABCDEFGHIJKLMNOP') |
+            join(' ') }}
           gone: [AROAABCDEFGH, AIDAABCDEFGH, AIPAABCDEFGH, ANPAABCDEFGH, ANVAABCDEFGH, ASCAABCDEFGH, AGPAABCDEFGH, ASIAABCDEFGH, AKIAABCDEFGH]
           kept: "<key-id>"
         - {name: a KMS key id, line: "Error: key 1234abcd-12ab-34cd-56ef-1234567890ab is disabled", gone: ["1234abcd-12ab"], kept: "<uuid>"}
         - {name: a session token, line: "{{ 'Error: token ' ~ 'FwoGZXIvYXdzEBYaD' * 4 }}", gone: [FwoGZXIvYXdzEBYaDFwoG], kept: "<blob>"}
-        - {name: the encoded message in capitals, line: "Error: ENCODED AUTHORIZATION FAILURE MESSAGE: SECRETBLOBVALUE", gone: [SECRETBLOBVALUE], kept: "<removed>"}
+        - name: the encoded message in capitals
+          line: "Error: ENCODED AUTHORIZATION FAILURE MESSAGE: SECRETBLOBVALUE"
+          gone: [SECRETBLOBVALUE]
+          kept: "<removed>"
         - {name: an account with spaces, line: "Error: account 1234 5678 9012 is not allowed", gone: ["1234 5678"], kept: "<acct>"}
         - {name: an account in groups of three, line: "Error: account 123-456-789-012 is not allowed", gone: ["123-456"], kept: "<acct>"}
         - {name: an account in plain digits, line: "Error: account 210987654321 is not allowed", gone: ["210987654321"], kept: "<acct>"}

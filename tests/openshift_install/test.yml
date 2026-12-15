@@ -311,8 +311,12 @@
     # Before the long run too (Ctrl-C skips `always`): the include sits before the block in both steps.
     - name: The two steps close the directory before the run
       vars:
-        test_install_top: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/openshift_install/tasks/install.yml') | from_yaml | map(attribute='name') | list }}"
-        test_destroy_top: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/openshift_install/tasks/destroy.yml') | from_yaml | map(attribute='name') | list }}"
+        test_install_top: >-
+          {{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/openshift_install/tasks/install.yml') | from_yaml | map(attribute='name') |
+          list }}
+        test_destroy_top: >-
+          {{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/openshift_install/tasks/destroy.yml') | from_yaml | map(attribute='name') |
+          list }}
       ansible.builtin.assert:
         that:
           - test_install_top.index('Make the installer directory readable by the user only, before the run') < test_install_top.index('Create the cluster')

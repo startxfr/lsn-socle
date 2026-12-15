@@ -13,12 +13,10 @@
         gitops_rb_found: "{{ test_case.rolebindings | default([]) }}"
         gitops_ns_require_marker: "{{ test_case.after_creation | default(false) }}"
         gitops_ns_start: "{{ test_case.start | default({}) }}"
+        test_fresh: "{{ test_case.found | default([]) | rejectattr('metadata.name', 'in', (test_case.start | default({})).keys() | list) | list }}"
         # What this run created, name to uid: by default the uid of each namespace that did not exist at the first check (a faithful creation).
         gitops_ns_created: >-
-          {{ test_case.created | default(dict(test_case.found | default([]) | rejectattr('metadata.name', 'in', (test_case.start | default({})).keys() | list)
-                                                  | map(attribute='metadata.name') | list
-                                                  | zip(test_case.found | default([]) | rejectattr('metadata.name', 'in', (test_case.start | default({})).keys() | list)
-                                                  | map(attribute='metadata.uid') | list))) }}
+          {{ test_case.created | default(dict(test_fresh | map(attribute='metadata.name') | list | zip(test_fresh | map(attribute='metadata.uid') | list))) }}
         gitops_ns_targets: "{{ test_case.targets | default(['lasuite-dev', 'lasuite-dev-allinone', 'lasuite-operator']) }}"
         gitops_namespace_admins: "{{ test_case.admins | default(['kube:admin', 'system:admin']) }}"
 

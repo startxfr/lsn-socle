@@ -2,7 +2,8 @@
 # Read-only checks of a cluster for lsn-operator (WP-0001 T6, from lsn-startx-context preflight.sh;
 # ADR-0005 move 4, ADR-0007). Never reads a Secret.
 check_scope: day2 # cluster: the cluster only | day2: also the prerequisites, Argo CD and the SuitePlatform
-check_app_secret_script: "{{ role_path }}/files/app-secret-names.py" # the script of the secret-name check; it runs only if its sha256 is the reviewed one (app_secrets.yml)
+# The script of the secret-name check; it runs only if its sha256 is the reviewed one (app_secrets.yml).
+check_app_secret_script: "{{ role_path }}/files/app-secret-names.py"
 check_home: "{{ lookup('ansible.builtin.env', 'LSN_SOCLE_HOME') | default(lookup('ansible.builtin.env', 'HOME'), true) }}"
 check_cluster: "{{ socle_cluster_name }}"
 check_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clusters/' ~ check_cluster) }}"

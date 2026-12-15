@@ -396,11 +396,15 @@
           rendered: "{{ test_rr }}"
           problems: ['differs: annotations']
         - name: it has an owner, whose deletion would cascade
-          live: "{{ test_rr | combine({'metadata': {'ownerReferences': [{'apiVersion': 'v1', 'kind': 'ConfigMap', 'name': 'x', 'uid': 'u'}]}}, recursive=true) }}"
+          live: >-
+            {{ test_rr | combine({'metadata': {'ownerReferences': [{'apiVersion': 'v1', 'kind': 'ConfigMap', 'name': 'x', 'uid': 'u'}]}},
+            recursive=true) }}
           rendered: "{{ test_rr }}"
           problems: ['differs: ownerReferences']
         - name: an operation with a source of its own
-          live: "{{ test_rr | combine({'operation': {'sync': {'source': {'repoURL': 'https://x.example.invalid', 'chart': 'c', 'targetRevision': '9.9.9'}}}}, recursive=true) }}"
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'source': {'repoURL': 'https://x.example.invalid', 'chart': 'c', 'targetRevision':
+            '9.9.9'}}}}, recursive=true) }}
           rendered: "{{ test_rr }}"
           problems: ['differs: operation']
         - name: an operation with sources
@@ -412,7 +416,10 @@
           rendered: "{{ test_rr }}"
           problems: ['differs: operation']
         - name: an automated operation on the same source
-          live: "{{ test_rr | combine({'operation': {'initiatedBy': {'automated': true}, 'sync': {'revision': '1.2.3', 'prune': true, 'source': {'repoURL': 'https://h.example.invalid/stable', 'chart': 'cluster-argocd', 'targetRevision': '1.2.3', 'helm': {'valueFiles': ['values-aoa-lasuite.yaml'], 'valuesObject': {'application': {'vars': {'domain': 'apps.x.example.invalid'}}}}}}}}, recursive=true) }}"
+          live: >-
+            {{ test_rr | combine({'operation': {'initiatedBy': {'automated': true}, 'sync': {'revision': '1.2.3', 'prune': true, 'source': {'repoURL':
+            'https://h.example.invalid/stable', 'chart': 'cluster-argocd', 'targetRevision': '1.2.3', 'helm': {'valueFiles':
+            ['values-aoa-lasuite.yaml'], 'valuesObject': {'application': {'vars': {'domain': 'apps.x.example.invalid'}}}}}}}}, recursive=true) }}
           rendered: "{{ test_rr }}"
           problems: []
         - name: it carries helm parameters
@@ -507,7 +514,9 @@
         - name: an annotation and an owner were left on the AppProject
           file: project_shape.yml
           vars:
-            gitops_project_live: "{{ test_pj | combine({'metadata': {'annotations': {'argocd.argoproj.io/skip-reconcile': 'true'}, 'ownerReferences': [{'kind': 'ConfigMap', 'name': 'x', 'uid': 'u', 'apiVersion': 'v1'}]}}, recursive=true) }}"
+            gitops_project_live: >-
+              {{ test_pj | combine({'metadata': {'annotations': {'argocd.argoproj.io/skip-reconcile': 'true'}, 'ownerReferences': [{'kind':
+              'ConfigMap', 'name': 'x', 'uid': 'u', 'apiVersion': 'v1'}]}}, recursive=true) }}
             gitops_project_rendered: "{{ test_pj }}"
           result: gitops_project_problems
           expect: [annotations differ, ownerReferences differ]
@@ -575,7 +584,12 @@
           msg: "lasuite-dev"
         - name: one of two was not created
           file: namespace_created.yml
-          vars: {gitops_ns_to_create: [lasuite-dev, lasuite-operator], gitops_ns_create_results: {results: [{item: lasuite-dev, method: create, result: {metadata: {uid: u1}}}, {item: lasuite-operator, method: update, result: {metadata: {uid: u2}}}]}}
+          vars:
+            gitops_ns_to_create: [lasuite-dev, lasuite-operator]
+            gitops_ns_create_results:
+              results:
+                - {item: lasuite-dev, method: create, result: {metadata: {uid: u1}}}
+                - {item: lasuite-operator, method: update, result: {metadata: {uid: u2}}}
           refused: true
           msg: "created by this run.*lasuite-operator"
         - name: nothing to create
@@ -685,7 +699,7 @@
           file: destinations_guard.yml
           vars:
             gitops_ns_targets: "{{ test_targets }}"
-            gitops_child_destinations: [openshift-?]
+            gitops_child_destinations: ["openshift-?"]
             gitops_project_destinations: []
           refused: true
           msg: "openshift-[?]"
@@ -719,7 +733,9 @@
     - name: The creation cannot merge, replace or mark, and the marker is held to the uid
       vars:
         test_names: "{{ test_apply_tasks | map(attribute='name') | list }}"
-        test_create: "{{ test_apply_tasks | selectattr('name', 'equalto', 'Create them as the administrator, the platform one labelled as the chart and lsn-operator do') | first }}"
+        test_create: >-
+          {{ test_apply_tasks | selectattr('name', 'equalto',
+          'Create them as the administrator, the platform one labelled as the chart and lsn-operator do') | first }}
         test_patch: "{{ test_mark_tasks | selectattr('name', 'equalto', 'Mark the namespace, only if it is still the object that was created') | first }}"
       ansible.builtin.assert:
         that:
@@ -733,7 +749,9 @@
           - test_patch['kubernetes.core.k8s_json_patch'].patch | regex_replace('[{} ]', '') == 'gitops_ns_marker_ops'
           - test_names.index('Judge what the creation returned') > test_names.index(test_create.name)
           - test_names.index('Mark each namespace that this run created, held to its uid') > test_names.index('Judge what the creation returned')
-          - test_names.index('Check the namespaces again right after their creation') > test_names.index('Mark each namespace that this run created, held to its uid')
+          - >-
+            test_names.index('Check the namespaces again right after their creation')
+            > test_names.index('Mark each namespace that this run created, held to its uid')
         fail_msg: "{{ test_names | to_json }}"
         quiet: true
 
@@ -915,7 +933,15 @@
 
     - name: Run the playbook with extra vars, as make run does
       ansible.builtin.command:
-        argv: [ansible-playbook, startx.lasuite_socle.gitops, -e, "@{{ test_out }}/internals-env.yml", -e, "{{ test_extra | to_json }}", -e, "socle_step={{ 'apply' if test_case.refused else 'render' }}"]
+        argv:
+          - ansible-playbook
+          - startx.lasuite_socle.gitops
+          - -e
+          - "@{{ test_out }}/internals-env.yml"
+          - -e
+          - "{{ test_extra | to_json }}"
+          - -e
+          - "socle_step={{ 'apply' if test_case.refused else 'render' }}"
       vars:
         test_extra: "{{ test_case.extra }}"
       loop:
