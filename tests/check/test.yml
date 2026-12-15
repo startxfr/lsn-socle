@@ -288,6 +288,47 @@
         fail_msg: "app-secret-names.py is not the version that lsn-security reviewed: {{ test_script.stat.checksum }}"
         quiet: true
 
+    # The checksum that the role holds is the one of the script of the tree, and the script that is about to run is held to it (lsn-security, round 4, S3):
+    # the copy that runs is the one of the collection of the image, which make test-check does not rebuild.
+    - name: The role holds the checksum of the script of the tree
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/check/tasks/app_secrets.yml') is search(test_script.stat.checksum)
+        quiet: true
+
+    - name: Make a copy of the script that differs by one comment
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .py
+      register: test_changed
+
+    - name: Write it
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/check/files/app-secret-names.py') }}\n# changed\n"
+        dest: "{{ test_changed.path }}"
+        mode: "0600"
+
+    - name: Run the check with that script
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: app_secrets.yml
+      vars:
+        check_app_secret_script: "{{ test_changed.path }}"
+        check_apps_all_items: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/files/app-secret-names.fake.json') | from_json)['items'] }}"
+        check_apps_api_found: true
+
+    - name: It did not run, and that is a check that could not run, never a PASS
+      ansible.builtin.assert:
+        that:
+          - check_app_secret.rc | int == 2
+          - check_app_secret.names == []
+          - check_app_secret.error is search('not the reviewed version')
+        quiet: true
+
+    - name: Remove the copy
+      ansible.builtin.file:
+        path: "{{ test_changed.path }}"
+        state: absent
+
     - name: Judge a cluster that does not serve the Application API (not a PASS)
       ansible.builtin.include_role:
         name: startx.lasuite_socle.check
