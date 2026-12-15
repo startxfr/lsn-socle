@@ -628,7 +628,16 @@
           result: gitops_ns_created
           expect: {}
         # The patch that marks: the first operation tests the uid on the server, the key is escaped, the creating key goes in the same patch.
-        - name: the patch of a created namespace
+        - name: the patch of a created namespace that is not the platform one
+          file: namespace_marker_ops.yml
+          vars: {gitops_ns_mark_name: lasuite-operator, gitops_ns_mark_uid: u1}
+          result: gitops_ns_marker_ops
+          expect:
+            - {op: test, path: /metadata/uid, value: u1}
+            - {op: add, path: /metadata/annotations/lsn-socle.startx.fr~1created-by, value: lsn-socle}
+            - {op: remove, path: /metadata/annotations/lsn-socle.startx.fr~1creating}
+            - {op: remove, path: /metadata/labels/lsn-socle.startx.fr~1creating}
+        - name: the patch of the platform namespace adds the label that lsn-operator trusts, held to the uid too
           file: namespace_marker_ops.yml
           vars: {gitops_ns_mark_name: lasuite-dev, gitops_ns_mark_uid: u1}
           result: gitops_ns_marker_ops
@@ -636,6 +645,8 @@
             - {op: test, path: /metadata/uid, value: u1}
             - {op: add, path: /metadata/annotations/lsn-socle.startx.fr~1created-by, value: lsn-socle}
             - {op: remove, path: /metadata/annotations/lsn-socle.startx.fr~1creating}
+            - {op: remove, path: /metadata/labels/lsn-socle.startx.fr~1creating}
+            - {op: add, path: /metadata/labels/lasuite.startx.fr~1platform, value: dev}
         - name: every destination is covered
           file: destinations_guard.yml
           vars:
@@ -773,7 +784,7 @@
         test_names: "{{ test_apply_tasks | map(attribute='name') | list }}"
         test_create: >-
           {{ test_apply_tasks | selectattr('name', 'equalto',
-          'Create them as the administrator, the platform one labelled as the chart and lsn-operator do') | first }}
+          'Create them as the administrator') | first }}
         test_patch: "{{ test_mark_tasks | selectattr('name', 'equalto', 'Mark the namespace, only if it is still the object that was created') | first }}"
       ansible.builtin.assert:
         that:
@@ -782,6 +793,8 @@
           - test_create['kubernetes.core.k8s'].force is not defined
           - test_create['kubernetes.core.k8s'].merge_type is not defined
           - test_create['kubernetes.core.k8s'].definition.metadata.annotations is not search('marker')
+          - test_create['kubernetes.core.k8s'].definition.metadata.labels is not search('platform')
+          - test_create['kubernetes.core.k8s'].definition.metadata.labels is not search('marker')
           - test_create.loop | regex_replace('[{} ]', '') == 'gitops_ns_to_create'
           - test_create.register == 'gitops_ns_create_results'
           - test_patch['kubernetes.core.k8s_json_patch'].patch | regex_replace('[{} ]', '') == 'gitops_ns_marker_ops'

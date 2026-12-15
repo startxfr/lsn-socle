@@ -1,11 +1,14 @@
 ---
 # The JSON patch that marks ONE namespace that this run created (lsn-security, round 4, MF4). Expects gitops_ns_mark_name and gitops_ns_mark_uid. The
 # first operation is a `test` on the uid, evaluated by the API server together with the others: the marker lands only on the object that was created,
-# never on one that was deleted and made again under the same name. The creating key (written at the creation, so that the annotations map exists
-# and `add` is a plain add) is removed by the same patch. `/` of a key is `~1` in a JSON pointer.
+# never on one that was deleted and made again under the same name. The creating key (written as an annotation and a label at the creation, so that
+# both maps exist and `add` is a plain add) is removed by the same patch, and the platform label that lsn-operator trusts is added here, not at the creation. `/` of a key is `~1` in a JSON pointer.
 - name: Build the patch
   ansible.builtin.set_fact:
-    gitops_ns_marker_ops:
-      - {op: test, path: /metadata/uid, value: "{{ gitops_ns_mark_uid }}"}
-      - {op: add, path: "/metadata/annotations/{{ gitops_ns_marker_key | replace('~', '~0') | replace('/', '~1') }}", value: "{{ gitops_ns_marker_value }}"}
-      - {op: remove, path: "/metadata/annotations/{{ gitops_ns_creating_key | replace('~', '~0') | replace('/', '~1') }}"}
+    gitops_ns_marker_ops: >-
+      {{ [{'op': 'test', 'path': '/metadata/uid', 'value': gitops_ns_mark_uid},
+          {'op': 'add', 'path': '/metadata/annotations/' ~ (gitops_ns_marker_key | replace('~', '~0') | replace('/', '~1')), 'value': gitops_ns_marker_value},
+          {'op': 'remove', 'path': '/metadata/annotations/' ~ (gitops_ns_creating_key | replace('~', '~0') | replace('/', '~1'))},
+          {'op': 'remove', 'path': '/metadata/labels/' ~ (gitops_ns_creating_key | replace('~', '~0') | replace('/', '~1'))}]
+         + ([{'op': 'add', 'path': '/metadata/labels/lasuite.startx.fr~1platform', 'value': gitops_platform_name}]
+            if gitops_ns_mark_name == gitops_platform_namespace and gitops_platform_name | length > 0 else []) }}

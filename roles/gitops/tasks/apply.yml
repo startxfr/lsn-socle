@@ -24,7 +24,10 @@
   ansible.builtin.set_fact:
     gitops_ns_to_create: "{{ gitops_ns_targets | difference(gitops_ns_start.keys() | list) }}"
 
-- name: Create them as the administrator, the platform one labelled as the chart and lsn-operator do
+# No trusted label and no marker at the creation (lsn-security, round 5, MF11): if someone made the name in between, the module merges what it sends into
+# their object, and whatever it sent would stay. The creating annotation and label are harmless, and make sure that both maps exist; the platform label,
+# which lsn-operator trusts, goes in the patch that is held to the uid (namespace_marker_ops.yml).
+- name: Create them as the administrator
   kubernetes.core.k8s:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
     state: present
@@ -34,9 +37,7 @@
       metadata:
         name: "{{ item }}"
         annotations: "{{ {gitops_ns_creating_key: 'true'} }}"
-        labels: >-
-          {{ {'lasuite.startx.fr/platform': gitops_platform_name}
-             if (item == gitops_platform_namespace and gitops_platform_name | length > 0) else {} }}
+        labels: "{{ {gitops_ns_creating_key: 'true'} }}"
   loop: "{{ gitops_ns_to_create }}"
   register: gitops_ns_create_results
 

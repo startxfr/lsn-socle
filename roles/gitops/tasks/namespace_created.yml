@@ -20,5 +20,7 @@
     fail_msg: >-
       Refused before anything is marked. Namespaces that did not exist at the first check and were not created by this run (they exist now, made by
       someone else, or the creation returned no object): {{ gitops_ns_to_create | difference(gitops_ns_created.keys() | list) | join(', ') }}.
-      Delete them if they hold nothing, wait until they are gone, and run this step again.
+      Namespaces that this run did create and leaves unmarked: {{ gitops_ns_created.keys() | list | join(', ') or 'none' }}.
+      Delete the first ones if they hold nothing, wait until they are gone, and run this step again; the second ones carry no marker and the next run
+      refuses them, so delete them too.
     quiet: true
