@@ -7,10 +7,11 @@ La Suite numérique (Docs, Drive, Messages, …) right away. *Socle* is French f
 
 > **Status: code written, never run.** The repository was created on 2026-12-10. The first target,
 > **OpenShift on AWS (IPI)**, exists as code: the state bucket, the DNS zone, the suite S3 buckets, the
-> installer role, and the execution environment that runs them. It is tested **offline only**: nobody has run it
-> against AWS yet, so nothing is `tested` ([compatibility](docs/compatibility.md)). The day-2 role (Argo CD and the
-> helm-repository charts) is written against the published `cluster-argocd` 21.3.474, not run yet. The read-only `check`
-> role, OKD, the compact shape and the port 25 test through the load balancer are written too. To run it, follow the
+> installer role, and the execution environment that runs them. One target has run end to end, the compact cluster on AWS
+> (2026-12-13, [report](docs/reports/2026-12-13-compact-run-c3.md)); everything changed since is tested **offline only**
+> ([compatibility](docs/compatibility.md)). The day-2 role (Argo CD and the helm-repository charts) is written against the
+> published `cluster-argocd`. The read-only `check` role, OKD, the compact shape and the port 25 test through the load balancer
+> are written too. To run it, follow the
 > [first run](docs/user-guide/first-run-aws-ipi.md). The work is
 > [WP-0001](docs/wp/WP-0001-aws-ipi-sno-and-prerequisites.md); see the [Roadmap](#roadmap).
 

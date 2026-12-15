@@ -290,7 +290,16 @@ Verify that nothing is left, in one step: `make run PLAYBOOK=aws_ipi ENV=$E STEP
 PASS means the cluster is gone and the DNS zone with its delegation is intact; the report is
 `teardown-report.txt` in the output directory). Once it passes, delete the kept installer directories:
 `rm -rf ~/.local/share/lsn-socle/clusters/lsnsocle-t1/installer.destroyed-*`. Their `auth/` still holds the
-kubeconfig and the kubeadmin password of the destroyed cluster. By hand, the same checks are, read-only (the tagging API can lag a few minutes):
+kubeconfig and the kubeadmin password of the destroyed cluster.
+
+What a run leaves on the workstation, and what is sensitive in it (the role makes the installer directory readable by your user only, but a
+copy that you made, or a directory of an older release, keeps its own mode): in `<output dir>/installer/`, `auth/` (kubeconfig and kubeadmin
+password), `.openshift_install_state.json` (certificates and keys), the installer log, and `install-config.yaml` until the installer consumes it;
+`installer.destroyed-*` next to it (the same, for a destroyed cluster); `install-config.yaml.kept` of an older release (it held the full pull
+secret; the current one is redacted); the result files of an asynchronous task in `~/.ansible_async/` if the directory exists. Remove them with
+fixed paths, after the teardown check passes, and look at the list before you run `rm`.
+
+By hand, the same checks are, read-only (the tagging API can lag a few minutes):
 
 ```sh
 aws resourcegroupstaggingapi get-resources --region eu-north-1 \

@@ -9,13 +9,12 @@ it is written by hand until git-cliff is configured, with the first release.
 - Role `gitops` (lsn-security, second review of 2026-12-14): the effect check of the role bindings judges exact names (a User `system:serviceaccount:<ns>:<name>` as
   that service account; a Group only the admin groups and `system:serviceaccounts:<its own namespace>`; a service account only of its namespace, `openshift-*`,
   `kube-*` and `lasuite-operator`; every other `system:*` refused). The checks right after the creation and right before the root fail closed (every namespace
-  exists, is Active and carries the marker; one that did not exist at the start has no requester), and in an adopted namespace a workload that Argo CD does not
-  track is refused. The AppProject is replaced and read back like the root, and the live root is compared with the rendered one (repository, chart, version, files,
+  exists, is Active and carries the marker; one that did not exist at the start has no requester, and one that existed is the same object by its uid). The AppProject is replaced and read back like the root, and the live root is compared with the rendered one (repository, chart, version, files,
   project, destination, prune, vars). The destinations of the child Applications of the verified root must be covered, else nothing is applied. Lists given as a
   string are refused. A `tofu` failure prints only its `Error:` lines, with ARNs, account numbers and encoded messages removed.
 - Role `check` (lsn-security): the Applications are projected to names and states in one task under `no_log` before anything loops over them (a loop label does not
-  hide `item` with `-v`); the secret-name check treats a missing Application API as a check that could not run; script version 6 (a credential-shaped map key is a
-  finding and is not printed).
+  hide `item` with `-v`); the secret-name check treats a missing Application API as a check that could not run; script version 7 (a credential-shaped map key is a
+  finding and is not printed; env name/value pairs and `basicAuth`).
 - Role `openshift_install` (lsn-main, 2026-12-14): `install-config.yaml.kept` no longer holds the pull secret (it is redacted), and the whole installer directory,
   its log included, is made readable by the user only after an install and a destroy.
 - **Breaking** (role `gitops`, lsn-security, helm E1 v6 and v7). Read before the first `apply` on a cluster that an earlier release set up.
@@ -26,8 +25,11 @@ it is written by hand until git-cliff is configured, with the first release.
     but `application.vars`. A root of an earlier release that holds more than that is not replaced while it prunes (a dropped key changes what
     the chart renders, and a pruned child with its finalizer cascades to the Suite): run the first `apply` after the upgrade with
     `socle_gitops.root_prune: false`, read what Argo CD shows as OutOfSync, then run it again without it.
-  - On a cluster that an earlier release set up, the namespaces were made by the chart (requester `project`) and carry no marker: `apply` refuses
-    them until you read who is bound in each (`oc get rolebindings -n <name>`) and list it in `socle_gitops.namespaces_adopted`.
+  - **No adoption of a namespace** (user decision of 2026-12-14). On a cluster that an earlier release set up, the namespaces were made by the chart
+    (requester `project`) and carry no marker: `apply` refuses them, and `socle_gitops.namespaces_adopted` does not exist (refused if set). Delete the
+    namespace when it holds no data, or read it and annotate it yourself; the procedure, the data namespaces and what is not verified are in
+    [docs/environment-file.md](docs/environment-file.md#namespaces-of-an-earlier-release). A new upgrade of a cluster is a migration, not a rerun.
+  - The variables that the namespace checks keep between their steps (`gitops_ns_*`) are refused when they come from an environment file or `-e`.
 - Role `gitops` (lsn-security, helm E1 v7): `apply` creates as the administrator, before any wait and any Secret, every namespace that Argo CD
   will manage (platform, Suite, `lasuite-operator`, the namespaces of the cluster-wide operators of the root, those of `socle_gitops.secrets`),
   marked with `lsn-socle.startx.fr/created-by`, and refuses one that another user made (`openshift.io/requester` not empty and not in
@@ -40,7 +42,7 @@ it is written by hand until git-cliff is configured, with the first release.
   files: they are templated and given the highest precedence, so keep them out of shared hands.
 - Role `check` (lsn-security, 2026-12-13): at scope `day2`, no Argo CD Application of any namespace may carry a secret-like name in its Helm parameters, values,
   `valuesObject`, plugin env or jsonnet variables (`FAIL`; names only, never a value; the Applications stay in memory). `files/app-secret-names.py` is
-  lsn-security's script (sha256 `a133c29f…ea3d`, version 5: also a user name or a password in any URL, kustomize, secret-like values that are not names, and a value with the shape of an AWS key id, a GitHub token or a private key under any name), run with `-E -P` because `-I` hides the packages of the execution environment.
+  lsn-security's script, run with `-E -P` because `-I` hides the packages of the execution environment (`-P` needs Python 3.11 or later; the image has 3.14). Its sha256 is pinned in `make test-check`: version 5 `a133c29f…ea3d`, version 6 `43c06b9b…945b2`, and now version 7 `1ade4b8a…adc7` (a name/value pair such as `env: [{name: DB_PASSWORD, value: …}]` is judged under its name, `basicAuth` and `htpasswd` are secret names, a file path and a switch are not secrets). Version 5 also finds a user name or a password in any URL, kustomize, secret-like values that are not names, and a value with the shape of an AWS key id, a GitHub token or a private key under any name.
 - Role `gitops` (helm E1 v6): `socle_gitops.cnpg_source` must be `certified-operators` or `community-operators`; `platform_namespace` and `suite_namespace`
   must differ, start with `lasuite-` and not be the Argo CD namespace. Refused before the render, with tests.
 - Role `tofu`: `apply` prints the summary line of tofu (`Apply complete! Resources: N added, N changed, N destroyed.`, counts only), which the

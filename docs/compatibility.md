@@ -4,7 +4,7 @@ What `lsn-socle` builds, on which targets and with which versions, and for which
 One target has been run end to end: the compact cluster on AWS, on 2026-12-13 (`lsnsocle-c3`, see its row and the
 [report](reports/2026-12-13-compact-run-c3.md)). That run used the execution environment `lsn-socle-ee@sha256:d34e276e…a421` and the
 code that existed that day. **The changes of 2026-12-14** (the S3 and namespace checks, the root Application of `application.vars` only, the namespaces
-created as the administrator, the check of the names in the Applications) **are tested offline only**; the next cluster is their first run. The
+created as the administrator, the check of the names in the Applications, the filtered `tofu` errors and the permissions of the installer directory) **are tested offline only**; the next cluster is their first run. The
 other rows are in progress or *planned*. A row becomes `tested` only when a person has run the target end to end and written the date here.
 
 What a cluster must provide for `lsn-operator` is decided by the operator, in its own

@@ -158,7 +158,7 @@ of the helm-repository.
 | `socle_gitops.argocd_values_file` | no | The values file of both passes, shipped in the pinned chart. Default `values-lasuite-gitops.yaml`. |
 | `socle_gitops.platform_namespace`, `suite_namespace` | no | The namespaces of the `SuitePlatform` stack and of the `Suite`. Defaults `lasuite-dev` and `lasuite-dev-allinone`. They must differ, start with `lasuite-` (the pattern of the AppProject of the suite; a name such as `team-x` fails the render of the chart), and neither may be the Argo CD namespace. |
 | `socle_gitops.namespace_admins` | no | A **list** of the users who may have made a namespace that Argo CD manages (the annotation `openshift.io/requester`). Default `kube:admin` and `system:admin`; a namespace without a requester is always accepted. `apply` creates every namespace that Argo CD will manage itself, as the administrator and marked with the annotation `lsn-socle.startx.fr/created-by` (platform, Suite, `lasuite-operator`, the namespaces of the cluster-wide operators of the root, those of `socle_gitops.secrets`), and **refuses**, before it writes anything, right after the creation and right before the root Application, a namespace that another user made and a role binding for a user, a group or a service account that is not an administrator or the platform. After the first sync the chart writes the requester `project`, which proves nothing: it is accepted only with the marker. If the requester is an administrator, add them here; delete a refused namespace only if it holds no data. |
-| `socle_gitops.namespaces_adopted` | no | A **list** of namespaces that an earlier release set up (requester `project`, no marker). List one only after reading what an earlier owner left in it: who is bound (`oc get rolebindings -n <name>`), which workloads run (`oc get deploy,sts,ds,cronjob,job -n <name>`) and which service account token Secrets it holds (`oc get secrets -n <name> --field-selector type=kubernetes.io/service-account-token -o name`, names only). `apply` itself refuses a role binding for a subject that is not an administrator or the platform and a workload that Argo CD does not track in these namespaces; it does **not** read the Secrets, so the third read is yours. Once listed, the namespace is accepted and marked. |
+| `socle_gitops.namespaces_adopted` | removed | Refused if set (user decision of 2026-12-14: no adoption). `apply` takes only a namespace that it created itself, with the marker. A namespace that an earlier release set up is handled by hand: see [Namespaces of an earlier release](#namespaces-of-an-earlier-release). |
 | `socle_gitops.root_prune` | no | Default `true`. Set `false` for the first `apply` on a cluster whose root Application was written by an earlier release (it may hold more than `application.vars`: `apply` then refuses to replace it while the root prunes). Replacing the root changes what the chart renders, and a pruned child with its finalizer cascades to the Suite; the children keep their own prune, so read their `syncPolicy` too. The root is replaced with `force`, which drops a finalizer of an older root. The AppProject is replaced the same way, and both are read back and compared with what was rendered. |
 | `socle_gitops.s3_secret_name` | no | The name of the S3 Secret of the suite. Default `lasuite-s3`. |
 | `socle_gitops.domain` | no | The apps domain. Default `apps.<cluster>.<base domain>`. |
@@ -183,6 +183,40 @@ The root `Application` prunes. For that to be safe, Argo CD tracks by annotation
 label `app.kubernetes.io/instance`), and no `Application` takes the name of an app (`docs`, `drive`, `messages`,
 `filescanner`) or `<suite>-valkey-*`: the role refuses such a name. Only the names and defaults above are options: the
 operator namespace and the Argo CD instance (`openshift-gitops`) are fixed.
+
+### Namespaces of an earlier release
+
+`apply` does not adopt a namespace (user decision of 2026-12-14). Whoever made a namespace is administrator in it, and Argo CD then manages it with
+their rights inside, so `apply` takes only a namespace that it created itself and marked with the annotation `lsn-socle.startx.fr/created-by:
+lsn-socle`. An earlier release let the chart create them: they carry the requester `project` and no marker, so `apply` refuses them before it writes
+anything, and `socle_gitops.namespaces_adopted` does not exist. For each such namespace you choose, by hand:
+
+- **An operator namespace** (`lasuite-operator`, `opensearch-operator`, `rhcertmanager-operator`, `default-cloudnativedb`, `cert-manager`) holds no data
+  of the suite: read it as below, delete it, and let `apply` create it again. Deleting it removes the service accounts, so a token that was bound to one
+  of them stops working.
+- **A data namespace** (the platform one, the Suite one) holds the databases and the files. Deleting it loses them: back them up first (the CloudNativePG
+  backups and the S3 buckets), restore after `apply`, and check the restore. Or read it, then annotate it (below).
+
+What to read before you keep or annotate a namespace, as names only (never print a Secret value):
+
+```sh
+oc get rolebindings -n <name> -o wide
+oc get deploy,sts,ds,cronjob,job,pods,rs,dc -n <name> -o name
+oc get serviceaccounts -n <name> -o name
+oc get secrets -n <name> --field-selector type=kubernetes.io/service-account-token -o name
+```
+
+Add the other workload kinds that the cluster serves (Tekton `pipelineruns`, Knative `services`, and any kind that creates pods), and look for a subject in
+the role bindings that you do not know: a user, a group or a service account of another namespace. Annotate the namespace only when all of it is yours:
+
+```sh
+oc annotate namespace <name> lsn-socle.startx.fr/created-by=lsn-socle
+```
+
+Not verified: this procedure is designed offline and has not been run on a cluster. That a project administrator cannot edit this annotation on
+OpenShift is **not verified** either: the check `s9-check` of 2026-12-13 showed that a project administrator can neither patch its Namespace nor label it
+through the Project API, and it did not try an annotation. Until it does, treat the marker as proof of who created the namespace only on a cluster where
+you have read that rule yourself.
 
 ## How a playbook runs
 
@@ -281,7 +315,7 @@ written to `<output dir>/check-report.txt` (mode 600; **a later run overwrites i
 | Backend | the role writes the backend block itself, `lsn-socle-backend.tf` in the work directory, from `socle_state` ([ADR-0003](adr/ADR-0003-opentofu-state-on-s3.md)). Roots declare none. |
 | State | key `<cluster>/<target name>.tfstate` in the bucket (the DNS zone: `environment/dns-zone.tfstate`), native lock file, encrypted |
 | Plan | `lsn-socle.tfplan`, its text `lsn-socle.tfplan.txt` and its SHA-256, in `<work dir>/<target>/` |
-| Installer | `<output dir>/installer/`: `install-config.yaml` (and a copy `install-config.yaml.kept`), `metadata.json`, `auth/` |
+| Installer | `<output dir>/installer/`: `install-config.yaml`, `metadata.json`, `auth/`, the installer log and state file. Next to it, in `<output dir>/`: `install-config.yaml.kept`, a copy with the pull secret redacted. After an install and a destroy the role makes the whole installer directory readable by your user only |
 | Run tag | `lsn-socle=<cluster>` on every resource, also on those of the installer (`userTags`); the state bucket and the DNS zone carry `lsn-socle-environment=<environment>` instead, since they outlive the runs |
 
 In check mode (`--check`, through `EXTRA='--check'`) the roles validate their inputs and run nothing.

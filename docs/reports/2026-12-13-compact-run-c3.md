@@ -131,5 +131,5 @@ of ADR-0010 on it. The OKD part is closed too: the Route 53 and IAM reads for `l
 | `destroy-apply` printed no tofu summary line | The role `tofu` now prints `Apply complete! Resources: …` (counts only) |
 | An S3 endpoint with credentials would have been echoed by its own refusal message (found in review of `bf1af14`) | The message no longer prints the value; a test asserts that the password is absent, and fails with the old message |
 | `bind-probe` `can-i … -n <ns>` on clusterroles prints a "not namespace scoped" warning | Cosmetic, next revision (the script is pinned by checksum in `lsn-tasks.sh`) |
-| `install-config.yaml.kept` holds the full pull secret | `cleanup` now removes it; the role still writes it with the secret (owed: redact it) |
+| `install-config.yaml.kept` holds the full pull secret | `cleanup` removes it, and the role now writes it with the pull secret redacted (`edf9966` and the commits after it; offline tests only) |
 | Older leftovers on the workstation (`lsnsocle-t1` and the OKD `installer.destroyed-*`) hold a pull secret and a kubeconfig | One reviewed removal script, owed |
