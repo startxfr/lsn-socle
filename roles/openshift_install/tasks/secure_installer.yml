@@ -6,4 +6,5 @@
     path: "{{ openshift_install_dir }}"
     state: directory
     recurse: true
+    follow: false
     mode: "u=rwX,go-rwx"

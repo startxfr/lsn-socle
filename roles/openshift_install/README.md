@@ -6,7 +6,7 @@ runs `install` and `destroy` ([ADR-0004](../../docs/adr/ADR-0004-secrets-and-who
 
 | `openshift_install_action` | What it does | Calls a cloud |
 |---|---|---|
-| `install-config` | Writes `install-config.yaml` (mode 600) in `<output dir>/installer/`, from the environment file and the pull secret and SSH key **files**; keeps a copy `install-config.yaml.kept`. Refused if a cluster exists there. | no |
+| `install-config` | Writes `install-config.yaml` (mode 600) in `<output dir>/installer/`, from the environment file and the pull secret and SSH key **files**; keeps a copy `install-config.yaml.kept` in `<output dir>/` with the pull secret redacted. Refused if a cluster exists there. | no |
 | `install` | Downloads the pinned installer (checked against the mirror's `sha256sum.txt`, cached in `~/.cache/lsn-socle/`), runs `create cluster`, keeps `metadata.json` next to the outputs. | yes |
 | `destroy` | Runs `destroy cluster`, only with `openshift_install_confirm_destroy=<cluster>`. | yes |
 

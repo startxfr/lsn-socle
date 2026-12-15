@@ -235,3 +235,18 @@
         that:
           - lookup('ansible.builtin.file', test_out ~ '/cluster/installer-version.txt') is match('okd openshift-install 4[.]22[.]24')
         quiet: true
+
+    # The installer directory is made readable by the user only whatever happens (lsn-security S5, round 3): `always` in both steps.
+    - name: The install and destroy steps secure the installer directory in an always section
+      vars:
+        test_install: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/openshift_install/tasks/install.yml') | from_yaml }}"
+        test_destroy: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/openshift_install/tasks/destroy.yml') | from_yaml }}"
+        test_install_block: "{{ test_install | selectattr('block', 'defined') | first }}"
+        test_destroy_block: "{{ test_destroy | selectattr('block', 'defined') | first }}"
+      ansible.builtin.assert:
+        that:
+          - test_install_block.always | length == 1
+          - "test_install_block.always[0]['ansible.builtin.include_tasks'] == 'secure_installer.yml'"
+          - test_destroy_block.always | length == 1
+          - "test_destroy_block.always[0]['ansible.builtin.include_tasks'] == 'secure_installer.yml'"
+        quiet: true
