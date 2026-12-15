@@ -663,6 +663,14 @@
             gitops_project_destinations: [{server: "{{ test_in }}", namespace: "!lasuite-dev"}]
           refused: true
           msg: "lasuite-dev"
+        - name: an AppProject namespace with braces
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: [{server: "{{ test_in }}", namespace: "lasuite-{dev,x}"}]
+          refused: true
+          msg: "pattern"
         - name: an AppProject name that is a pattern
           file: destinations_guard.yml
           vars:
@@ -875,6 +883,23 @@
             apiVersion: argoproj.io/v1alpha1
             kind: AppProject
             metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {name: a}
+            spec:
+              project: default
+              destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
+              source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+        - name: an Application in a default project that the root renders itself
+          rc: 1
+          msg: "never default"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: default}
             spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
             ---
             apiVersion: argoproj.io/v1alpha1
