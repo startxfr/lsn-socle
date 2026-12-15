@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Read-only check: no Argo CD Application may carry a secret-like value in its Helm parameters, values, valuesObject,
+# Read-only check (pipe `oc get ... -o json` into it, never to a terminal: that JSON holds the values): no Argo CD Application may carry a secret-like value in its Helm parameters, values, valuesObject,
 # fileParameters, plugin env or jsonnet variables. Reads `oc get applications.argoproj.io -A -o json` on stdin.
-# v6. Prints NAMES ONLY (namespace/application: where path), never a value. Exit 0 clean, 1 finding, 2 cannot run (fail closed).
+# v7. Prints NAMES ONLY (namespace/application: where path), never a value. Exit 0 clean, 1 finding, 2 cannot run (fail closed).
 # Run with python3 -I on a host; in an execution environment whose packages live in the user site, python -E -P.
 import json, re, sys
 try:
@@ -10,7 +10,7 @@ except Exception:
     print("cannot run: PyYAML missing", file=sys.stderr); sys.exit(2)
 
 SECRETISH = re.compile(r'(pass(word|wd)?|pwd|(^|[^a-z])pw($|[^a-z])|token|secret|credentials?|creds?|api[-_]?key|private[-_]?key|access[-_]?key|'
-                       r'secret[-_]?key|auth[-_]?key|bearer|client[-_]?secret)', re.I)
+                       r'secret[-_]?key|auth[-_]?key|bearer|client[-_]?secret|basic[-_]?auth|htpasswd)', re.I)
 # Keys whose value is the NAME of a Secret, accepted only when the value is a DNS-1123 name (checked in memory, never printed).
 NAME_ONLY = re.compile(r'^(existingSecret|[A-Za-z0-9]*[Ss]ecret[Nn]ame|[A-Za-z0-9]*[Ss]ecretRef)$')
 NAME_PARENT = re.compile(r'([Ss]ecretRef|[Ss]ecretKeyRef|[Ss]ecret)$')
@@ -49,6 +49,10 @@ def shown(path):
 def name_only(path, value):
     last = path[-1]
     parent = path[-2] if len(path) > 1 else ''
+    if value is None or isinstance(value, bool):
+        return True  # a switch (password.enabled: true) holds no secret; a number may, and is judged below
+    if isinstance(value, str) and re.search(r'(_?FILE|_?PATH|[Ff]ile|[Pp]ath)$', last) and re.fullmatch(r'/[A-Za-z0-9._/-]{1,252}', value):
+        return True  # DB_PASSWORD_FILE: /run/secrets/db is where the secret is mounted, not the secret
     if not isinstance(value, str) or looks_random(value):
         return False
     if last == 'key' and KEY_PARENT.search(parent):
@@ -71,8 +75,13 @@ def walk(obj, path, count=None):
     if count[0] > MAX_NODES:
         raise TooLarge()
     if isinstance(obj, dict) and obj:
+        # A name/value pair (env: [{name: DB_PASSWORD, value: ...}], extraEnv, plugin env): the value is judged under its name.
+        pair = isinstance(obj.get('name'), str) and 'value' in obj
         for k, v in obj.items():
-            yield from walk(v, path + [str(k)], count)
+            if pair and k == 'value':
+                yield from walk(v, path + [obj['name']], count)
+            else:
+                yield from walk(v, path + [str(k)], count)
     elif isinstance(obj, list) and obj:
         for i, v in enumerate(obj):
             yield from walk(v, path + [str(i)], count)

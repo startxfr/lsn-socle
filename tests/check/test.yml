@@ -282,9 +282,9 @@
         checksum_algorithm: sha256
       register: test_script
 
-    - name: Its sha256 is the pinned one (lsn-security v6)
+    - name: Its sha256 is the pinned one (lsn-security v7)
       ansible.builtin.assert:
-        that: test_script.stat.checksum == '43c06b9b7b995d8f38013dafe658e70c0d3d4762a94006243e1bd92ddb2945b2'
+        that: test_script.stat.checksum == '1ade4b8a6238586d7cd67308eb0d8d31033a22f1e77c83d082e4ab08f5a0adc7'
         fail_msg: "app-secret-names.py is not the version that lsn-security reviewed: {{ test_script.stat.checksum }}"
         quiet: true
 
@@ -316,6 +316,11 @@
           - name: github-token-as-a-map-key
             path: "{{ {'acl': {('gh' ~ 'p_' ~ 'b' * 36): {'enabled': 'true'}}} }}"
           - {name: lookalike, path: {release: {name: 'AKIAN-release-2027'}}}
+          # v7: an env pair is judged under its name, basicAuth is a secret name, a file path and a switch are not secrets
+          - {name: env-pair, path: {env: [{name: DB_PASSWORD, value: "{{ 'v7' ~ 'envpairvalue' ~ 'zz' }}"}]}}
+          - {name: basic-auth, path: {ingress: {basicAuth: "{{ 'v7' ~ 'basicauthvalue' ~ 'zz' }}"}}}
+          - {name: password-file-path, path: {env: [{name: DB_PASSWORD_FILE, value: /run/secrets/db}]}}
+          - {name: password-switch, path: {password: {enabled: true}}}
       no_log: true
 
     - name: Run the script on each of them
@@ -339,9 +344,29 @@
           - test_shaped_run.results[3].rc == 1
           - test_shaped_run.results[4].rc == 1
           - test_shaped_run.results[5].rc == 0
+          - test_shaped_run.results[6].rc == 1
+          - test_shaped_run.results[7].rc == 1
+          - test_shaped_run.results[8].rc == 0
+          - test_shaped_run.results[9].rc == 0
+          - test_shaped_run.results[6].stdout is search('DB_PASSWORD')
+          - test_shaped_run.results | map(attribute='stdout') | join(' ') is not search('envpairvalue')
+          - test_shaped_run.results | map(attribute='stdout') | join(' ') is not search('basicauthvalue')
           - test_shaped_run.results | map(attribute='stdout') | join(' ') is not search('ABCDEFGH')
           - test_shaped_run.results | map(attribute='stdout') | join(' ') is not search('BEGIN')
           - test_shaped_run.results | map(attribute='stdout') | join(' ') is not search('bbbbbbbb')
           - test_shaped_run.results[3].stdout is search('<key>')
           - test_shaped_run.results[0].stdout is search('storage.ident')
+        quiet: true
+
+    # A missing Application API must read as "could not run", never as an empty list that passes (lsn-security S5, round 3).
+    - name: The gather step passes api_found with a default of false, and keeps the projection under no_log
+      vars:
+        test_gather_text: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/check/tasks/gather.yml') }}"
+        test_gather: "{{ test_gather_text | from_yaml }}"
+      ansible.builtin.assert:
+        that:
+          - "'check_apps_all.api_found | default(false)' in test_gather_text"
+          - >-
+            (test_gather | selectattr('name', 'equalto', 'Keep the name, project and state of each Argo CD Application (never its values)')
+            | first).no_log is true
         quiet: true
