@@ -122,13 +122,13 @@
       cluster-wide operators of the root (gitops_ns_cluster_operators): none can be removed.
     quiet: true
 
-# The role does not adopt a namespace of an earlier release (lsn-security, 2026-12-14): an administrator annotates it after reading it, or deletes it.
+# The role does not adopt a namespace of an earlier release (user decision, 2026-12-14 and 2026-12-15): the way out is a migration, not an annotation.
 - name: Refuse namespaces_adopted, which was never released
   ansible.builtin.assert:
     that: (socle_gitops | default({})).get('namespaces_adopted', []) | length == 0
     fail_msg: >-
-      socle_gitops.namespaces_adopted does not exist: this role does not adopt a namespace. Read the namespace of an earlier release yourself and annotate it,
-      or delete it when it holds no data (docs/environment-file.md, "Namespaces of an earlier release").
+      socle_gitops.namespaces_adopted does not exist: this role does not adopt a namespace. Migrate the namespace of an earlier release: back up what it holds,
+      delete it and let this step create it again (docs/environment-file.md, "Namespaces of an earlier release").
     quiet: true
 
 # gitops_ns_targets is a default, so it is declared, and it drives every check: it is recomputed here from what it is made of.

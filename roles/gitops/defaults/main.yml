@@ -96,8 +96,9 @@ gitops_apps_domain: "{{ socle_gitops.domain | default('apps.' ~ gitops_cluster ~
 gitops_namespace_admins: "{{ socle_gitops.namespace_admins | default(['kube:admin', 'system:admin']) }}"
 gitops_namespace_admin_groups: [cluster-admins, system:cluster-admins, system:masters]
 # After the first sync the chart writes openshift.io/requester: "project" on every namespace it manages (charts/project, lsn-security), so the
-# requester proves nothing then. The role marks the namespaces it creates with this annotation, which a project admin cannot edit. A namespace
-# of an earlier release (requester "project", no marker) is refused: the role does not adopt (an administrator annotates it after reading it).
+# requester proves nothing then. The role marks the namespaces it creates with this annotation. That a project admin cannot edit it is NOT verified
+# (the check s9-check of 2026-12-13 covered the Namespace and the label only; the extended check is awaited). A namespace of an earlier release
+# (requester "project", no marker) is refused: the role does not adopt, and the way out is a migration (docs/environment-file.md).
 gitops_ns_marker_key: lsn-socle.startx.fr/created-by
 gitops_ns_marker_value: lsn-socle
 # Written at the creation and removed by the same patch that adds the marker: it makes sure that the annotations map exists, so the patch is a plain add.

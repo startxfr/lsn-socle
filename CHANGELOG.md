@@ -26,9 +26,11 @@ it is written by hand until git-cliff is configured, with the first release.
     the chart renders, and a pruned child with its finalizer cascades to the Suite): run the first `apply` after the upgrade with
     `socle_gitops.root_prune: false`, read what Argo CD shows as OutOfSync, then run it again without it.
   - **No adoption of a namespace** (user decision of 2026-12-14). On a cluster that an earlier release set up, the namespaces were made by the chart
-    (requester `project`) and carry no marker: `apply` refuses them, and `socle_gitops.namespaces_adopted` does not exist (refused if set). Delete the
-    namespace when it holds no data, or read it and annotate it yourself; the procedure, the data namespaces and what is not verified are in
-    [docs/environment-file.md](docs/environment-file.md#namespaces-of-an-earlier-release). A new upgrade of a cluster is a migration, not a rerun.
+    (requester `project`) and carry no marker: `apply` refuses them, and `socle_gitops.namespaces_adopted` does not exist (refused if set). Nothing
+    reads a namespace and annotates it by hand (a reading cannot see the tokens that TokenRequest issues): the operator namespaces are deleted and
+    created again by `apply`; the data namespaces are backed up (CloudNativePG backups and the S3 buckets), deleted, created again by `apply`, restored
+    and the restore checked. Designed offline, not tested on a cluster
+    ([docs/environment-file.md](docs/environment-file.md#namespaces-of-an-earlier-release)). An upgrade of such a cluster is a migration, not a rerun.
   - The variables that the namespace checks keep between their steps (`gitops_ns_*`) are refused when they come from an environment file or `-e`.
 - Role `gitops` (lsn-security, helm E1 v7): `apply` creates as the administrator, before any wait and any Secret, every namespace that Argo CD
   will manage (platform, Suite, `lasuite-operator`, the namespaces of the cluster-wide operators of the root, those of `socle_gitops.secrets`),

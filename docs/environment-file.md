@@ -186,37 +186,37 @@ operator namespace and the Argo CD instance (`openshift-gitops`) are fixed.
 
 ### Namespaces of an earlier release
 
-`apply` does not adopt a namespace (user decision of 2026-12-14). Whoever made a namespace is administrator in it, and Argo CD then manages it with
-their rights inside, so `apply` takes only a namespace that it created itself and marked with the annotation `lsn-socle.startx.fr/created-by:
-lsn-socle`. An earlier release let the chart create them: they carry the requester `project` and no marker, so `apply` refuses them before it writes
-anything, and `socle_gitops.namespaces_adopted` does not exist. For each such namespace you choose, by hand:
+`apply` does not adopt a namespace (user decision of 2026-12-14, confirmed on 2026-12-15 for the reading by hand too). Whoever made a namespace is
+administrator in it, and Argo CD then manages it with their rights inside, so `apply` takes only a namespace that it created itself, in this run or in
+an earlier run of this release: it creates what did not exist, with no marker, checks that the answer is a creation and takes the uid, then marks it
+with the annotation `lsn-socle.startx.fr/created-by: lsn-socle` by a patch that tests that uid. An earlier release let the chart create them: they
+carry the requester `project` and no marker, so `apply` refuses them before it writes anything, and `socle_gitops.namespaces_adopted` does not exist.
+
+There is no way to keep such a namespace by reading it and annotating it. What a reading shows (role bindings, workloads, service accounts, the names
+of the token Secrets) is not all of it: a token that was requested through the API (`TokenRequest`) leaves no Secret, so the reading cannot tell who still
+holds access. The way out is a migration, one namespace at a time:
 
 - **An operator namespace** (`lasuite-operator`, `opensearch-operator`, `rhcertmanager-operator`, `default-cloudnativedb`, `cert-manager`) holds no data
-  of the suite: read it as below, delete it, and let `apply` create it again. Deleting it removes the service accounts, so a token that was bound to one
-  of them stops working.
-- **A data namespace** (the platform one, the Suite one) holds the databases and the files. Deleting it loses them: back them up first (the CloudNativePG
-  backups and the S3 buckets), restore after `apply`, and check the restore. Or read it, then annotate it (below).
+  of the suite: delete it, wait until it is gone, and run `apply`, which creates it again. Deleting it removes its service accounts, so a token that
+  was bound to one of them stops working.
+- **A data namespace** (the platform one and the Suite one) holds the databases and the files. Back them up first (the CloudNativePG backups and the
+  S3 buckets of the suite), delete the namespace, wait until it is gone, run `apply`, restore, and check the restore before anyone uses the suite.
+  This loses what was not backed up.
 
-What to read before you keep or annotate a namespace, as names only (never print a Secret value):
+This is a **Breaking** change of the release, designed offline and **not tested on a cluster**.
 
-```sh
-oc get rolebindings -n <name> -o wide
-oc get deploy,sts,ds,cronjob,job,pods,rs,dc -n <name> -o name
-oc get serviceaccounts -n <name> -o name
-oc get secrets -n <name> --field-selector type=kubernetes.io/service-account-token -o name
-```
+What the checks cover, and what they do not:
 
-Add the other workload kinds that the cluster serves (Tekton `pipelineruns`, Knative `services`, and any kind that creates pods), and look for a subject in
-the role bindings that you do not know: a user, a group or a service account of another namespace. Annotate the namespace only when all of it is yours:
-
-```sh
-oc annotate namespace <name> lsn-socle.startx.fr/created-by=lsn-socle
-```
-
-Not verified: this procedure is designed offline and has not been run on a cluster. That a project administrator cannot edit this annotation on
-OpenShift is **not verified** either: the check `s9-check` of 2026-12-13 showed that a project administrator can neither patch its Namespace nor label it
-through the Project API, and it did not try an annotation. Until it does, treat the marker as proof of who created the namespace only on a cluster where
-you have read that rule yourself.
+- They read the `RoleBinding` objects of the namespaces that Argo CD manages and judge the subjects by exact names. They do **not** read
+  `ClusterRoleBinding` objects or aggregated `ClusterRole` objects that are bound to the accepted service accounts, and they do not judge the `roleRef`.
+- The guarantee is a point in time: a target that is deleted after the run can be requested by someone else before Argo CD creates it again, and
+  nothing in this role notices. Run `check-cluster` again after any deletion.
+- The `cluster-admins` group is accepted by name, as one of the admin groups. It does not exist in OpenShift 4 by default, and with a group
+  synchronisation from an identity provider its members may be users that you did not intend. Create it yourself, or list the groups you accept.
+- That a project administrator cannot edit the marker annotation (or `openshift.io/requester`) on OpenShift is **not verified**: the check `s9-check` of
+  2026-12-13 showed that a project administrator can neither patch its Namespace nor label it through the Project API, and it did not try an
+  annotation. Its extended version is awaited. Until then the marker is the role's own record of what it created, not proof against a project
+  administrator.
 
 ## How a playbook runs
 

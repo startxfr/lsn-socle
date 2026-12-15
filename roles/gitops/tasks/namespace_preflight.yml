@@ -4,11 +4,11 @@
 # admin there; Argo CD would adopt it with their rights inside. A namespace made by an administrator, or by this role, has no requester.
 #
 # After the first sync the chart writes the requester "project" on every namespace it manages, so the requester alone proves nothing then. The role
-# marks what it creates with an annotation that a project admin cannot edit, and a requester "project" is accepted only with that marker. A namespace
-# that an earlier release set up has no marker and is refused: an administrator who has read it (who is bound, which workloads and service accounts
-# it holds, which tokens exist) annotates it by hand, or deletes it when it holds no data (docs/environment-file.md). The role does not adopt.
-# A requester that is a user is refused even with the marker: the marker is added to what exists when the role creates, so a project made in
-# between would carry it.
+# marks what it creates with an annotation (that a project admin cannot edit it is not verified), and a requester "project" is accepted only with that
+# marker. A namespace that an earlier release set up has no marker and is refused, and nothing reads it and annotates it by hand: a reading cannot
+# see the tokens that TokenRequest issues, which leave no Secret. The way out is a migration (docs/environment-file.md). The role does not adopt.
+# A requester that is a user is refused even with the marker, as defence in depth: the marker lands only on the object that this run created
+# (a patch held to its uid, apply.yml), so a project made in between never carries it.
 #
 # The effect is checked too, by exact names (no prefix): a role binding is accepted for the administrators (users and admin groups, exact), for
 # the service accounts of its own namespace, of openshift-*, kube-* and lasuite-operator, and for `system:serviceaccounts:<its namespace>`.
@@ -145,6 +145,6 @@
       {{ gitops_ns_replaced | join(', ') or 'none' }}. Role bindings for subjects that are not administrators or the platform:
       {{ gitops_rb_foreign | join(', ') or 'none' }}. Whoever made a namespace is admin in it, and Argo CD would adopt it with their rights
       inside. If the requester is an administrator, add that user to socle_gitops.namespace_admins. A namespace that an earlier release set up
-      (requester project, no marker) is not adopted by this role: delete it if it holds no data, or read it yourself and annotate it
-      (docs/environment-file.md, "Namespaces of an earlier release").
+      (requester project, no marker) is not adopted by this role, and nothing annotates it by hand: migrate it, that is back up what it holds,
+      delete it and let this step create it again (docs/environment-file.md, "Namespaces of an earlier release").
     quiet: true
