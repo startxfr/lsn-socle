@@ -2,7 +2,7 @@
 # Judges the shape of the root Application as the cluster holds it (gitops_live_root, {} when there is none) and sets
 # gitops_live_root_problems: the NAMES of what breaks the rule that it carries application.vars and nothing else (lsn-security M5), and, when
 # gitops_rendered_root is given, of what differs from the rendered root (S6: repoURL, chart, targetRevision, valueFiles, project, destination,
-# prune and the vars). A merge patch keeps the old keys of a root that an earlier release wrote, so the live object is read and measured.
+# prune, the vars, the annotations, the owner references and an operation that overrides the source). A merge patch keeps the old keys of a root that an earlier release wrote, so the live object is read and measured.
 # Values are never read into the result (the vars are compared, never printed), and a key that is not a plain name is shown as <key>.
 - name: Judge the shape of the root Application
   ansible.builtin.set_fact:
@@ -40,11 +40,20 @@
          + (['differs: destination'] if gitops_lr_spec.destination | default({}) != gitops_rr_spec.destination | default({'x': 'x'}) else [])
          + (['differs: prune'] if gitops_lr_auto != gitops_rr_auto else [])
          + (['differs: vars'] if gitops_lr_app.vars | default({}) != gitops_rr_vars else []) }}
+    # An operation in flight (the controller sets one for an automated sync) may not carry a source of its own, several sources or manifests: they would
+    # override the chart that the root names (lsn-security, round 4, S4).
+    gitops_live_op_sync: "{{ (gitops_live_root.operation | default({})).sync | default({}) }}"
     gitops_lr_differs: >-
       {{ gitops_lr_differs_named | list
          + (['differs: finalizers'] if gitops_live_root.metadata.finalizers | default([])
             != gitops_rendered_root.metadata.finalizers | default([]) else [])
          + (['differs: labels'] if gitops_live_root.metadata.labels | default({})
             != gitops_rendered_root.metadata.labels | default({}) else [])
+         + (['differs: annotations'] if (gitops_live_root.metadata.annotations | default({})) | dict2items | rejectattr('key', 'equalto', 'argocd.argoproj.io/refresh')
+                                           | list | items2dict != gitops_rendered_root.metadata.annotations | default({}) else [])
+         + (['differs: ownerReferences'] if gitops_live_root.metadata.ownerReferences | default([])
+            != gitops_rendered_root.metadata.ownerReferences | default([]) else [])
+         + (['differs: operation'] if gitops_live_op_sync.source is defined and gitops_live_op_sync.source != gitops_lr_src
+            or gitops_live_op_sync.sources is defined or gitops_live_op_sync.manifests is defined else [])
          + (['differs: spec'] if gitops_lr_spec != gitops_rr_spec and gitops_lr_differs_named | length == 0 else []) }}
   no_log: true

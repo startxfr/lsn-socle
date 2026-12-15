@@ -12,5 +12,9 @@
          + (['finalizers differ'] if gitops_project_live | length > 0
             and (gitops_project_live.metadata.finalizers | default([])) != (gitops_project_rendered.metadata.finalizers | default([])) else [])
          + (['labels differ'] if gitops_project_live | length > 0
-            and (gitops_project_live.metadata.labels | default({})) != (gitops_project_rendered.metadata.labels | default({})) else []) }}
+            and (gitops_project_live.metadata.labels | default({})) != (gitops_project_rendered.metadata.labels | default({})) else [])
+         + (['annotations differ'] if gitops_project_live | length > 0
+            and (gitops_project_live.metadata.annotations | default({})) != (gitops_project_rendered.metadata.annotations | default({})) else [])
+         + (['ownerReferences differ'] if gitops_project_live | length > 0
+            and (gitops_project_live.metadata.ownerReferences | default([])) != (gitops_project_rendered.metadata.ownerReferences | default([])) else []) }}
   no_log: true

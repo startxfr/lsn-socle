@@ -383,6 +383,38 @@
       loop:
         - {name: there is none, live: {}, problems: []}
         - {name: it is what was rendered, live: "{{ test_rr }}", rendered: "{{ test_rr }}", problems: []}
+        - name: it skips the reconcile by an annotation
+          live: "{{ test_rr | combine({'metadata': {'annotations': {'argocd.argoproj.io/skip-reconcile': 'true'}}}, recursive=true) }}"
+          rendered: "{{ test_rr }}"
+          problems: ['differs: annotations']
+        - name: it asks for a refresh, which is transient
+          live: "{{ test_rr | combine({'metadata': {'annotations': {'argocd.argoproj.io/refresh': 'normal'}}}, recursive=true) }}"
+          rendered: "{{ test_rr }}"
+          problems: []
+        - name: it carries notification annotations
+          live: "{{ test_rr | combine({'metadata': {'annotations': {'notifications.argoproj.io/subscribe.on-sync-failed.slack': 'x'}}}, recursive=true) }}"
+          rendered: "{{ test_rr }}"
+          problems: ['differs: annotations']
+        - name: it has an owner, whose deletion would cascade
+          live: "{{ test_rr | combine({'metadata': {'ownerReferences': [{'apiVersion': 'v1', 'kind': 'ConfigMap', 'name': 'x', 'uid': 'u'}]}}, recursive=true) }}"
+          rendered: "{{ test_rr }}"
+          problems: ['differs: ownerReferences']
+        - name: an operation with a source of its own
+          live: "{{ test_rr | combine({'operation': {'sync': {'source': {'repoURL': 'https://x.example.invalid', 'chart': 'c', 'targetRevision': '9.9.9'}}}}, recursive=true) }}"
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation with sources
+          live: "{{ test_rr | combine({'operation': {'sync': {'sources': [{'repoURL': 'https://x.example.invalid'}]}}}, recursive=true) }}"
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation with manifests
+          live: "{{ test_rr | combine({'operation': {'sync': {'manifests': ['x']}}}, recursive=true) }}"
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an automated operation on the same source
+          live: "{{ test_rr | combine({'operation': {'initiatedBy': {'automated': true}, 'sync': {'revision': '1.2.3', 'prune': true, 'source': {'repoURL': 'https://h.example.invalid/stable', 'chart': 'cluster-argocd', 'targetRevision': '1.2.3', 'helm': {'valueFiles': ['values-aoa-lasuite.yaml'], 'valuesObject': {'application': {'vars': {'domain': 'apps.x.example.invalid'}}}}}}}}, recursive=true) }}"
+          rendered: "{{ test_rr }}"
+          problems: []
         - name: it carries helm parameters
           live: "{{ test_rr | combine({'spec': {'source': {'helm': {'parameters': [{'name': 'a', 'value': 'FAKEVALUE'}]}}}}, recursive=true) }}"
           problems: [helm.parameters]
@@ -472,6 +504,13 @@
             gitops_project_rendered: "{{ test_pj }}"
           result: gitops_project_problems
           expect: [spec differs]
+        - name: an annotation and an owner were left on the AppProject
+          file: project_shape.yml
+          vars:
+            gitops_project_live: "{{ test_pj | combine({'metadata': {'annotations': {'argocd.argoproj.io/skip-reconcile': 'true'}, 'ownerReferences': [{'kind': 'ConfigMap', 'name': 'x', 'uid': 'u', 'apiVersion': 'v1'}]}}, recursive=true) }}"
+            gitops_project_rendered: "{{ test_pj }}"
+          result: gitops_project_problems
+          expect: [annotations differ, ownerReferences differ]
         - name: a finalizer and a label were left
           file: project_shape.yml
           vars:
