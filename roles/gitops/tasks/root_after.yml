@@ -1,0 +1,17 @@
+---
+# After the root was replaced: it exists, once, and it is the rendered one with application.vars and nothing else. Expects gitops_root_after (the
+# result of the read of the cluster), gitops_rendered_root; uses root_shape.yml (names only).
+- name: Judge the shape of the root Application now
+  ansible.builtin.include_tasks: root_shape.yml
+  vars:
+    gitops_live_root: "{{ (gitops_root_after.resources | default([]) + [{}]) | first }}"
+
+- name: The root Application holds application.vars and nothing else, and is what was rendered
+  ansible.builtin.assert:
+    that:
+      - gitops_root_after.resources | default([]) | length == 1
+      - gitops_live_root_problems | length == 0
+    fail_msg: >-
+      The root Application {{ gitops_root_name | default('') }} is not what was written: {{ gitops_live_root_problems | join(', ') or 'it is missing' }}.
+      It must be the rendered root-application.yaml: application.vars and nothing else.
+    quiet: true

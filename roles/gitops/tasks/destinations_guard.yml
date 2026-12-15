@@ -1,0 +1,26 @@
+---
+# What the verified root deploys into must all be covered by the namespaces that this step creates and checks (lsn-security S7 of round 2 and 3):
+# the namespace of every child Application, and every destination of every AppProject that the root renders. Expects gitops_child_destinations
+# (a list of namespaces) and gitops_project_destinations (a list of {server, name, namespace}). openshift-* and kube-* need the dash: `kubefoo` is a
+# name that a self-provisioner can request. Only the in-cluster server is accepted.
+- name: Judge the destinations of the verified root
+  ansible.builtin.set_fact:
+    gitops_destinations_open: >-
+      {{ (gitops_child_destinations | reject('match', '^(openshift|kube)-') | reject('equalto', gitops_argocd_namespace)
+          | difference(gitops_ns_targets) | list)
+         + (gitops_project_destinations | map(attribute='namespace') | reject('match', '^(openshift|kube)-')
+            | reject('equalto', gitops_argocd_namespace) | difference(gitops_ns_targets) | list)
+         + (gitops_project_destinations | rejectattr('server', 'equalto', 'https://kubernetes.default.svc')
+            | map(attribute='server') | map('regex_replace', '^.*$', 'server:other') | list)
+         + (gitops_project_destinations | selectattr('name', 'defined') | rejectattr('name', 'equalto', 'in-cluster')
+            | map(attribute='name') | map('regex_replace', '^.*$', 'name:other') | list) }}
+
+- name: Refuse a root that deploys into a namespace that is neither created and checked here nor a platform one
+  ansible.builtin.assert:
+    that: gitops_destinations_open | length == 0
+    fail_msg: >-
+      The verified root renders Applications or AppProjects that deploy into destinations that this step does not create and check:
+      {{ gitops_destinations_open | join(', ') }}. Covered: {{ gitops_ns_targets | join(', ') }}, openshift-*, kube-* and
+      {{ gitops_argocd_namespace }}, on the in-cluster server. Nothing was applied to the cluster beyond the checks. Add a namespace to
+      gitops_ns_cluster_operators in the role (a reviewed change), or pin root_value_files and the chart versions.
+    quiet: true

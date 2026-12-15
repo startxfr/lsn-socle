@@ -15,6 +15,7 @@ Prints a JSON list of {chart, version} on success; an error on stderr and exit 1
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -80,6 +81,7 @@ def main(key_file, fingerprint, root_file, work, *extra):
     src = spec['source']
     verified = []
     destinations = set()  # the namespace of every child Application of the root: apply.yml checks that each is covered
+    project_destinations = []  # the destinations of every AppProject that the root renders: the same
 
     root_archive = pull_verified(src['chart'], src['targetRevision'], src['repoURL'], keyring, fingerprint, work)
     verified.append({'chart': src['chart'], 'version': src['targetRevision']})
@@ -95,6 +97,7 @@ def main(key_file, fingerprint, root_file, work, *extra):
 
     # The root chart, unpacked next to its archive, renders the child Applications with the root's own values.
     unpacked = os.path.join(work, 'root-chart')
+    shutil.rmtree(unpacked, ignore_errors=True)  # nothing of an earlier run stays next to what is rendered
     os.makedirs(unpacked, exist_ok=True)
     with tarfile.open(root_archive) as archive:
         archive.extractall(unpacked, filter='data')
@@ -108,6 +111,10 @@ def main(key_file, fingerprint, root_file, work, *extra):
                    *[arg for name in files + [values] for arg in ('--values', name)]).stdout
 
     for doc in yaml.safe_load_all(rendered):
+        if doc and doc.get('kind') == 'AppProject':
+            for destination in (doc.get('spec') or {}).get('destinations') or []:
+                project_destinations.append({key: destination[key] for key in ('server', 'name', 'namespace') if key in destination})
+            continue
         if not doc or doc.get('kind') != 'Application':
             continue
         child = doc['spec'].get('source')
@@ -116,9 +123,12 @@ def main(key_file, fingerprint, root_file, work, *extra):
             raise Refused(f"{doc['metadata']['name']}: not a single Helm chart with repoURL, chart and targetRevision")
         if not re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+([-+][0-9A-Za-z.+-]*)?', str(child['targetRevision'])):
             raise Refused(f"{doc['metadata']['name']}: unusable chart version {child['targetRevision']!r}")
-        destination = (doc['spec'].get('destination') or {}).get('namespace')
+        child_destination = doc['spec'].get('destination') or {}
+        destination = child_destination.get('namespace')
         if not isinstance(destination, str) or not destination:
             raise Refused(f"{doc['metadata']['name']}: no destination namespace")
+        if child_destination.get('server') != 'https://kubernetes.default.svc' or child_destination.get('name') not in (None, 'in-cluster'):
+            raise Refused(f"{doc['metadata']['name']}: a destination that is not the in-cluster server")
         destinations.add(destination)
         pull_verified(child['chart'], child['targetRevision'], child['repoURL'], keyring, fingerprint, work)
         entry = {'chart': child['chart'], 'version': child['targetRevision']}
@@ -126,6 +136,8 @@ def main(key_file, fingerprint, root_file, work, *extra):
             verified.append(entry)
     with open(os.path.join(work, 'child-destinations.json'), 'w', encoding='utf-8') as handle:
         json.dump(sorted(destinations), handle)
+    with open(os.path.join(work, 'project-destinations.json'), 'w', encoding='utf-8') as handle:
+        json.dump(project_destinations, handle)
     print(json.dumps(verified))
 
 

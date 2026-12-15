@@ -1,0 +1,16 @@
+---
+# Judges the AppProject as the cluster holds it (gitops_project_live, {} when there is none) against the rendered one (gitops_project_rendered), as a
+# list of NAMES in gitops_project_problems (lsn-security S5, S2 of round 3). The whole spec is compared (a merge on a custom resource keeps what an
+# earlier writer put in it: roles with a JWT, sourceNamespaces, destinationServiceAccounts, an extra name in a destination), with the finalizers and
+# the labels. Nothing of a value is read into the result.
+- name: Judge the AppProject
+  ansible.builtin.set_fact:
+    gitops_project_problems: >-
+      {{ (['missing'] if gitops_project_live | length == 0 else [])
+         + (['spec differs'] if gitops_project_live | length > 0
+            and (gitops_project_live.spec | default({})) != (gitops_project_rendered.spec | default({})) else [])
+         + (['finalizers differ'] if gitops_project_live | length > 0
+            and (gitops_project_live.metadata.finalizers | default([])) != (gitops_project_rendered.metadata.finalizers | default([])) else [])
+         + (['labels differ'] if gitops_project_live | length > 0
+            and (gitops_project_live.metadata.labels | default({})) != (gitops_project_rendered.metadata.labels | default({})) else []) }}
+  no_log: true

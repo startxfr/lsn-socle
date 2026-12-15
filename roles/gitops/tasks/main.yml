@@ -89,8 +89,6 @@
       - gitops_namespace_admin_groups is sequence and gitops_namespace_admin_groups is not string
       - gitops_namespace_admin_groups | reject('string') | list | length == 0
       - gitops_namespace_admin_groups | difference(['cluster-admins', 'system:cluster-admins', 'system:masters']) | length == 0
-      - gitops_ns_adopted is sequence and gitops_ns_adopted is not string
-      - gitops_ns_adopted | reject('string') | list | length == 0
       - gitops_ns_targets is sequence and gitops_ns_targets is not string
       - gitops_platform_namespace in gitops_ns_targets
       - gitops_suite_namespace in gitops_ns_targets
@@ -99,6 +97,27 @@
     fail_msg: >-
       socle_gitops.namespace_admins is a list of user names, and the namespaces that are checked are the three of La Suite and those of the
       cluster-wide operators of the root (gitops_ns_cluster_operators): none can be removed.
+    quiet: true
+
+# The role does not adopt a namespace of an earlier release (lsn-security, 2026-12-14): an administrator annotates it after reading it, or deletes it.
+- name: Refuse namespaces_adopted, which was never released
+  ansible.builtin.assert:
+    that: (socle_gitops | default({})).get('namespaces_adopted', []) | length == 0
+    fail_msg: >-
+      socle_gitops.namespaces_adopted does not exist: this role does not adopt a namespace. Read the namespace of an earlier release yourself and annotate it,
+      or delete it when it holds no data (docs/environment-file.md, "Namespaces of an earlier release").
+    quiet: true
+
+# The environment file is loaded as extra vars, which override everything in the role: what the checks depend on must not come from outside (S4).
+- name: Refuse internals that were set from outside
+  ansible.builtin.assert:
+    that:
+      - gitops_ns_require_marker is not defined
+      - gitops_ns_start is not defined
+      - gitops_ns_marker_key == 'lsn-socle.startx.fr/created-by'
+      - gitops_ns_marker_value == 'lsn-socle'
+      - gitops_operator_lasuite_namespace == 'lasuite-operator'
+    fail_msg: "A variable that the namespace checks depend on was set from outside the role (an environment file or -e): remove it."
     quiet: true
 
 # The scalars of the root Application and of its AppProject are written with to_json (the templates), and checked here so that a

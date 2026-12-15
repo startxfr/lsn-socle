@@ -1,8 +1,8 @@
 ---
-# Read the namespaces that Argo CD will manage, who is bound in them and, for those of an earlier release, what runs in them; and refuse what
-# another user made (namespace_preflight.yml). Included three times by apply.yml: at the start, right after the namespaces were created, and
-# immediately before the root Application, because the requester check is a point in time (lsn-security, helm E1 v7). Read-only.
-# gitops_ns_require_marker (true for the 2nd and 3rd) makes the check fail closed on a missing, terminating or unmarked namespace.
+# Read the namespaces that Argo CD will manage and who is bound in them, and refuse what another user made (namespace_preflight.yml).
+# Included three times by apply.yml: at the start, right after the namespaces were created, and immediately before the root Application,
+# because the requester check is a point in time (lsn-security, helm E1 v7). Read-only.
+# gitops_ns_require_marker (true for the 2nd and 3rd) makes the check fail closed on a missing, terminating, unmarked or replaced namespace.
 - name: Read the namespaces that Argo CD will manage
   kubernetes.core.k8s_info:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
@@ -22,28 +22,17 @@
   loop: "{{ gitops_ns_targets }}"
   register: gitops_rb_reads
 
-# An earlier owner of an adopted namespace can leave a workload that runs as a service account of the platform.
-- name: Read the workloads of the namespaces of an earlier release
-  kubernetes.core.k8s_info:
-    kubeconfig: "{{ gitops_kubeconfig_path }}"
-    api_version: "{{ item.1.api }}"
-    kind: "{{ item.1.kind }}"
-    namespace: "{{ item.0 }}"
-  loop: "{{ gitops_ns_adopted | intersect(gitops_ns_targets) | product(gitops_ns_workload_kinds) | list }}"
-  loop_control:
-    label: "{{ item.0 }} {{ item.1.kind }}"
-  register: gitops_wl_reads
-  no_log: true # a workload carries its environment values: only names are kept
-
 - name: Refuse a namespace that someone else made, or in which someone else is bound
   ansible.builtin.include_tasks: namespace_preflight.yml
   vars:
     gitops_ns_found: "{{ gitops_ns_reads.results | map(attribute='resources') | flatten }}"
     gitops_rb_found: "{{ gitops_rb_reads.results | map(attribute='resources') | flatten }}"
-    gitops_wl_found: "{{ gitops_wl_reads.results | map(attribute='resources') | flatten }}"
 
-# What existed before this run wrote anything: the later checks hold what did not exist to an empty requester.
-- name: Remember which namespaces existed at the start
+# What existed before this run wrote anything, as name to uid: the later checks hold what did not exist to an empty requester, and what did
+# exist to being the same object (a namespace deleted and made again in between is another one).
+- name: Remember which namespaces existed at the start, and which object each one was
   ansible.builtin.set_fact:
-    gitops_ns_existing_at_start: "{{ gitops_ns_reads.results | map(attribute='resources') | flatten | map(attribute='metadata.name') | list }}"
+    gitops_ns_start: >-
+      {{ dict(gitops_ns_reads.results | map(attribute='resources') | flatten | map(attribute='metadata.name')
+              | zip(gitops_ns_reads.results | map(attribute='resources') | flatten | map(attribute='metadata.uid'))) }}
   when: gitops_ns_require_marker | default(false) is not true

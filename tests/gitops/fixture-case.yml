@@ -1,0 +1,33 @@
+---
+# A fixture for a small task file of the role: test_case.file is the file, test_case.vars the variables it expects, test_case.result the name of
+# the fact it sets, test_case.expect the exact value of that fact; test_case.refused says whether it must stop, test_case.msg what it names.
+- name: "Fixture case {{ test_case.name }}"
+  block:
+    - name: Run it
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: "{{ test_case.file }}"
+      vars:
+        gitops_project_live: "{{ test_case.vars.gitops_project_live | default({}) }}"
+        gitops_project_rendered: "{{ test_case.vars.gitops_project_rendered | default({}) }}"
+        gitops_ns_targets: "{{ test_case.vars.gitops_ns_targets | default([]) }}"
+        gitops_child_destinations: "{{ test_case.vars.gitops_child_destinations | default([]) }}"
+        gitops_project_destinations: "{{ test_case.vars.gitops_project_destinations | default([]) }}"
+        gitops_root_after: "{{ test_case.vars.gitops_root_after | default({'resources': []}) }}"
+        gitops_rendered_root: "{{ test_case.vars.gitops_rendered_root | default({}) }}"
+
+    - name: It was accepted, and the fact is what it must be
+      ansible.builtin.assert:
+        that:
+          - not (test_case.refused | default(false))
+          - test_case.result is not defined or lookup('ansible.builtin.vars', test_case.result) == test_case.expect
+        fail_msg: "{{ test_case.name }}: accepted or not as expected"
+        quiet: true
+  rescue:
+    - name: The refusal names what it refuses
+      ansible.builtin.assert:
+        that:
+          - test_case.refused | default(false)
+          - ansible_failed_result.msg is search(test_case.msg)
+        fail_msg: "{{ ansible_failed_result | to_json }}"
+        quiet: true

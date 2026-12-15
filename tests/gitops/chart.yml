@@ -67,6 +67,26 @@
           - gitops_chart_key_fingerprint == 'FAC998719FEFFB2E03E119EE0F36B25015D3A34D'  # gitleaks:allow (a public key fingerprint)
         fail_msg: "{{ gitops_verified.stdout }}"
 
+    # The destinations that the verifier wrote for apply.yml (lsn-security S7 of round 3): the namespaces of the child Applications and the
+    # destinations of every AppProject of the root. The operator namespaces must be there (they are what the role creates and checks), and an
+    # AppProject must name the in-cluster server and no wildcard namespace.
+    - name: Read the destinations of the verified root
+      ansible.builtin.set_fact:
+        test_child_destinations: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/gitops/verified/child-destinations.json') | from_json }}"
+        test_project_destinations: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/gitops/verified/project-destinations.json') | from_json }}"
+
+    - name: The child Applications deploy into the operator namespaces, and the projects allow nothing wider
+      ansible.builtin.assert:
+        that:
+          - test_child_destinations | length > 0
+          - "['lasuite-operator', 'opensearch-operator', 'default-cloudnativedb', 'rhcertmanager-operator'] | difference(test_child_destinations) | list == []"
+          - test_project_destinations | length > 0
+          - >-
+            test_project_destinations | selectattr('namespace', 'defined') | map(attribute='namespace')
+            | select('search', '[*?]') | list == []
+          - test_project_destinations | rejectattr('server', 'defined') | rejectattr('name', 'defined') | list == []
+        fail_msg: "child destinations {{ test_child_destinations }}, project destinations {{ test_project_destinations }}"
+
     - name: The verifier refuses another fingerprint, and a key file that is not the pinned one
       ansible.builtin.command:
         argv:

@@ -97,17 +97,9 @@ gitops_namespace_admins: "{{ socle_gitops.namespace_admins | default(['kube:admi
 gitops_namespace_admin_groups: [cluster-admins, system:cluster-admins, system:masters]
 # After the first sync the chart writes openshift.io/requester: "project" on every namespace it manages (charts/project, lsn-security), so the
 # requester proves nothing then. The role marks the namespaces it creates with this annotation, which a project admin cannot edit. A namespace
-# of an earlier release (requester "project", no marker) is adopted only when its name is listed in socle_gitops.namespaces_adopted.
-# What an earlier owner can leave running in an adopted namespace, as a service account of the platform.
-gitops_ns_workload_kinds:
-  - {api: apps/v1, kind: Deployment}
-  - {api: apps/v1, kind: StatefulSet}
-  - {api: apps/v1, kind: DaemonSet}
-  - {api: batch/v1, kind: CronJob}
-  - {api: batch/v1, kind: Job}
+# of an earlier release (requester "project", no marker) is refused: the role does not adopt (an administrator annotates it after reading it).
 gitops_ns_marker_key: lsn-socle.startx.fr/created-by
 gitops_ns_marker_value: lsn-socle
-gitops_ns_adopted: "{{ socle_gitops.namespaces_adopted | default([]) }}"
 gitops_operator_lasuite_namespace: lasuite-operator
 # The namespaces of the cluster-wide operators that the root deploys (AllNamespaces operators with OLM ClusterRoles). None is an
 # openshift-* or kube-* namespace, so a self-provisioner can make one first: they are created as the administrator and checked too

@@ -38,10 +38,6 @@ argument_specs:
       gitops_root_value_files: {type: list, elements: str, description: "Value files of the root chart (default C(values-aoa-lasuite.yaml))."}
       gitops_root_chart_version: {type: str, description: "Exact version of the root chart (default the cluster-argocd version); required by C(apply)."}
       gitops_namespace_admin_groups: {type: list, elements: str, description: "Groups accepted in the role bindings of the namespaces that Argo CD manages."}
-      gitops_ns_adopted:
-        type: list
-        elements: str
-        description: "Namespaces of an earlier release (requester project, no marker) that are accepted and then marked."
       gitops_namespace_admins:
         type: list
         elements: str

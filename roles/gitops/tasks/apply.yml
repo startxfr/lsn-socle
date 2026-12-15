@@ -72,21 +72,12 @@
   ansible.builtin.include_tasks: verify_charts.yml
 
 # A changed root_value_files, root_chart_version or chart_repo_url can deploy into namespaces that are never created nor checked here: the
-# destinations of the child Applications that the verified root renders must all be covered (lsn-security S7).
-- name: Refuse a root that deploys into a namespace that is neither created and checked here nor a platform one
-  ansible.builtin.assert:
-    that: gitops_child_destinations_open | length == 0
-    fail_msg: >-
-      The verified root renders Applications that deploy into namespaces that this step does not create and check:
-      {{ gitops_child_destinations_open | join(', ') }}.
-      Covered: {{ gitops_ns_targets | join(', ') }}, openshift-*, kube-* and {{ gitops_argocd_namespace }}. Nothing was applied to the cluster beyond
-      the checks. Add them to gitops_ns_cluster_operators in the role (a reviewed change), or pin root_value_files and the chart versions.
-    quiet: true
+# destinations of the child Applications and of the AppProjects that the verified root renders must all be covered (lsn-security S7).
+- name: Judge the destinations that the verified root renders
+  ansible.builtin.include_tasks: destinations_guard.yml
   vars:
     gitops_child_destinations: "{{ lookup('ansible.builtin.file', gitops_output_path ~ '/gitops/verified/child-destinations.json') | from_json }}"
-    gitops_child_destinations_open: >-
-      {{ gitops_child_destinations | reject('match', '^(openshift|kube)-') | reject('equalto', gitops_argocd_namespace)
-         | difference(gitops_ns_targets) | list }}
+    gitops_project_destinations: "{{ lookup('ansible.builtin.file', gitops_output_path ~ '/gitops/verified/project-destinations.json') | from_json }}"
 
 - name: Require the values file of both passes in that chart
   ansible.builtin.stat:
@@ -229,23 +220,20 @@
   register: gitops_project_after
   no_log: true
 
+- name: Judge the AppProject as it is now
+  ansible.builtin.include_tasks: project_shape.yml
+  vars:
+    gitops_project_live: "{{ (gitops_project_after.resources | default([]) + [{}]) | first }}"
+    gitops_project_rendered: "{{ lookup('ansible.builtin.file', gitops_output_path ~ '/gitops/appproject.yaml') | from_yaml }}"
+
 - name: The AppProject is what was rendered, with nothing more
   ansible.builtin.assert:
-    that:
-      - gitops_project_after.resources | default([]) | length == 1
-      - gitops_pj_live.spec.keys() | list | sort == gitops_pj_rendered.spec.keys() | list | sort
-      - gitops_pj_live.spec.sourceRepos == gitops_pj_rendered.spec.sourceRepos
-      - gitops_pj_live.spec.destinations | map(attribute='namespace') | list == gitops_pj_rendered.spec.destinations | map(attribute='namespace') | list
-      - gitops_pj_live.spec.destinations | map(attribute='server') | list == gitops_pj_rendered.spec.destinations | map(attribute='server') | list
-      - gitops_pj_live.spec.namespaceResourceWhitelist == gitops_pj_rendered.spec.namespaceResourceWhitelist
+    that: gitops_project_problems | length == 0
     fail_msg: >-
-      The AppProject {{ gitops_project }} of the cluster is not what was rendered (its spec keys, sourceRepos, destinations or whitelist differ).
-      Read it with oc get appproject {{ gitops_project }} -n {{ gitops_argocd_namespace }} -o yaml (it holds no secret), and compare it with
+      The AppProject {{ gitops_project }} of the cluster is not what was rendered: {{ gitops_project_problems | join(', ') }}. Read it with
+      oc get appproject {{ gitops_project }} -n {{ gitops_argocd_namespace }} -o yaml (it holds no secret), and compare it with
       {{ gitops_output_path }}/gitops/appproject.yaml.
     quiet: true
-  vars:
-    gitops_pj_live: "{{ (gitops_project_after.resources | default([]) + [{'spec': {}}]) | first }}"
-    gitops_pj_rendered: "{{ lookup('ansible.builtin.file', gitops_output_path ~ '/gitops/appproject.yaml') | from_yaml }}"
 
 # The root is replaced, not merged: a merge patch on a custom resource keeps the old keys of its valuesObject (lsn-security M5). A root of an
 # earlier release that carries more than application.vars is read first (names only): replacing it changes what the chart renders, and a root
@@ -285,21 +273,10 @@
   register: gitops_root_after
   no_log: true
 
-- name: Judge its shape again
-  ansible.builtin.include_tasks: root_shape.yml
+- name: The root Application is what was rendered, with application.vars and nothing else
+  ansible.builtin.include_tasks: root_after.yml
   vars:
-    gitops_live_root: "{{ (gitops_root_after.resources | default([]) + [{}]) | first }}"
     gitops_rendered_root: "{{ lookup('ansible.builtin.file', gitops_output_path ~ '/gitops/root-application.yaml') | from_yaml }}"
-
-- name: The root Application holds application.vars and nothing else, and is what was rendered
-  ansible.builtin.assert:
-    that:
-      - gitops_root_after.resources | default([]) | length == 1
-      - gitops_live_root_problems | length == 0
-    fail_msg: >-
-      The root Application {{ gitops_root_name }} is not what was written: {{ gitops_live_root_problems | join(', ') or 'it is missing' }}.
-      It must be the rendered {{ gitops_output_path }}/gitops/root-application.yaml: application.vars and nothing else.
-    quiet: true
 
 # Done: Healthy, and Synced or OutOfSync after a successful last sync (vars/main.yml).
 - name: Wait for the Applications

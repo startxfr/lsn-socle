@@ -9,11 +9,14 @@
     gitops_live_root_problems: >-
       {{ (['spec.sources'] if 'sources' in gitops_lr_spec else [])
          + (gitops_lr_helm.keys() | list | difference(['valueFiles', 'valuesObject'])
-            | map('regex_replace', '^.*[^A-Za-z0-9._-].*$', '<key>') | map('regex_replace', '^', 'helm.') | list)
+            | map('regex_replace', '^(.*[^A-Za-z0-9._-].*|(AKIA|ASIA|ABIA|ACCA|gh[pousr]_|github_pat_).*|[A-Za-z0-9_-]{24,})$', '<key>')
+            | map('regex_replace', '^', 'helm.') | list)
          + (gitops_lr_vo.keys() | list | difference(['application'])
-            | map('regex_replace', '^.*[^A-Za-z0-9._-].*$', '<key>') | map('regex_replace', '^', 'valuesObject.') | list)
+            | map('regex_replace', '^(.*[^A-Za-z0-9._-].*|(AKIA|ASIA|ABIA|ACCA|gh[pousr]_|github_pat_).*|[A-Za-z0-9_-]{24,})$', '<key>')
+            | map('regex_replace', '^', 'valuesObject.') | list)
          + (gitops_lr_app.keys() | list | difference(['vars'])
-            | map('regex_replace', '^.*[^A-Za-z0-9._-].*$', '<key>') | map('regex_replace', '^', 'valuesObject.application.') | list)
+            | map('regex_replace', '^(.*[^A-Za-z0-9._-].*|(AKIA|ASIA|ABIA|ACCA|gh[pousr]_|github_pat_).*|[A-Za-z0-9_-]{24,})$', '<key>')
+            | map('regex_replace', '^', 'valuesObject.application.') | list)
          + (['valuesObject.application.vars missing'] if (gitops_live_root | length > 0 and gitops_lr_app.vars is not defined) else [])
          + (gitops_lr_differs if (gitops_rendered_root | default({})) | length > 0 and gitops_live_root | length > 0 else []) }}
   vars:
@@ -28,7 +31,7 @@
     gitops_rr_auto: "{{ (gitops_rr_spec.syncPolicy | default({})).automated | default({'x': 'x'}) }}"
     gitops_rr_vars: >-
       {{ (((gitops_rr_src.helm | default({})).valuesObject | default({})).application | default({})).vars | default({'x': 'x'}) }}
-    gitops_lr_differs: >-
+    gitops_lr_differs_named: >-
       {{ (['differs: repoURL'] if gitops_lr_src.repoURL | default('') != gitops_rr_src.repoURL | default('x') else [])
          + (['differs: chart'] if gitops_lr_src.chart | default('') != gitops_rr_src.chart | default('x') else [])
          + (['differs: targetRevision'] if gitops_lr_src.targetRevision | default('') != gitops_rr_src.targetRevision | default('x') else [])
@@ -37,4 +40,11 @@
          + (['differs: destination'] if gitops_lr_spec.destination | default({}) != gitops_rr_spec.destination | default({'x': 'x'}) else [])
          + (['differs: prune'] if gitops_lr_auto != gitops_rr_auto else [])
          + (['differs: vars'] if gitops_lr_app.vars | default({}) != gitops_rr_vars else []) }}
+    gitops_lr_differs: >-
+      {{ gitops_lr_differs_named | list
+         + (['differs: finalizers'] if gitops_live_root.metadata.finalizers | default([])
+            != gitops_rendered_root.metadata.finalizers | default([]) else [])
+         + (['differs: labels'] if gitops_live_root.metadata.labels | default({})
+            != gitops_rendered_root.metadata.labels | default({}) else [])
+         + (['differs: spec'] if gitops_lr_spec != gitops_rr_spec and gitops_lr_differs_named | length == 0 else []) }}
   no_log: true

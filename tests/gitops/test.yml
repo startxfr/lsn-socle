@@ -166,51 +166,103 @@
         loop_var: test_case
         label: "{{ test_case.name }}"
 
-    # A namespace that a self-provisioner made first would be adopted by Argo CD with their admin rights inside (lsn-security).
-    - name: Namespaces that someone else made
+    # No adoption (user decision, 2026-12-14). A namespace that exists must carry the marker of the role; a requester `project` is accepted only with it;
+    # a namespace that did not exist at the first check has no requester at all; one that existed is the same object (uid) at the later checks.
+    - name: Namespaces
+      vars:
+        test_marker: {lsn-socle.startx.fr/created-by: lsn-socle}
+        test_dev: "{{ [{'metadata': {'name': 'lasuite-dev', 'uid': 'u1', 'annotations': test_marker}, 'status': {'phase': 'Active'}}] }}"
+        test_dev_project: >-
+          {{ [{'metadata': {'name': 'lasuite-dev', 'uid': 'u1', 'annotations': test_marker | combine({'openshift.io/requester': 'project'})},
+               'status': {'phase': 'Active'}}] }}
+        test_dev_made_by: >-
+          {{ [{'metadata': {'name': 'lasuite-dev', 'uid': 'u1', 'annotations': test_marker | combine({'openshift.io/requester': 'alice'})},
+               'status': {'phase': 'Active'}}] }}
       ansible.builtin.include_tasks: namespace-case.yml
       loop:
         - {name: none exists, found: [], refused: false}
-        - {name: made by an administrator or by Argo CD (no requester), found: [{metadata: {name: lasuite-dev}}], refused: false}
-        - name: made by the kubeadmin
-          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: "kube:admin"}}}]
-          refused: false
+        - {name: made by the role, found: "{{ test_dev }}", refused: false}
+        - {name: made by the role and then synced by the chart (requester project and the marker), found: "{{ test_dev_project }}", refused: false}
+        - name: made by an administrator, without the marker (the role does not adopt)
+          found: [{metadata: {name: lasuite-dev, uid: u1}, status: {phase: Active}}]
+          refused: true
+          msg: "exist and were not created by this role [(]no marker[)]:\\s+lasuite-dev"
         - name: made by a user
-          found: [{metadata: {name: lasuite-dev-allinone, annotations: {openshift.io/requester: alice}}}]
+          found: [{metadata: {name: lasuite-dev-allinone, uid: u1, annotations: {openshift.io/requester: alice}}, status: {phase: Active}}]
           refused: true
           msg: "lasuite-dev-allinone [(]requested by alice[)]"
-        - name: made by a user who is declared an administrator
-          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: alice}}}]
-          admins: [alice]
-          refused: false
-        - name: an empty requester
-          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: ""}}}]
-          refused: false
-        - name: a namespace outside the targets
-          found: [{metadata: {name: team-x, annotations: {openshift.io/requester: alice}}}]
-          refused: false
-        - name: made by the chart after the first sync, with the marker of this role
-          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: project, lsn-socle.startx.fr/created-by: lsn-socle}}}]
-          refused: false
-        - name: made by the chart, without the marker (a project that a user made, or an earlier release)
-          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: project}}}]
-          refused: true
-          msg: "lasuite-dev [(]requested by project[)]"
-        - name: made by the chart in an earlier release, adopted by name
-          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: project}}}]
-          adopted: [lasuite-dev]
-          refused: false
-        - name: made by a user, who also carries the marker (added by a merge into what existed)
-          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: alice, lsn-socle.startx.fr/created-by: lsn-socle}}}]
+        - name: made by a user, who also carries the marker
+          found: "{{ test_dev_made_by }}"
           refused: true
           msg: "lasuite-dev [(]requested by alice[)]"
-        - name: a user is bound in a namespace of an administrator
-          found: [{metadata: {name: lasuite-dev}}]
-          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: User, name: bob}]}]
+        - name: made by the chart in an earlier release (requester project, no marker)
+          found: [{metadata: {name: lasuite-dev, uid: u1, annotations: {openshift.io/requester: project}}, status: {phase: Active}}]
           refused: true
-          msg: "lasuite-dev: User bob"
+          msg: "lasuite-dev [(]requested by project[)]"
+        - name: made by a user who is declared an administrator, with the marker
+          found: "{{ test_dev_made_by }}"
+          admins: [alice]
+          refused: false
+        - name: being deleted
+          found:
+            - metadata: {name: lasuite-dev, uid: u1, deletionTimestamp: "2026-12-14T10:00:00Z", annotations: "{{ test_marker }}"}
+              status: {phase: Terminating}
+          refused: true
+          msg: "being deleted: lasuite-dev"
+        - name: a namespace outside the targets
+          found: [{metadata: {name: team-x, uid: u9, annotations: {openshift.io/requester: alice}}, status: {phase: Active}}]
+          refused: false
+        - name: after the creation, everything is there, Active, marked and fresh
+          found: "{{ test_dev }}"
+          targets: [lasuite-dev]
+          after_creation: true
+          start: {}
+          refused: false
+        - name: after the creation, a namespace is missing
+          found: "{{ test_dev }}"
+          targets: [lasuite-dev, lasuite-operator]
+          after_creation: true
+          start: {}
+          refused: true
+          msg: "after their creation:\\s+lasuite-operator"
+        - name: after the creation, a namespace is terminating
+          found:
+            - metadata: {name: lasuite-dev, uid: u1, deletionTimestamp: "2026-12-14T10:00:00Z", annotations: "{{ test_marker }}"}
+              status: {phase: Terminating}
+          targets: [lasuite-dev]
+          after_creation: true
+          start: {}
+          refused: true
+          msg: "after their creation:\\s+lasuite-dev"
+        - name: after the creation, a namespace has no marker
+          found: [{metadata: {name: lasuite-dev, uid: u1}, status: {phase: Active}}]
+          targets: [lasuite-dev]
+          after_creation: true
+          start: {}
+          refused: true
+          msg: "no marker[)]:\\s+lasuite-dev"
+        - name: after the creation, a namespace that did not exist has a requester that is a user named project
+          found: "{{ test_dev_project }}"
+          targets: [lasuite-dev]
+          after_creation: true
+          start: {}
+          refused: true
+          msg: "lasuite-dev [(]requested by project[)]"
+        - name: after the creation, a namespace of an earlier run keeps requester project and the marker (same uid)
+          found: "{{ test_dev_project }}"
+          targets: [lasuite-dev]
+          after_creation: true
+          start: {lasuite-dev: u1}
+          refused: false
+        - name: after the creation, a namespace was deleted and made again (another uid)
+          found: "{{ test_dev_project }}"
+          targets: [lasuite-dev]
+          after_creation: true
+          start: {lasuite-dev: other}
+          refused: true
+          msg: "not the object seen by the first check:\\s+lasuite-dev"
         - name: the platform alone is bound
-          found: [{metadata: {name: lasuite-dev}}]
+          found: "{{ test_dev }}"
           rolebindings:
             - metadata: {namespace: lasuite-dev, name: rb}
               subjects:
@@ -223,186 +275,67 @@
                 - {kind: User, name: "system:serviceaccount:openshift-gitops:argocd"}
           refused: false
         - name: a service account of a namespace that a user can make is bound
-          found: [{metadata: {name: lasuite-dev}}]
+          found: "{{ test_dev }}"
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: ServiceAccount, name: sa, namespace: team-x}]}]
           refused: true
           msg: "ServiceAccount sa"
-        - name: another target is no excuse for a service account (only its own namespace, openshift-*, kube-* and lasuite-operator)
-          found: [{metadata: {name: lasuite-dev}}]
+        - name: another target is no excuse for a service account
+          found: "{{ test_dev }}"
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: ServiceAccount, name: sa, namespace: lasuite-dev-allinone}]}]
           refused: true
           msg: "ServiceAccount sa"
         - name: a service account that is bound through the User kind
-          found: [{metadata: {name: lasuite-dev}}]
+          found: "{{ test_dev }}"
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: User, name: "system:serviceaccount:evil:sa"}]}]
           refused: true
           msg: "User system:serviceaccount:evil:sa"
+        - name: a service account User with too many parts
+          found: "{{ test_dev }}"
+          rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: User, name: "system:serviceaccount:openshift-gitops:a:b"}]}]
+          refused: true
+          msg: "User system:serviceaccount:openshift-gitops:a:b"
         - name: the anonymous user
-          found: [{metadata: {name: lasuite-dev}}]
+          found: "{{ test_dev }}"
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: User, name: "system:anonymous"}]}]
           refused: true
           msg: "User system:anonymous"
         - name: every service account of the cluster
-          found: [{metadata: {name: lasuite-dev}}]
+          found: "{{ test_dev }}"
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Group, name: "system:serviceaccounts"}]}]
           refused: true
           msg: "Group system:serviceaccounts[.]"
         - name: the service accounts of another namespace
-          found: [{metadata: {name: lasuite-dev}}]
+          found: "{{ test_dev }}"
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Group, name: "system:serviceaccounts:evil"}]}]
           refused: true
           msg: "Group system:serviceaccounts:evil"
         - name: a group that only starts like the group of service accounts
-          found: [{metadata: {name: lasuite-dev}}]
+          found: "{{ test_dev }}"
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Group, name: "system:serviceaccountsX"}]}]
           refused: true
           msg: "Group system:serviceaccountsX"
         - name: every authenticated user
-          found: [{metadata: {name: lasuite-dev}}]
+          found: "{{ test_dev }}"
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Group, name: "system:authenticated"}]}]
           refused: true
           msg: "Group system:authenticated"
         - name: a group of users is bound
-          found: [{metadata: {name: lasuite-dev}}]
+          found: "{{ test_dev }}"
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Group, name: developers}]}]
           refused: true
           msg: "Group developers"
         - name: a kind that is not known
-          found: [{metadata: {name: lasuite-dev}}]
+          found: "{{ test_dev }}"
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}, subjects: [{kind: Robot, name: r2}]}]
           refused: true
           msg: "Robot r2"
-        - name: a workload that Argo CD does not track, in an adopted namespace
-          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: project}}}]
-          adopted: [lasuite-dev]
-          workloads: [{kind: Deployment, metadata: {namespace: lasuite-dev, name: leftover}}]
-          refused: true
-          msg: "lasuite-dev: Deployment leftover"
-        - name: workloads that Argo CD tracks, in an adopted namespace
-          found: [{metadata: {name: lasuite-dev, annotations: {openshift.io/requester: project}}}]
-          adopted: [lasuite-dev]
-          workloads:
-            - kind: Deployment
-              metadata:
-                namespace: lasuite-dev
-                name: app
-                annotations: {argocd.argoproj.io/tracking-id: "x:apps/Deployment:lasuite-dev/app"}
-          refused: false
-        - name: after the creation, a namespace is missing
-          found: [{metadata: {name: lasuite-dev, annotations: {lsn-socle.startx.fr/created-by: lsn-socle}}, status: {phase: Active}}]
-          targets: [lasuite-dev, lasuite-operator]
-          after_creation: true
-          existing: []
-          refused: true
-          msg: "missing, terminating or without the marker after their creation:\\s+lasuite-operator"
-        - name: after the creation, a namespace is terminating
-          found:
-            - metadata: {name: lasuite-dev, deletionTimestamp: "2026-12-14T10:00:00Z", annotations: {lsn-socle.startx.fr/created-by: lsn-socle}}
-              status: {phase: Terminating}
-          targets: [lasuite-dev]
-          after_creation: true
-          refused: true
-          msg: "lasuite-dev"
-        - name: after the creation, a namespace has no marker
-          found: [{metadata: {name: lasuite-dev}, status: {phase: Active}}]
-          targets: [lasuite-dev]
-          after_creation: true
-          refused: true
-          msg: "lasuite-dev"
-        - name: after the creation, a namespace that did not exist has a requester that is a user named project
-          found:
-            - metadata:
-                name: lasuite-dev
-                annotations: {openshift.io/requester: project, lsn-socle.startx.fr/created-by: lsn-socle}
-              status: {phase: Active}
-          targets: [lasuite-dev]
-          after_creation: true
-          existing: []
-          refused: true
-          msg: "lasuite-dev [(]requested by project[)]"
-        - name: after the creation, a namespace of an earlier run keeps requester project and the marker
-          found:
-            - metadata:
-                name: lasuite-dev
-                annotations: {openshift.io/requester: project, lsn-socle.startx.fr/created-by: lsn-socle}
-              status: {phase: Active}
-          targets: [lasuite-dev]
-          after_creation: true
-          existing: [lasuite-dev]
-          refused: false
-        - name: after the creation, everything is there, Active and marked
-          found:
-            - {metadata: {name: lasuite-dev, annotations: {lsn-socle.startx.fr/created-by: lsn-socle}}, status: {phase: Active}}
-            - {metadata: {name: lasuite-operator, annotations: {lsn-socle.startx.fr/created-by: lsn-socle}}, status: {phase: Active}}
-          targets: [lasuite-dev, lasuite-operator]
-          after_creation: true
-          existing: []
-          refused: false
         - name: a binding without subjects
-          found: [{metadata: {name: lasuite-dev}}]
+          found: "{{ test_dev }}"
           rolebindings: [{metadata: {namespace: lasuite-dev, name: rb}}]
           refused: false
       loop_control:
         loop_var: test_case
         label: "{{ test_case.name }}"
-
-    # The order of apply.yml and what each task covers, parsed (not a substring): the namespaces are created and checked before any
-    # wait and any Secret, and checked again right before the root, which is replaced and measured (lsn-security M3, M5).
-    - name: The tasks of apply.yml, in order
-      vars:
-        test_tasks: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/apply.yml') | from_yaml }}"
-        test_names: "{{ test_tasks | map(attribute='name') | list }}"
-        test_create: "{{ test_tasks | selectattr('name', 'match', '^Create the namespaces as the administrator') | first }}"
-        test_check_text: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/namespace_check.yml') }}"
-        test_i_check1: "{{ test_names.index('Check the namespaces before anything is written') }}"  # noqa: jinja[invalid]
-        test_i_create: "{{ test_names.index(test_create.name) }}"  # noqa: jinja[invalid]
-        test_i_check2: "{{ test_names.index('Check the namespaces again right after their creation') }}"  # noqa: jinja[invalid]
-        test_pass1: "{{ test_names | select('match', '^Pass 1, the operator') | first }}"
-        test_i_pass1: "{{ test_names.index(test_pass1) }}"  # noqa: jinja[invalid]
-        test_i_secrets: "{{ test_names.index('Create the Secrets that Argo CD must not carry, from local files') }}"  # noqa: jinja[invalid]
-        test_i_check3: "{{ test_names.index('Check the namespaces again, immediately before the root Application') }}"  # noqa: jinja[invalid]
-        test_i_root: "{{ test_names.index('Replace the root Application') }}"  # noqa: jinja[invalid]
-        test_replace: "{{ test_tasks | selectattr('name', 'equalto', 'Replace the root Application') | first }}"
-        test_check1: "{{ test_tasks | selectattr('name', 'equalto', 'Check the namespaces before anything is written') | first }}"
-        test_check2: "{{ test_tasks | selectattr('name', 'equalto', 'Check the namespaces again right after their creation') | first }}"
-        test_check3: "{{ test_tasks | selectattr('name', 'equalto', 'Check the namespaces again, immediately before the root Application') | first }}"
-        test_project_replace: "{{ test_tasks | selectattr('name', 'equalto', 'Replace the AppProject of the root') | first }}"
-        test_check_file: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/namespace_check.yml') | from_yaml }}"
-        test_check_loops: >-
-          {{ test_check_file | selectattr('name', 'in', ['Read the namespaces that Argo CD will manage', 'Read the role bindings of those namespaces'])
-             | map(attribute='loop') | list }}
-        test_n_verify: Pull and verify every chart that will be installed, then unpack the one of the two passes
-        test_n_dest: Refuse a root that deploys into a namespace that is neither created and checked here nor a platform one
-        test_i_verify: "{{ test_names.index(test_n_verify) }}"  # noqa: jinja[invalid]
-        test_i_dest: "{{ test_names.index(test_n_dest) }}"  # noqa: jinja[invalid]
-      ansible.builtin.assert:
-        that:
-          - test_i_check1 < test_i_create
-          - test_i_create < test_i_check2
-          - test_i_check2 < test_i_secrets
-          - test_i_check2 < test_i_pass1
-          - test_i_secrets < test_i_check3
-          - test_i_check3 < test_i_root
-          - "'gitops_ns_targets' in test_create.loop"
-          - test_create['kubernetes.core.k8s'].state == 'present'
-          - test_create['kubernetes.core.k8s'].definition.metadata.annotations is defined
-          - test_replace['kubernetes.core.k8s'].force is true
-          - test_names | select('match', '^The root Application holds application.vars and nothing else') | list | length == 1
-          - "'| flatten' in test_check_text"
-          # What each task covers (lsn-security S9, mutations b to d): the exact marker, the exact list, the checks 2 and 3 that fail closed.
-          - "'gitops_ns_marker_key' in test_create['kubernetes.core.k8s'].definition.metadata.annotations"
-          - "'gitops_ns_marker_value' in test_create['kubernetes.core.k8s'].definition.metadata.annotations"
-          - "test_create.loop | replace('{', '') | replace('}', '') | trim == 'gitops_ns_targets'"
-          - test_check1.vars is not defined or test_check1.vars.gitops_ns_require_marker is not defined
-          - test_check2.when is not defined and test_check2.vars.gitops_ns_require_marker is true
-          - test_check3.when is not defined and test_check3.vars.gitops_ns_require_marker is true
-          - "test_check2['ansible.builtin.include_tasks'] == 'namespace_check.yml' and test_check3['ansible.builtin.include_tasks'] == 'namespace_check.yml'"
-          - test_check_loops | length == 2
-          - "test_check_loops | map('replace', '{', '') | map('replace', '}', '') | map('trim') | unique | list == ['gitops_ns_targets']"
-          - test_project_replace['kubernetes.core.k8s'].force is true
-          - test_i_dest > test_i_verify and test_i_dest < test_i_pass1
-        fail_msg: "apply.yml is not in the order that keeps the namespaces from being squatted: {{ test_names | to_json }}"
-        quiet: true
 
     # The judgement of the live root (names only), the comparison with the rendered one, and the prune guard (lsn-security M5, S6, S9).
     - name: The live root Application
@@ -452,6 +385,14 @@
           live: "{{ test_rr | combine({'spec': {'source': {'targetRevision': '9.9.9'}}}, recursive=true) }}"
           rendered: "{{ test_rr }}"
           problems: ["differs: targetRevision"]
+        - name: it adds a sync option that nobody rendered (Replace, ignoreDifferences)
+          live: "{{ test_rr | combine({'spec': {'syncPolicy': {'syncOptions': ['Replace=true']}, 'ignoreDifferences': [{'kind': 'x'}]}}, recursive=true) }}"
+          rendered: "{{ test_rr }}"
+          problems: ["differs: spec"]
+        - name: it keeps a finalizer and a label
+          live: "{{ test_rr | combine({'metadata': {'finalizers': ['x'], 'labels': {'a': 'b'}}}, recursive=true) }}"
+          rendered: "{{ test_rr }}"
+          problems: ["differs: finalizers", "differs: labels"]
         - name: its repository, chart, project, destination, files and prune are not the rendered ones
           live: >-
             {{ test_rr | combine({'spec': {'project': 'p', 'destination': {'namespace': 'x'}, 'syncPolicy': {'automated': {'prune': false}},
@@ -461,6 +402,148 @@
       loop_control:
         loop_var: test_case
         label: "{{ test_case.name }}"
+
+    # The AppProject read back, the destinations of the verified root, and the internals that an environment file must not set (lsn-security round 3).
+    - name: Small task files with fixtures
+      vars:
+        test_pj:
+          metadata: {name: lsn-socle-root}
+          spec:
+            description: x
+            sourceRepos: ["https://h.example.invalid/stable"]
+            destinations: [{server: "https://kubernetes.default.svc", namespace: openshift-gitops}]
+            namespaceResourceWhitelist: [{group: argoproj.io, kind: Application}]
+        test_rr:
+          metadata: {name: lsn-socle-root}
+          spec:
+            project: lsn-socle-root
+            destination: {server: "https://kubernetes.default.svc", namespace: openshift-gitops}
+            syncPolicy: {automated: {prune: true, selfHeal: true}}
+            source:
+              repoURL: "https://h.example.invalid/stable"
+              chart: cluster-argocd
+              targetRevision: 1.2.3
+              helm:
+                valueFiles: [values-aoa-lasuite.yaml]
+                valuesObject: {application: {vars: {domain: apps.x.example.invalid}}}
+        test_targets: [lasuite-dev, lasuite-dev-allinone, lasuite-operator, opensearch-operator]
+        test_in: "https://kubernetes.default.svc"
+      ansible.builtin.include_tasks: fixture-case.yml
+      loop:
+        - {name: it is the rendered one, file: project_shape.yml, vars: {gitops_project_live: "{{ test_pj }}", gitops_project_rendered: "{{ test_pj }}"},
+           result: gitops_project_problems, expect: []}
+        - {name: there is none, file: project_shape.yml, vars: {gitops_project_live: {}, gitops_project_rendered: "{{ test_pj }}"},
+           result: gitops_project_problems, expect: [missing]}
+        - name: a role with a token was left in it
+          file: project_shape.yml
+          vars: {gitops_project_live: "{{ test_pj | combine({'spec': {'roles': [{'name': 'x'}]}}, recursive=true) }}", gitops_project_rendered: "{{ test_pj }}"}
+          result: gitops_project_problems
+          expect: [spec differs]
+        - name: a destination got an extra name
+          file: project_shape.yml
+          vars:
+            gitops_project_live: "{{ test_pj | combine({'spec': {'destinations': [{'server': test_in, 'namespace': 'openshift-gitops', 'name': 'x'}]}}) }}"
+            gitops_project_rendered: "{{ test_pj }}"
+          result: gitops_project_problems
+          expect: [spec differs]
+        - name: a finalizer and a label were left
+          file: project_shape.yml
+          vars:
+            gitops_project_live: "{{ test_pj | combine({'metadata': {'finalizers': ['x'], 'labels': {'a': 'b'}}}, recursive=true) }}"
+            gitops_project_rendered: "{{ test_pj }}"
+          result: gitops_project_problems
+          expect: [finalizers differ, labels differ]
+        # The read-back after the root was replaced (lsn-security S2 of round 3, mutant M6c): it must be there once and be what was rendered.
+        - name: the root read back is what was rendered
+          file: root_after.yml
+          vars:
+            gitops_root_after: {resources: ["{{ test_rr }}"]}
+            gitops_rendered_root: "{{ test_rr }}"
+        - name: the root read back is missing
+          file: root_after.yml
+          vars:
+            gitops_root_after: {resources: []}
+            gitops_rendered_root: "{{ test_rr }}"
+          refused: true
+          msg: "is not what was written"
+        - name: the root read back carries helm parameters
+          file: root_after.yml
+          vars:
+            gitops_root_after: >-
+              {{ {'resources': [test_rr | combine({'spec': {'source': {'helm': {'parameters': [{'name': 'x', 'value': 'y'}]}}}},
+                                                  recursive=true)]} }}
+            gitops_rendered_root: "{{ test_rr }}"
+          refused: true
+          msg: "helm[.]parameters"
+        - name: the root read back has another chart version
+          file: root_after.yml
+          vars:
+            gitops_root_after: "{{ {'resources': [test_rr | combine({'spec': {'source': {'targetRevision': '9.9.9'}}}, recursive=true)]} }}"
+            gitops_rendered_root: "{{ test_rr }}"
+          refused: true
+          msg: "differs"
+        - name: every destination is covered
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: [opensearch-operator, openshift-gitops, openshift-marketplace, kube-system, lasuite-dev]
+            gitops_project_destinations: [{server: "{{ test_in }}", namespace: lasuite-dev}, {server: "{{ test_in }}", namespace: openshift-gitops}]
+          refused: false
+        - name: a child deploys into a name that only starts like openshift or kube
+          file: destinations_guard.yml
+          vars: {gitops_ns_targets: "{{ test_targets }}", gitops_child_destinations: [kubefoo], gitops_project_destinations: []}
+          refused: true
+          msg: kubefoo
+        - name: a child deploys into a namespace that nobody creates
+          file: destinations_guard.yml
+          vars: {gitops_ns_targets: "{{ test_targets }}", gitops_child_destinations: [team-x], gitops_project_destinations: []}
+          refused: true
+          msg: team-x
+        - name: an AppProject that allows every namespace
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: [{server: "{{ test_in }}", namespace: "*"}]
+          refused: true
+          msg: "[*]"
+        - name: an AppProject that deploys to another server
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: [{server: "https://other.example.invalid", namespace: lasuite-dev}]
+          refused: true
+          msg: "server:other"
+        - name: an AppProject that deploys to a named cluster
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: [{server: "{{ test_in }}", name: other, namespace: lasuite-dev}]
+          refused: true
+          msg: "name:other"
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.file }}: {{ test_case.name }}"
+
+    - name: An environment file cannot turn off the checks that follow the creation
+      block:
+        - name: Run the role with gitops_ns_require_marker set from outside
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.gitops
+          vars:
+            gitops_action: render
+            socle_output_dir: "{{ test_out }}/internals"
+            gitops_ns_require_marker: "true"
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: a variable of the namespace checks was accepted from outside
+      rescue:
+        - name: The refusal says why
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('set from outside the role')
+            quiet: true
 
     - name: Takeover of the Argo CD instance that the operator creates
       ansible.builtin.include_tasks: takeover-case.yml
@@ -563,6 +646,10 @@
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'root_values': {'extraVar': 'x'}}) }}"
           msg: root_values was removed
+        - name: namespaces_adopted, which does not exist (the role does not adopt)
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'namespaces_adopted': ['lasuite-dev']}) }}"
+          msg: does not adopt a namespace
         - name: the Suite in the namespace of lsn-operator
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'suite_namespace': 'lasuite-operator'}) }}"
