@@ -609,6 +609,167 @@
         loop_var: test_case
         label: "{{ test_case.file }}: {{ test_case.name }}"
 
+    # What the root renders: Applications and AppProjects only, each Application in an AppProject that the root renders, never default.
+    - name: The judgement of a rendering
+      ansible.builtin.include_tasks: judge-case.yml
+      loop:
+        - name: a project and an Application in it
+          rc: 0
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {name: a}
+            spec:
+              project: lasuite
+              destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
+              source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+        - name: the Application before its project
+          rc: 0
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {name: a}
+            spec:
+              project: lasuite
+              destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
+              source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+        - name: a List that holds both
+          rc: 0
+          docs: |
+            apiVersion: v1
+            kind: List
+            items:
+              - apiVersion: argoproj.io/v1alpha1
+                kind: AppProject
+                metadata: {name: lasuite}
+                spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+              - apiVersion: argoproj.io/v1alpha1
+                kind: Application
+                metadata: {name: a}
+                spec:
+                  project: lasuite
+                  destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
+                  source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+        - name: an ApplicationSet
+          rc: 1
+          msg: "ApplicationSet"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: ApplicationSet
+            metadata: {name: s}
+            spec: {}
+        - name: an ApplicationSet inside a List
+          rc: 1
+          msg: "ApplicationSet"
+          docs: |
+            apiVersion: v1
+            kind: List
+            items:
+              - apiVersion: argoproj.io/v1alpha1
+                kind: AppProject
+                metadata: {name: lasuite}
+                spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+              - apiVersion: argoproj.io/v1alpha1
+                kind: ApplicationSet
+                metadata: {name: s}
+                spec: {}
+        - name: a List of Lists of Lists
+          rc: 1
+          msg: "List of Lists"
+          docs: |
+            apiVersion: v1
+            kind: List
+            items:
+              - apiVersion: v1
+                kind: List
+                items:
+                  - apiVersion: v1
+                    kind: List
+                    items:
+                      - apiVersion: argoproj.io/v1alpha1
+                        kind: AppProject
+                        metadata: {name: lasuite}
+                        spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+        - name: a ConfigMap
+          rc: 1
+          msg: "ConfigMap"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: v1
+            kind: ConfigMap
+            metadata: {name: x}
+        - name: an Application in the default project
+          rc: 1
+          msg: "never default"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {name: a}
+            spec:
+              project: default
+              destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
+              source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+        - name: an Application in a project that is not rendered
+          rc: 1
+          msg: "not an AppProject that the root renders"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {name: a}
+            spec:
+              project: other
+              destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
+              source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+        - name: an object without a kind
+          rc: 1
+          msg: "not a Kubernetes object"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            metadata: {name: x}
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
     # The environment file is loaded as extra vars, which beat every fact (lsn-security, round 4, MF2). The cases go through ansible-playbook -e,
     # the path of make run, not through a role variable: the control is accepted, each verdict or input given from outside is refused.
     - name: The environment file of the nested runs

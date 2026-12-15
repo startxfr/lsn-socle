@@ -9,6 +9,7 @@ The verified archives stay in <work dir>, named <chart>-<version>.tgz: a caller 
 from a second download (a second pull would not be the verified one).
 
 usage: verify_charts.py <key.asc> <fingerprint> <root application yaml> <work dir> [<chart>:<version> ...]
+       verify_charts.py --judge <rendered.yaml>   (the judgement of a rendering, no pull)
 The extra charts (the chart of the two passes of the role) come from the repository of the root.
 Prints a JSON list of {chart, version} on success; an error on stderr and exit 1 otherwise.
 """
@@ -63,6 +64,61 @@ def pull_verified(chart, version, repo, keyring, fingerprint, work):
     return archive
 
 
+def flatten(docs, depth=0):
+    """The objects of a rendering, a `kind: List` unwrapped (two levels at most): anything else that is not an object is refused."""
+    for doc in docs:
+        if doc is None:
+            continue
+        if not isinstance(doc, dict) or not isinstance(doc.get('kind'), str):
+            raise Refused('the root renders something that is not a Kubernetes object')
+        if doc['kind'] == 'List':
+            if depth >= 2:
+                raise Refused('the root renders a List of Lists')
+            yield from flatten(doc.get('items') or [], depth + 1)
+        else:
+            yield doc
+
+
+def judge_rendered(rendered):
+    """What the root renders must be Applications and AppProjects, nothing else (an ApplicationSet or a ConfigMap would reach no check),
+    every Application must be a pinned Helm chart on the in-cluster server in an AppProject that the root renders (never `default`).
+    Returns (the sources of the children, the sorted namespaces of the children, the destinations of every AppProject)."""
+    docs = list(flatten(yaml.safe_load_all(rendered)))
+    for doc in docs:
+        if doc['kind'] not in ('Application', 'AppProject'):
+            raise Refused(f"the root renders a {doc['kind'][:40]}: only Application and AppProject are judged, so nothing else is accepted")
+    projects = {doc['metadata']['name'] for doc in docs if doc['kind'] == 'AppProject'}
+    project_destinations = []
+    for doc in docs:
+        if doc['kind'] == 'AppProject':
+            for destination in (doc.get('spec') or {}).get('destinations') or []:
+                project_destinations.append({key: destination[key] for key in ('server', 'name', 'namespace') if key in destination})
+    children = []
+    destinations = set()
+    for doc in docs:
+        if doc['kind'] != 'Application':
+            continue
+        name = doc['metadata']['name']
+        project = doc['spec'].get('project')
+        if not isinstance(project, str) or project == 'default' or project not in projects:
+            raise Refused(f"{name}: its project is not an AppProject that the root renders (never default)")
+        child = doc['spec'].get('source')
+        if not child or 'chart' not in child or 'repoURL' not in child or 'targetRevision' not in child or 'sources' in doc['spec']:
+            # `sources` (plural), a Git source with a path, or a missing field: not a pinned Helm chart, nothing to verify.
+            raise Refused(f"{name}: not a single Helm chart with repoURL, chart and targetRevision")
+        if not re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+([-+][0-9A-Za-z.+-]*)?', str(child['targetRevision'])):
+            raise Refused(f"{name}: unusable chart version {child['targetRevision']!r}")
+        child_destination = doc['spec'].get('destination') or {}
+        namespace = child_destination.get('namespace')
+        if not isinstance(namespace, str) or not namespace:
+            raise Refused(f"{name}: no destination namespace")
+        if child_destination.get('server') != 'https://kubernetes.default.svc' or child_destination.get('name') not in (None, 'in-cluster'):
+            raise Refused(f"{name}: a destination that is not the in-cluster server")
+        destinations.add(namespace)
+        children.append(child)
+    return children, sorted(destinations), project_destinations
+
+
 def main(key_file, fingerprint, root_file, work, *extra):
     os.makedirs(work, exist_ok=True)
     keyring = make_keyring(key_file, fingerprint, work)
@@ -80,9 +136,6 @@ def main(key_file, fingerprint, root_file, work, *extra):
         raise Refused('the root Application must have one source, no helm parameters, and a valuesObject of application.vars only (strings)')
     src = spec['source']
     verified = []
-    destinations = set()  # the namespace of every child Application of the root: apply.yml checks that each is covered
-    project_destinations = []  # the destinations of every AppProject that the root renders: the same
-
     root_archive = pull_verified(src['chart'], src['targetRevision'], src['repoURL'], keyring, fingerprint, work)
     verified.append({'chart': src['chart'], 'version': src['targetRevision']})
 
@@ -110,38 +163,34 @@ def main(key_file, fingerprint, root_file, work, *extra):
                    root['spec']['destination']['namespace'],
                    *[arg for name in files + [values] for arg in ('--values', name)]).stdout
 
-    for doc in yaml.safe_load_all(rendered):
-        if doc and doc.get('kind') == 'AppProject':
-            for destination in (doc.get('spec') or {}).get('destinations') or []:
-                project_destinations.append({key: destination[key] for key in ('server', 'name', 'namespace') if key in destination})
-            continue
-        if not doc or doc.get('kind') != 'Application':
-            continue
-        child = doc['spec'].get('source')
-        if not child or 'chart' not in child or 'repoURL' not in child or 'targetRevision' not in child:
-            # `sources` (plural), a Git source with a path, or a missing field: not a pinned Helm chart, nothing to verify.
-            raise Refused(f"{doc['metadata']['name']}: not a single Helm chart with repoURL, chart and targetRevision")
-        if not re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+([-+][0-9A-Za-z.+-]*)?', str(child['targetRevision'])):
-            raise Refused(f"{doc['metadata']['name']}: unusable chart version {child['targetRevision']!r}")
-        child_destination = doc['spec'].get('destination') or {}
-        destination = child_destination.get('namespace')
-        if not isinstance(destination, str) or not destination:
-            raise Refused(f"{doc['metadata']['name']}: no destination namespace")
-        if child_destination.get('server') != 'https://kubernetes.default.svc' or child_destination.get('name') not in (None, 'in-cluster'):
-            raise Refused(f"{doc['metadata']['name']}: a destination that is not the in-cluster server")
-        destinations.add(destination)
+    children, destinations, project_destinations = judge_rendered(rendered)
+    for child in children:
         pull_verified(child['chart'], child['targetRevision'], child['repoURL'], keyring, fingerprint, work)
         entry = {'chart': child['chart'], 'version': child['targetRevision']}
         if entry not in verified:
             verified.append(entry)
     with open(os.path.join(work, 'child-destinations.json'), 'w', encoding='utf-8') as handle:
-        json.dump(sorted(destinations), handle)
+        json.dump(destinations, handle)
     with open(os.path.join(work, 'project-destinations.json'), 'w', encoding='utf-8') as handle:
         json.dump(project_destinations, handle)
     print(json.dumps(verified))
 
 
+def judge_only(path):
+    """--judge <rendered.yaml>: the judgement of a rendering without any pull (the tests use it). Prints a JSON object."""
+    with open(path, encoding='utf-8') as handle:
+        children, destinations, project_destinations = judge_rendered(handle.read())
+    print(json.dumps({'children': len(children), 'destinations': destinations, 'project_destinations': project_destinations}))
+
+
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--judge':
+        try:
+            judge_only(sys.argv[2])
+        except Refused as error:
+            print(f'refused: {error}', file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
     if len(sys.argv) < 5 or sys.argv[1] in ('-h', '--help'):
         print(__doc__, file=sys.stderr)
         sys.exit(2)

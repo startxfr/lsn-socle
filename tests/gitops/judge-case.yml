@@ -1,0 +1,23 @@
+---
+# One case of the judgement of what the root renders (verify_charts.py --judge, no pull; lsn-security round 4, MF5 and S1):
+# test_case.docs is the rendering, test_case.rc the exit code, test_case.msg what the refusal names.
+- name: "Write the rendering: {{ test_case.name }}"
+  ansible.builtin.copy:
+    dest: "{{ test_out }}/judge.yaml"
+    content: "{{ test_case.docs }}"
+    mode: "0600"
+
+- name: "Judge it: {{ test_case.name }}"
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", -E, -P, "{{ playbook_dir }}/../../roles/gitops/files/verify_charts.py", --judge, "{{ test_out }}/judge.yaml"]
+  register: test_judged
+  failed_when: false
+  changed_when: false
+
+- name: "It is as expected: {{ test_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - test_judged.rc == test_case.rc
+      - test_case.msg is not defined or test_judged.stderr is search(test_case.msg)
+    fail_msg: "rc {{ test_judged.rc }}: {{ test_judged.stderr }}"
+    quiet: true
