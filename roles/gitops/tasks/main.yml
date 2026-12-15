@@ -1,4 +1,27 @@
 ---
+# The environment file is loaded as extra vars (-e @file), and extra vars beat set_fact: a variable that holds a verdict of the checks
+# (gitops_ns_squatted: [], gitops_rb_foreign: [], gitops_destinations_open: [], ...) or an input of them would make every check pass
+# (lsn-security, round 4, MF2). So at the start of the role no variable named gitops_* may exist unless the role declares it: it is a
+# default, a variable of the role, or an option of its argument spec. The facts that the checks set do not exist yet: apply runs the role once
+# per play (an earlier include in the same play would have left its own facts: the four of render, which carry no verdict, are listed). The keys of the
+# environment file are also refused outside socle_* before the run (scripts/refuse-env-keys.py, make run).
+- name: Refuse a variable of this role that the role does not declare
+  when: gitops_action == 'apply'
+  ansible.builtin.assert:
+    that: gitops_foreign_names | length == 0
+    fail_msg: >-
+      A variable of the role was set from outside and is not an option of the role (an environment file, -e or a play): {{ gitops_foreign_names | join(', ') }}.
+      Remove it: the verdicts of the namespace, role binding, destination and root checks are computed by the role and cannot be given.
+    quiet: true
+  vars:
+    gitops_declared_names: >-
+      {{ (lookup('ansible.builtin.file', role_path ~ '/defaults/main.yml') | from_yaml | list)
+         + (lookup('ansible.builtin.file', role_path ~ '/vars/main.yml') | from_yaml | list)
+         + ((lookup('ansible.builtin.file', role_path ~ '/meta/argument_specs.yml') | from_yaml).argument_specs.main.options | list)
+         + ['gitops_declared_names', 'gitops_foreign_names']
+         + ['gitops_helm_pass1', 'gitops_helm_pass2', 'gitops_kubeconfig_path', 'gitops_output_path'] }}
+    gitops_foreign_names: "{{ query('ansible.builtin.varnames', '^gitops_') | difference(gitops_declared_names) | sort | list }}"
+
 - name: Check the inputs
   ansible.builtin.assert:
     that:
@@ -108,12 +131,14 @@
       or delete it when it holds no data (docs/environment-file.md, "Namespaces of an earlier release").
     quiet: true
 
-# The environment file is loaded as extra vars, which override everything in the role: what the checks depend on must not come from outside (S4).
-- name: Refuse internals that were set from outside
+# gitops_ns_targets is a default, so it is declared, and it drives every check: it is recomputed here from what it is made of.
+- name: Refuse a list of target namespaces that is not the one of the role
   ansible.builtin.assert:
     that:
-      - gitops_ns_require_marker is not defined
-      - gitops_ns_start is not defined
+      - gitops_ns_cluster_operators == ['opensearch-operator', 'rhcertmanager-operator', 'default-cloudnativedb', 'cert-manager']
+      - >-
+        gitops_ns_targets | sort == ([gitops_platform_namespace, gitops_suite_namespace, gitops_operator_lasuite_namespace]
+        + gitops_ns_cluster_operators + (gitops_secrets | map(attribute='namespace') | list)) | unique | sort
       - gitops_ns_marker_key == 'lsn-socle.startx.fr/created-by'
       - gitops_ns_marker_value == 'lsn-socle'
       - gitops_operator_lasuite_namespace == 'lasuite-operator'

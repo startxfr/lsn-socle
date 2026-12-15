@@ -126,6 +126,16 @@
           - test_rb.metadata.namespace == test_role.metadata.namespace and test_rb.subjects == [test_subject]
         fail_msg: "{{ test_rights | to_json }}"
 
+    # The two refusals of the action apply run first: the checks that follow leave facts (verdicts) that apply refuses to find at its start (MF2).
+    - name: Refusals of the action apply
+      ansible.builtin.include_tasks: refused.yml
+      loop:
+        - {name: apply on OKD, vars: {gitops_action: apply, gitops_distribution: okd}, msg: Day 2 on OKD is not supported yet}
+        - {name: apply without a pinned root chart, vars: {gitops_action: apply, gitops_root_chart_version: ""}, msg: pinned chart versions}
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
     - name: Write a fake KEY=VALUE file
       ansible.builtin.copy:
         dest: "{{ test_out }}/fake.env"
@@ -527,23 +537,83 @@
         loop_var: test_case
         label: "{{ test_case.file }}: {{ test_case.name }}"
 
-    - name: An environment file cannot turn off the checks that follow the creation
-      block:
-        - name: Run the role with gitops_ns_require_marker set from outside
-          ansible.builtin.include_role:
-            name: startx.lasuite_socle.gitops
-          vars:
-            gitops_action: render
-            socle_output_dir: "{{ test_out }}/internals"
-            gitops_ns_require_marker: "true"
-        - name: Not reached
-          ansible.builtin.fail:
-            msg: a variable of the namespace checks was accepted from outside
-      rescue:
-        - name: The refusal says why
-          ansible.builtin.assert:
-            that: ansible_failed_result.msg is search('set from outside the role')
-            quiet: true
+    # The environment file is loaded as extra vars, which beat every fact (lsn-security, round 4, MF2). The cases go through ansible-playbook -e,
+    # the path of make run, not through a role variable: the control is accepted, each verdict or input given from outside is refused.
+    - name: The environment file of the nested runs
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/internals-env.yml"
+        mode: "0600"
+        content: |
+          socle_cluster_name: lsnsocle-test
+          socle_output_dir: {{ test_out }}/internals
+          socle_dns: {base_domain: socle.example.invalid}
+          socle_aws: {region: eu-north-1}
+          socle_suite_s3: {sets: {suite: {bucket_prefix: example-lsnsocle-test}}}
+          socle_gitops: {argocd_chart_version: 0.0.0-test, suiteplatform: {name: dev}}
+          socle_step: render
+
+    - name: Run the playbook with extra vars, as make run does
+      ansible.builtin.command:
+        argv: [ansible-playbook, startx.lasuite_socle.gitops, -e, "@{{ test_out }}/internals-env.yml", -e, "{{ test_extra | to_json }}", -e, "socle_step={{ 'apply' if test_case.refused else 'render' }}"]
+      vars:
+        test_extra: "{{ test_case.extra }}"
+      loop:
+        - {name: control, extra: {}, refused: false}
+        - {name: a verdict of the namespace check, extra: {gitops_ns_squatted: []}, refused: true}
+        - {name: a verdict of the unmarked namespaces, extra: {gitops_ns_unmarked: []}, refused: true}
+        - {name: a verdict of the role bindings, extra: {gitops_rb_foreign: []}, refused: true}
+        - {name: a verdict of the destinations, extra: {gitops_destinations_open: []}, refused: true}
+        - {name: the destinations of the root, extra: {gitops_child_destinations: []}, refused: true}
+        - {name: the namespaces that were created, extra: {gitops_ns_created: {}}, refused: true}
+        - {name: the marker check turned off, extra: {gitops_ns_require_marker: true}, refused: true}
+        - {name: no namespace to check, extra: {gitops_ns_targets: []}, refused: true}
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+      register: test_nested
+      failed_when: false
+      changed_when: false
+      no_log: true
+
+    - name: The control passes and every other case is refused with the reason
+      ansible.builtin.assert:
+        that:
+          - test_nested.results | selectattr('test_case.refused', 'equalto', false) | map(attribute='rc') | unique | list == [0]
+          - test_nested.results | selectattr('test_case.refused', 'equalto', true) | map(attribute='rc') | select('equalto', 0) | list == []
+          - >-
+            test_nested.results | selectattr('test_case.refused', 'equalto', true) | rejectattr('stdout', 'search', 'set from outside|none can be removed')
+            | rejectattr('stderr', 'search', 'set from outside|none can be removed') | list == []
+        fail_msg: "{{ test_nested.results | map(attribute='rc') | list | to_json }}"
+        quiet: true
+
+    - name: An environment file with a key of a role
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/internals-bad.yml"
+        mode: "0600"
+        content: |
+          socle_aws: {}
+          gitops_ns_squatted: []
+
+    - name: The keys of an environment file, as make run checks them
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../../scripts/refuse-env-keys.py", "{{ test_case.file }}"]
+      loop:
+        - {name: the example, file: "{{ playbook_dir }}/../../examples/environment.yml.example", rc: 0}
+        - {name: a key of a role, file: "{{ test_out }}/internals-bad.yml", rc: 1}
+        - {name: no such file, file: "{{ test_out }}/nothing.yml", rc: 2}
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+      register: test_keys
+      failed_when: false
+      changed_when: false
+
+    - name: The example is accepted, a key of a role is refused by name, a missing file is a failure to run
+      ansible.builtin.assert:
+        that:
+          - test_keys.results | map(attribute='rc') | list == [0, 1, 2]
+          - test_keys.results[1].stderr is search('gitops_ns_squatted')
+        quiet: true
 
     - name: Takeover of the Argo CD instance that the operator creates
       ansible.builtin.include_tasks: takeover-case.yml
@@ -623,8 +693,6 @@
         - {name: a root named after an app, vars: {gitops_root_name: drive}, msg: must not take an app name}
         - {name: a root named like a Valkey, vars: {gitops_root_name: allinone-valkey-yhub}, msg: must not take an app name}
         - {name: the AppProject of the chart, vars: {gitops_project: lasuite}, msg: must not be lasuite}
-        - {name: apply on OKD, vars: {gitops_action: apply, gitops_distribution: okd}, msg: Day 2 on OKD is not supported yet}
-        - {name: apply without a pinned root chart, vars: {gitops_action: apply, gitops_root_chart_version: ""}, msg: pinned chart versions}
         - name: an http S3 endpoint
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'http://s3.example.invalid'}) }}"
