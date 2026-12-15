@@ -215,10 +215,11 @@ What the checks cover, and what they do not:
   `.Capabilities` could render other destinations in Argo CD than the ones that were checked. The check of the destinations is made on that rendering.
 - The `cluster-admins` group is accepted by name, as one of the admin groups. It does not exist in OpenShift 4 by default, and with a group
   synchronisation from an identity provider its members may be users that you did not intend. Create it yourself, or list the groups you accept.
-- That a project administrator cannot edit the marker annotation (or `openshift.io/requester`) on OpenShift is **not verified**: the check `s9-check` of
-  2026-12-13 showed that a project administrator can neither patch its Namespace nor label it through the Project API, and it did not try an
-  annotation. Its extended version is awaited. Until then the marker is the role's own record of what it created, not proof against a project
-  administrator.
+- That a project administrator cannot edit the marker annotation (nor set or remove `openshift.io/requester`) is **verified on OpenShift 4.x, on the
+  STARTX SNO, on 2026-12-15** (the check `s9-check` of lsn-main, as a project administrator, with server dry runs): on the Namespace the patch is
+  Forbidden; through the Project API the change is refused as immutable ("field is immutable, try updating the namespace"). A `ProjectRequest` that
+  carries the marker has it dropped (only the description, the display name and the requester are kept), so a project made in between never carries it.
+  **Not verified:** OKD and other OpenShift versions; a cluster where the project template or an admission policy is changed.
 
 ## How a playbook runs
 
