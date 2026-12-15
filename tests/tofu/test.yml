@@ -141,3 +141,42 @@
         - name: The refusal came from the Git check
           ansible.builtin.assert:
             that: ansible_failed_result.stderr is search('inside the Git work tree')
+
+    # The lines of a failed apply that may be shown: only "Error:" lines, at most 5, cut, with what names the account or the infrastructure removed
+    # (lsn-security S6 of round 3). The values are built here: no key id is committed.
+    - name: The error lines of a failed apply
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.tofu
+        tasks_from: error_lines.yml
+      vars:
+        tofu_applied:
+          stdout_lines: "{{ ['Apply started'] + test_error_lines }}"
+          stderr_lines: ["Error: creating thing: arn:aws:iam::123456789012:role/x is not authorized"]
+        test_error_lines:
+          - >-
+            {{ 'Error: key ' ~ 'AK' ~ 'IA' ~ 'ABCDEFGHIJKLMNOP' ~ ' in 1234-5678-9012 on i-0123456789abcdef0'
+               ~ ' and vpc-0a1b2c3d4e5f6a7b8, zone Z0123456789ABCDEFGH' }}
+          - "Error: ARN:AWS:s3:::bucket and Encoded authorization failure message: ABCDEFSECRETBLOB"
+          - "{{ 'Error: ' ~ 'x' * 400 }}"
+          - "Error: account 210987654321 refused"
+          - "Error: five"
+          - "Error: six"
+      no_log: false
+
+    - name: Nothing that names the account or the infrastructure is kept, the lines are cut and bounded
+      ansible.builtin.assert:
+        that:
+          - tofu_error_text is not search('ABCDEFGHIJKLMNOP')
+          - tofu_error_text is not search('123456789012')
+          - tofu_error_text is not search('210987654321')
+          - tofu_error_text is not search('1234-5678-9012')
+          - tofu_error_text is not search('0123456789abcdef0')
+          - tofu_error_text is not search('0a1b2c3d4e5f6a7b8')
+          - tofu_error_text is not search('Z0123456789ABCDEFGH')
+          - tofu_error_text is not search('(?i)arn:aws')
+          - tofu_error_text is not search('ABCDEFSECRETBLOB')
+          - tofu_error_text is search('<key-id>') and tofu_error_text is search('<arn>') and tofu_error_text is search('<zone>')
+          - tofu_error_text.split(' | ') | length == 5
+          - tofu_error_text.split(' | ') | map('length') | max <= 300
+          - "tofu_error_text is not search('Error: six')"
+        quiet: true

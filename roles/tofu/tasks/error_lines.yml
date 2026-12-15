@@ -1,0 +1,17 @@
+---
+# The lines of a failed `tofu apply` that may be shown: only those that start with "Error:", at most 5, each cut at 300 characters, with what
+# names the account or the infrastructure removed (an ARN, a key id, an account number, a resource id, a zone id, the encoded authorization
+# message). Expects tofu_applied (stdout_lines, stderr_lines); sets tofu_error_text. Nothing else of the output is kept.
+- name: Keep the error lines that may be shown
+  ansible.builtin.set_fact:
+    tofu_error_text: >-
+      {{ ((tofu_applied.stdout_lines | default([]) + tofu_applied.stderr_lines | default([])) | select('match', '^Error:')
+         | map('regex_replace', '(?i)arn:aws[^ ]*', '<arn>')
+         | map('regex_replace', 'A[KS]IA[A-Z0-9]{16}', '<key-id>')
+         | map('regex_replace', '[0-9]{12}', '<acct>')
+         | map('regex_replace', '[0-9]{4}-[0-9]{4}-[0-9]{4}', '<acct>')
+         | map('regex_replace', '\b(i|vpc|subnet|sg|eni|vpce|igw|nat|rtb|eipalloc|vol|ami)-[0-9a-f]{8,17}\b', '<id>')
+         | map('regex_replace', '\bZ[0-9A-Z]{9,31}\b', '<zone>')
+         | map('regex_replace', 'Encoded authorization failure message:.*$', 'Encoded authorization failure message: <removed>')
+         | map('truncate', 300) | list)[:5] | join(' | ') }}
+  no_log: true
