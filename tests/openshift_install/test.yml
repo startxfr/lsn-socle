@@ -236,6 +236,89 @@
           - lookup('ansible.builtin.file', test_out ~ '/cluster/installer-version.txt') is match('okd openshift-install 4[.]22[.]24')
         quiet: true
 
+    # What secure_installer.yml does to a tree (lsn-security, round 4, S7), not only how the task is written: files become 0600, directories 0700,
+    # nothing outside the tree is touched through a link.
+    - name: A tree as the installer leaves it
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: lsn-test-installer-
+      register: test_tree
+
+    - name: A file outside the tree, and a link to it
+      ansible.builtin.copy:
+        content: "outside\n"
+        dest: "{{ test_tree.path }}.outside"
+        mode: "0644"
+
+    - name: Build it
+      ansible.builtin.shell: |
+        set -eu
+        d={{ test_tree.path | quote }}
+        mkdir -p "$d/auth" "$d/tls/deep"
+        : > "$d/.openshift_install.log"; : > "$d/auth/kubeconfig"; : > "$d/tls/deep/key.pem"; : > "$d/run.sh"
+        chmod 644 "$d/.openshift_install.log" "$d/auth/kubeconfig" "$d/tls/deep/key.pem"; chmod 755 "$d/run.sh" "$d/auth" "$d/tls" "$d/tls/deep" "$d"
+        ln -s "$d.outside" "$d/link"
+      changed_when: true
+
+    - name: Secure it
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+        tasks_from: secure_installer.yml
+      vars:
+        openshift_install_dir: "{{ test_tree.path }}"
+
+    - name: Read the modes
+      ansible.builtin.find:
+        paths: "{{ test_tree.path }}"
+        recurse: true
+        file_type: any
+        hidden: true
+        follow: false
+      register: test_found
+
+    - name: The outside file
+      ansible.builtin.stat:
+        path: "{{ test_tree.path }}.outside"
+      register: test_outside
+
+    - name: The tree is closed, and the link did not open what it points to
+      ansible.builtin.assert:
+        that:
+          - test_found.files | rejectattr('islnk') | selectattr('isdir') | map(attribute='mode') | unique | list == ['0700']
+          - test_found.files | rejectattr('islnk') | rejectattr('isdir') | map(attribute='mode') | unique | list | difference(['0600', '0700']) == []
+          - test_found.files | selectattr('path', 'search', 'kubeconfig|[.]log|key[.]pem') | map(attribute='mode') | unique | list == ['0600']
+          - test_found.files | selectattr('islnk') | list | length == 1
+          - test_outside.stat.mode == '0644'
+        fail_msg: "{{ test_found.files | map(attribute='mode') | list | to_json }} {{ test_outside.stat.mode }}"
+        quiet: true
+
+    - name: The top directory itself
+      ansible.builtin.stat:
+        path: "{{ test_tree.path }}"
+      register: test_top
+
+    - name: Is closed too
+      ansible.builtin.assert:
+        that: test_top.stat.mode == '0700'
+        quiet: true
+
+    - name: Remove the tree
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: ["{{ test_tree.path }}", "{{ test_tree.path }}.outside"]
+
+    # Before the long run too (Ctrl-C skips `always`): the include sits before the block in both steps.
+    - name: The two steps close the directory before the run
+      vars:
+        test_install_top: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/openshift_install/tasks/install.yml') | from_yaml | map(attribute='name') | list }}"
+        test_destroy_top: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/openshift_install/tasks/destroy.yml') | from_yaml | map(attribute='name') | list }}"
+      ansible.builtin.assert:
+        that:
+          - test_install_top.index('Make the installer directory readable by the user only, before the run') < test_install_top.index('Create the cluster')
+          - test_destroy_top.index('Make the installer directory readable by the user only, before the run') < test_destroy_top.index('Destroy the cluster')
+        quiet: true
+
     # The installer directory is made readable by the user only whatever happens (lsn-security S5, round 3): `always` in both steps.
     - name: The install and destroy steps secure the installer directory in an always section
       vars:

@@ -15,6 +15,9 @@
     dest: "{{ openshift_install_output_path }}/metadata.json"
     mode: "0600"
 
+- name: Make the installer directory readable by the user only, before the run
+  ansible.builtin.include_tasks: secure_installer.yml
+
 - name: Destroy the cluster
   block:
     - name: Destroy the cluster, logs in the installer directory

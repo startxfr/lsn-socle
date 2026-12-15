@@ -25,6 +25,11 @@
 - name: Record the version and the release image of the installer
   ansible.builtin.include_tasks: record_version.yml
 
+# Before the long run too: an interruption (Ctrl-C, a closed terminal) skips the `always` section below, so the directory is already closed when the
+# installer starts writing in it (lsn-security, round 4, S7).
+- name: Make the installer directory readable by the user only, before the run
+  ansible.builtin.include_tasks: secure_installer.yml
+
 # About 40 to 60 minutes; the progress is in <installer dir>/.openshift_install.log.
 - name: Create the cluster
   block:
