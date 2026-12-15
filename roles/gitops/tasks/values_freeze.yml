@@ -1,0 +1,30 @@
+---
+# Extra variables are rendered lazily: a template in a value (socle_gitops.secrets[0].namespace: "{{ 'lasuite-squat' if a_fact is defined else 'lasuite-a' }}")
+# gives one answer at a check and another at the write that follows it (lsn-security, round 5, MF7). The values that the checks and the writes of apply
+# share are copied here once, to their final value, before anything is checked or written, and the inputs are judged again on the copies
+# (inputs_check.yml); the code that follows reads only these copies. `apply` is included once per run, so a copy cannot go stale. A name given as an extra
+# variable itself cannot be copied (extra variables win): make run and the guard refuse those, and a value that is a template is refused by make run.
+- name: Copy once the values that the checks and the writes share
+  ansible.builtin.set_fact:
+    "{{ gitops_frozen_name }}": "{{ lookup('ansible.builtin.vars', gitops_frozen_name) | to_json | from_json }}"
+  loop:
+    - gitops_secrets
+    - gitops_platform_name
+    - gitops_platform_namespace
+    - gitops_suite_namespace
+    - gitops_operator_lasuite_namespace
+    - gitops_namespace_admins
+    - gitops_namespace_admin_groups
+    - gitops_ns_cluster_operators
+    - gitops_argocd_namespace
+  loop_control:
+    loop_var: gitops_frozen_name
+
+- name: Compute the namespaces to check from the copies
+  ansible.builtin.set_fact:
+    gitops_ns_targets: >-
+      {{ ([gitops_platform_namespace, gitops_suite_namespace, gitops_operator_lasuite_namespace]
+          + gitops_ns_cluster_operators + (gitops_secrets | map(attribute='namespace') | list)) | unique | list }}
+
+- name: Judge the copies
+  ansible.builtin.include_tasks: inputs_check.yml

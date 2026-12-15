@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  author: STARTX
+  description: First step of every playbook, refuses a variable of a role that the role does not declare as an option.
+  license: MIT
+  min_ansible_version: "2.22"
+  platforms:
+    - name: GenericLinux
+      versions:
+        - all
+dependencies: []

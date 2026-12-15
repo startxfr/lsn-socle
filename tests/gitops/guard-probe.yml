@@ -1,0 +1,12 @@
+---
+# A playbook that runs only the guard, for the tests (lsn-security, round 5, MF8): probe_roles are the roles whose variables are judged.
+- name: Probe of the guard
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Refuse a variable of a role that the role does not declare
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.guard
+      vars:
+        guard_roles: "{{ probe_roles }}"

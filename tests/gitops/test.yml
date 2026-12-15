@@ -1261,6 +1261,200 @@
           - test_keys.results[1].stderr is search('gitops_ns_squatted')
         quiet: true
 
+    # The environment file and the EXTRA of make run, as scripts/refuse-env-keys.py judges them (MF7, MF8, S1, S6): names only, never a value.
+    - name: The script that refuses keys and templates
+      ansible.builtin.include_tasks: refuse-env-case.yml
+      loop:
+        - name: the example environment file
+          rc: 0
+          file: "socle_aws: {region: eu-north-1}\nsocle_gitops: {argocd_chart_version: 0.0.0-test}\ntofu_destroy: false\n"
+        - name: a key of a role
+          rc: 1
+          file: "socle_aws: {}\ngitops_ns_squatted: []\n"
+          msg: "gitops_ns_squatted"
+        - name: a check option
+          rc: 1
+          file: "check_x: 1\n"
+          msg: "check_x"
+        - name: the python interpreter
+          rc: 1
+          file: "ansible_python_interpreter: /x\n"
+          msg: "ansible_python_interpreter"
+        - name: an internal of openshift_install that skips the download
+          rc: 1
+          file: "openshift_install_on_path: true\nopenshift_install_bin: /x\n"
+          msg: "openshift_install_on_path"
+        - name: the checksum of the installer
+          rc: 1
+          file: "openshift_install_sha256: x\n"
+          msg: "openshift_install_sha256"
+        - name: the binary of tofu
+          rc: 1
+          file: "tofu_binary: /x\n"
+          msg: "tofu_binary"
+        - name: the mirror of the installer
+          rc: 1
+          file: "openshift_install_mirror: https://x.example.invalid\n"
+          msg: "openshift_install_mirror"
+        - name: a key with a newline
+          rc: 1
+          file: "\"socle_a\\n\": 1\n"
+          msg: "socle_a"
+        - name: a key with an exclamation mark
+          rc: 1
+          file: "socle_a!: 1\n"
+          msg: "socle_a!"
+        - name: a template in a value
+          rc: 1
+          file: !unsafe "socle_gitops:\n  secrets:\n    - namespace: \"{{ x }}\"\n"
+          secret: "lookup"
+          msg: "template"
+        - name: a lookup that runs a command
+          rc: 1
+          file: !unsafe "socle_a: \"{{ lookup('pipe', 'id') }}\"\n"
+          secret: "lookup"
+          msg: "template"
+        - name: a statement in a value
+          rc: 1
+          file: !unsafe "socle_a: \"{% if x %}y{% endif %}\"\n"
+          msg: "template"
+        - name: a comment in a value
+          rc: 1
+          file: !unsafe "socle_a: \"{# x #}\"\n"
+          msg: "template"
+        - name: a template in a key
+          rc: 1
+          file: !unsafe "socle_a:\n  \"{{ k }}\": 1\n"
+          msg: "template"
+        - name: a list file
+          rc: 1
+          file: "- a\n"
+          msg: "not a mapping"
+        - name: a scalar file
+          rc: 1
+          file: "plain\n"
+          msg: "not a mapping"
+        - name: two documents
+          rc: 2
+          file: "socle_a: 1\n---\nsocle_b: 2\n"
+          msg: "cannot run"
+        - name: a vault tag
+          rc: 2
+          file: "socle_a: !vault x\n"
+          msg: "cannot run"
+        - name: an empty file
+          rc: 0
+          file: ""
+        - name: EXTRA with check
+          rc: 0
+          extra: "--check"
+        - name: EXTRA with the address of the port 25 test
+          rc: 0
+          extra: "-e socle_test_source_cidr=203.0.113.9/32"
+        - name: EXTRA with unlock
+          rc: 0
+          extra: "-e tofu_unlock_id=abc -e tofu_unlock_confirm=abc"
+        - name: EXTRA with confirm the destroy
+          rc: 0
+          extra: "-e openshift_install_confirm_destroy=lsnsocle-c3"
+        - name: EXTRA with a variable of a role
+          rc: 1
+          extra: "-e gitops_argocd_namespace=x"
+          msg: "gitops_argocd_namespace"
+        - name: EXTRA with an internal of a role
+          rc: 1
+          extra: "-e openshift_install_on_path=true"
+          msg: "openshift_install_on_path"
+        - name: EXTRA with JSON with a template
+          rc: 1
+          extra: !unsafe "-e '{\"socle_gitops\": {\"secrets\": [{\"namespace\": \"{{ x }}\"}]}}'"
+          msg: "template"
+        - name: EXTRA with another option of ansible-playbook
+          rc: 1
+          extra: "--tags x"
+          msg: "EXTRA accepts"
+        - name: EXTRA with a value that is not a pair
+          rc: 1
+          extra: "-e socle_a"
+          msg: "neither"
+        - name: EXTRA with a file of extra variables
+          rc: 2
+          extra: "-e @/nowhere/x.yml"
+          msg: "cannot run"
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
+    # The guard, run first by every playbook: through ansible-playbook -e, the path of make run (MF8, S1). A name that a role declares is accepted.
+    - name: The guard refuses the names that a role sets itself
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - "{{ playbook_dir }}/guard-probe.yml"
+          - -e
+          - "{{ {'probe_roles': test_case.roles} | combine(test_case.extra) | to_json }}"
+      loop:
+        - {name: control, roles: [tofu, openshift_install, gitops, check], extra: {}, rc: 0}
+        - {name: an option of a role, roles: [tofu, openshift_install], extra: {tofu_unlock_id: x, openshift_install_confirm_destroy: c}, rc: 0}
+        - {name: openshift_install_on_path, roles: [openshift_install], extra: {openshift_install_on_path: true}, rc: 2}
+        - {name: openshift_install_sha256, roles: [openshift_install], extra: {openshift_install_sha256: x}, rc: 2}
+        - {name: openshift_install_base_url, roles: [openshift_install], extra: {openshift_install_base_url: "https://x.example.invalid"}, rc: 2}
+        - {name: tofu_plan_file, roles: [tofu], extra: {tofu_plan_file: /x}, rc: 2}
+        - {name: tofu_root_dir, roles: [tofu], extra: {tofu_root_dir: /x}, rc: 2}
+        - {name: the rights of the controller, roles: [gitops], extra: {gitops_rights_cluster: []}, rc: 2}
+        - {name: the verified chart, roles: [gitops], extra: {gitops_verified_chart: /x}, rc: 2}
+        - {name: the output path, roles: [gitops], extra: {gitops_output_path: /x}, rc: 2}
+        - {name: a variable of check, roles: [check], extra: {check_apps_all: {}}, rc: 2}
+        - {name: a variable of a role that is not listed, roles: [tofu], extra: {gitops_ns_squatted: []}, rc: 0}
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+      register: test_guard
+      failed_when: false
+      changed_when: false
+
+    - name: The probe refuses with the name, and nothing else
+      ansible.builtin.assert:
+        that:
+          - test_guard.results | map(attribute='rc') | list == test_guard.results | map(attribute='test_case.rc') | list
+          - >-
+            test_guard.results | selectattr('test_case.rc', 'equalto', 2)
+            | rejectattr('stdout', 'search', 'set from outside') | rejectattr('stderr', 'search', 'set from outside') | list == []
+        fail_msg: "{{ test_guard.results | map(attribute='rc') | list | to_json }}"
+        quiet: true
+
+    - name: The real playbooks start with the guard
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - "startx.lasuite_socle.{{ test_case.playbook }}"
+          - -e
+          - "@{{ test_out }}/internals-env.yml"
+          - -e
+          - "{{ test_case.extra | to_json }}"
+      loop:
+        - {playbook: aws_ipi, extra: {socle_step: install-config, openshift_install_on_path: true}}
+        - {playbook: aws_ipi, extra: {socle_step: install-config, openshift_install_sha256: x}}
+        - {playbook: tofu, extra: {socle_step: plan, tofu_plan_file: /x}}
+        - {playbook: gitops, extra: {socle_step: render, gitops_output_path: /x}}
+        - {playbook: check, extra: {socle_step: cluster, check_apps_all: {}}}
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.playbook }}: {{ test_case.extra | dict2items | map(attribute='key') | list | join(' ') }}"
+      register: test_playbooks
+      failed_when: false
+      changed_when: false
+
+    - name: Each of them stops at the guard
+      ansible.builtin.assert:
+        that:
+          - test_playbooks.results | map(attribute='rc') | unique | list == [2]
+          - >-
+            test_playbooks.results | rejectattr('stdout', 'search', 'set from outside')
+            | rejectattr('stderr', 'search', 'set from outside') | list == []
+        fail_msg: "{{ test_playbooks.results | map(attribute='rc') | list | to_json }}"
+        quiet: true
+
     - name: Takeover of the Argo CD instance that the operator creates
       ansible.builtin.include_tasks: takeover-case.yml
       loop:
@@ -1495,3 +1689,37 @@
           - "test_apply | regex_findall('^    chart_version[:]', multiline=True) | length == 0"
           - "'helm_pull' not in test_apply"
         fail_msg: the Helm tasks of apply.yml must install gitops_verified_chart and name no repository
+
+    # A value that is a template gives one answer at the check and another at the write (MF7): the copy is made once, before the first check.
+    - name: A namespace that is a template which changes when a fact appears
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: values_freeze.yml
+      vars:
+        socle_gitops:
+          suiteplatform: {name: dev}
+          secrets:
+            - name: lasuite-s3
+              namespace: "{{ 'lasuite-squat' if test_probe_fact is defined else 'lasuite-a' }}"
+              env_file: /dev/null
+
+    - name: The fact appears after the copy
+      ansible.builtin.set_fact:
+        test_probe_fact: 1
+
+    - name: The copy still says what the check judged, and the targets are made of the copies
+      ansible.builtin.assert:
+        that:
+          - gitops_secrets[0].namespace == 'lasuite-a'
+          - "'lasuite-a' in gitops_ns_targets and 'lasuite-squat' not in gitops_ns_targets"
+        quiet: true
+
+    - name: The copy is the first thing that apply does, and the checks come after it
+      vars:
+        test_names: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/apply.yml') | from_yaml | map(attribute='name') | list }}"
+      ansible.builtin.assert:
+        that:
+          - >-
+            test_names.index('Copy once the values that the checks and the writes share')
+            < test_names.index('Check the namespaces before anything is written')
+        quiet: true

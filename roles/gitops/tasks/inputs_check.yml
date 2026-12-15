@@ -1,0 +1,70 @@
+---
+# The inputs that decide which namespaces are created, checked and given Secrets. Included by main.yml, and again by apply.yml right after it copied the
+# values once (lsn-security, round 5, MF7): the second time it judges the copies, which are the values that the checks and the writes use.
+# The chart takes the CloudNativePG catalog from two names, and the namespaces of the stack must differ and fit the pattern of the
+# AppProject of the Suite (lasuite-*). lsn-operator has one fixed namespace, lasuite-operator (user decision of 2026-12-13): it is not
+# a variable of the chart and not a setting here.
+- name: Refuse a CloudNativePG catalog or a namespace that the chart refuses
+  ansible.builtin.assert:
+    that:
+      - gitops_cnpg_source in ['certified-operators', 'community-operators']
+      - gitops_platform_namespace is match('^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$')
+      - gitops_suite_namespace is match('^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$')
+      - gitops_platform_namespace == gitops_platform_namespace | trim
+      - gitops_suite_namespace == gitops_suite_namespace | trim
+      - gitops_platform_namespace != gitops_suite_namespace
+      - gitops_argocd_namespace not in [gitops_platform_namespace, gitops_suite_namespace]
+      - gitops_operator_lasuite_namespace == 'lasuite-operator'
+      - gitops_operator_lasuite_namespace not in [gitops_platform_namespace, gitops_suite_namespace, gitops_argocd_namespace]
+    fail_msg: >-
+      socle_gitops.cnpg_source must be certified-operators or community-operators (got {{ gitops_cnpg_source }});
+      platform_namespace and suite_namespace must be two different names that start with lasuite- (got
+      {{ gitops_platform_namespace }} and {{ gitops_suite_namespace }}), and neither may be the Argo CD namespace or lasuite-operator.
+    quiet: true
+
+# gitops_namespace_admins as a string would make "in" a substring test: the requester `admin` or `kube` would be accepted (S1).
+# gitops_ns_targets cannot be emptied: the namespaces below are always in it.
+- name: Refuse administrators that are not a list, and a list of namespaces that is not whole
+  ansible.builtin.assert:
+    that:
+      - gitops_namespace_admins is sequence and gitops_namespace_admins is not string
+      - gitops_namespace_admins | reject('string') | list | length == 0
+      - gitops_namespace_admin_groups is sequence and gitops_namespace_admin_groups is not string
+      - gitops_namespace_admin_groups | reject('string') | list | length == 0
+      - gitops_namespace_admin_groups | difference(['cluster-admins', 'system:cluster-admins', 'system:masters']) | length == 0
+      - gitops_ns_targets is sequence and gitops_ns_targets is not string
+      - gitops_platform_namespace in gitops_ns_targets
+      - gitops_suite_namespace in gitops_ns_targets
+      - gitops_operator_lasuite_namespace in gitops_ns_targets
+      - "['cert-manager', 'default-cloudnativedb', 'opensearch-operator', 'rhcertmanager-operator'] | difference(gitops_ns_targets) | length == 0"
+    fail_msg: >-
+      socle_gitops.namespace_admins is a list of user names, and the namespaces that are checked are the three of La Suite and those of the
+      cluster-wide operators of the root (gitops_ns_cluster_operators): none can be removed.
+    quiet: true
+
+# The namespace of a Secret is a namespace that this role creates and Argo CD manages: the same name rule as the namespaces of the suite, and a name
+# that is a plain DNS label (lsn-security, round 4, nit).
+- name: Refuse a Secret whose name or namespace is not what a namespace of the suite may be
+  ansible.builtin.assert:
+    that:
+      - gitops_secrets | map(attribute='namespace') | reject('match', '^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$') | list == []
+      - gitops_secrets | map(attribute='name') | reject('match', '^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$') | list == []
+      - gitops_secrets | map(attribute='namespace') | map('trim') | list == gitops_secrets | map(attribute='namespace') | list
+    fail_msg: >-
+      socle_gitops.secrets: the namespace of a Secret must be a namespace of the suite (lasuite- followed by a DNS label, 52 characters at most)
+      and its name a DNS name; this step creates that namespace and Argo CD manages it.
+    quiet: true
+
+# gitops_ns_targets is a default, so it is declared, and it drives every check: it is recomputed here from what it is made of.
+- name: Refuse a list of target namespaces that is not the one of the role
+  ansible.builtin.assert:
+    that:
+      - gitops_ns_cluster_operators == ['opensearch-operator', 'rhcertmanager-operator', 'default-cloudnativedb', 'cert-manager']
+      - >-
+        gitops_ns_targets | sort == ([gitops_platform_namespace, gitops_suite_namespace, gitops_operator_lasuite_namespace]
+        + gitops_ns_cluster_operators + (gitops_secrets | map(attribute='namespace') | list)) | unique | sort
+      - gitops_ns_marker_key == 'lsn-socle.startx.fr/created-by'
+      - gitops_ns_marker_value == 'lsn-socle'
+      - gitops_operator_lasuite_namespace == 'lasuite-operator'
+    fail_msg: "A variable that the namespace checks depend on was set from outside the role (an environment file or -e): remove it."
+    quiet: true

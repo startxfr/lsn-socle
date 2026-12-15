@@ -146,6 +146,8 @@ run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|t
 	@test -f "$(ENV_FILE)" || { echo "no environment file $(ENV_FILE)" >&2; exit 2; }
 	@# The file is loaded as extra vars, which beat every fact a role sets: only socle_* (and the tofu_* and openshift_install_* options) may be keys.
 	python3 scripts/refuse-env-keys.py "$(ENV_FILE)"
+	@# EXTRA is given as extra vars too (-e): the same rule, and no template in a value. make exports it, so quoting cannot break the check.
+	python3 scripts/refuse-env-keys.py --extra-env
 	@# First line of ADR-0004: on the host, where the Git repositories are visible; the roles check again.
 	sh roles/tofu/files/refuse-git-path.sh "$(OUTPUT_ROOT)"
 	@test -f "$(AWS_DIR)/config" || { \
