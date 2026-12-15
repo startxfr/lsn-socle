@@ -15,6 +15,10 @@
         gitops_project_destinations: "{{ test_case.vars.gitops_project_destinations | default([]) }}"
         gitops_root_after: "{{ test_case.vars.gitops_root_after | default({'resources': []}) }}"
         gitops_rendered_root: "{{ test_case.vars.gitops_rendered_root | default({}) }}"
+        gitops_ns_to_create: "{{ test_case.vars.gitops_ns_to_create | default([]) }}"
+        gitops_ns_create_results: "{{ test_case.vars.gitops_ns_create_results | default({'results': []}) }}"
+        gitops_ns_mark_name: "{{ test_case.vars.gitops_ns_mark_name | default('') }}"
+        gitops_ns_mark_uid: "{{ test_case.vars.gitops_ns_mark_uid | default('') }}"
 
     - name: It was accepted, and the fact is what it must be
       ansible.builtin.assert:

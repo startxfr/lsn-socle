@@ -75,6 +75,20 @@
     - item.metadata.name in gitops_ns_start | default({})
     - item.metadata.uid | default('') != gitops_ns_start[item.metadata.name]
 
+# A namespace that was absent at the first check must be the object that this run created (its uid is gitops_ns_created, from
+# namespace_created.yml): one that appeared under the same name is a squat, and a requester of nobody proves nothing about it (lsn-security, round 4, MF4).
+- name: Keep the namespaces that are not the object this run created (checks 2 and 3)
+  ansible.builtin.set_fact:
+    gitops_ns_replaced: "{{ gitops_ns_replaced | list + [item.metadata.name] }}"
+  loop: "{{ gitops_ns_found | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+  when:
+    - gitops_ns_require_marker | default(false) is true
+    - item.metadata.name in gitops_ns_targets
+    - item.metadata.name not in gitops_ns_start | default({})
+    - item.metadata.name not in gitops_ns_created | default({}) or item.metadata.uid | default('') != gitops_ns_created[item.metadata.name]
+
 - name: Keep the namespaces that are missing, terminating or without the marker (checks 2 and 3)
   ansible.builtin.set_fact:
     gitops_ns_gone: "{{ gitops_ns_gone | list + [item] }}"

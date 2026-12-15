@@ -1,0 +1,24 @@
+---
+# What the creation of the namespaces returned (lsn-security, round 4, MF4). Expects gitops_ns_to_create (the names that did not exist at the first
+# check) and gitops_ns_create_results (the loop result of kubernetes.core.k8s). The module reads the object, then creates it when it is absent, and
+# updates (merges into) it when it exists, or swallows a 409 at the creation and returns nothing: the only answer that proves that this run made the
+# object is method `create` with the object, and its uid is what the later checks and the marker patch are held to. Sets gitops_ns_created (name to uid)
+# and fails, before anything is marked, for each name that was not created by this run.
+- name: Keep the namespaces that this run created, with the uid of each
+  ansible.builtin.set_fact:
+    gitops_ns_created: >-
+      {{ dict(gitops_ns_made | map(attribute='item') | list
+              | zip(gitops_ns_made | map(attribute='result.metadata.uid') | list)) }}
+  vars:
+    gitops_ns_made: >-
+      {{ gitops_ns_create_results.results | default([]) | selectattr('method', 'defined') | selectattr('method', 'equalto', 'create')
+         | selectattr('result.metadata.uid', 'defined') | rejectattr('result.metadata.uid', 'equalto', '') | list }}
+
+- name: Refuse a namespace that this run did not create
+  ansible.builtin.assert:
+    that: gitops_ns_to_create | difference(gitops_ns_created.keys() | list) | length == 0
+    fail_msg: >-
+      Refused before anything is marked. Namespaces that did not exist at the first check and were not created by this run (they exist now, made by
+      someone else, or the creation returned no object): {{ gitops_ns_to_create | difference(gitops_ns_created.keys() | list) | join(', ') }}.
+      Delete them if they hold nothing, wait until they are gone, and run this step again.
+    quiet: true

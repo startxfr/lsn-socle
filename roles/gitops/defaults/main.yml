@@ -100,6 +100,8 @@ gitops_namespace_admin_groups: [cluster-admins, system:cluster-admins, system:ma
 # of an earlier release (requester "project", no marker) is refused: the role does not adopt (an administrator annotates it after reading it).
 gitops_ns_marker_key: lsn-socle.startx.fr/created-by
 gitops_ns_marker_value: lsn-socle
+# Written at the creation and removed by the same patch that adds the marker: it makes sure that the annotations map exists, so the patch is a plain add.
+gitops_ns_creating_key: lsn-socle.startx.fr/creating
 gitops_operator_lasuite_namespace: lasuite-operator
 # The namespaces of the cluster-wide operators that the root deploys (AllNamespaces operators with OLM ClusterRoles). None is an
 # openshift-* or kube-* namespace, so a self-provisioner can make one first: they are created as the administrator and checked too

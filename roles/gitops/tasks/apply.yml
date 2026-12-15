@@ -16,9 +16,15 @@
 
 # Every namespace that Argo CD will manage is created here, as the administrator that runs this step, before any wait and any Secret: the
 # three of La Suite, those of the cluster-wide operators that the root deploys, and those of the Secrets. Argo CD then adopts namespaces that an
-# administrator made, and a name cannot be taken later (lsn-security M2, M3). The creation merges into an object that already exists, so the check
-# runs again right after it, before anything else is written: a project that a user made between the first check and this step is refused there.
-- name: Create the namespaces as the administrator, the platform one labelled as the chart and lsn-operator do
+# administrator made, and a name cannot be taken later (lsn-security M2, M3).
+# Only the names that did not exist at the first check are created, WITHOUT the marker. The module merges into an object that exists and swallows a
+# conflict, so what it returns is judged (namespace_created.yml: method create, with the uid), and only then is the marker added, by a JSON patch
+# that tests the uid on the server. A marker is never merged onto an object that this run did not create (lsn-security, round 4, MF4).
+- name: Name the namespaces that did not exist at the first check
+  ansible.builtin.set_fact:
+    gitops_ns_to_create: "{{ gitops_ns_targets | difference(gitops_ns_start.keys() | list) }}"
+
+- name: Create them as the administrator, the platform one labelled as the chart and lsn-operator do
   kubernetes.core.k8s:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
     state: present
@@ -27,11 +33,22 @@
       kind: Namespace
       metadata:
         name: "{{ item }}"
-        annotations: "{{ {gitops_ns_marker_key: gitops_ns_marker_value} }}"
+        annotations: "{{ {gitops_ns_creating_key: 'true'} }}"
         labels: >-
           {{ {'lasuite.startx.fr/platform': gitops_platform_name}
              if (item == gitops_platform_namespace and gitops_platform_name | length > 0) else {} }}
-  loop: "{{ gitops_ns_targets }}"
+  loop: "{{ gitops_ns_to_create }}"
+  register: gitops_ns_create_results
+
+- name: Judge what the creation returned
+  ansible.builtin.include_tasks: namespace_created.yml
+
+- name: Mark each namespace that this run created, held to its uid
+  ansible.builtin.include_tasks: namespace_mark.yml
+  loop: "{{ gitops_ns_created | dict2items }}"
+  loop_control:
+    loop_var: gitops_ns_mark
+    label: "{{ gitops_ns_mark.key }}"
 
 - name: Check the namespaces again right after their creation
   ansible.builtin.include_tasks: namespace_check.yml

@@ -271,6 +271,22 @@
           start: {lasuite-dev: other}
           refused: true
           msg: "not the object seen by the first check:\\s+lasuite-dev"
+        - name: after the creation, a namespace that did not exist is not the object that this run created (another uid)
+          found: "{{ test_dev }}"
+          targets: [lasuite-dev]
+          after_creation: true
+          start: {}
+          created: {lasuite-dev: other}
+          refused: true
+          msg: "not the object seen by the first check:\\s+lasuite-dev"
+        - name: after the creation, a namespace that did not exist is not among those that this run created
+          found: "{{ test_dev }}"
+          targets: [lasuite-dev]
+          after_creation: true
+          start: {}
+          created: {}
+          refused: true
+          msg: "not the object seen by the first check:\\s+lasuite-dev"
         - name: the platform alone is bound
           found: "{{ test_dev }}"
           rolebindings:
@@ -492,6 +508,51 @@
             gitops_rendered_root: "{{ test_rr }}"
           refused: true
           msg: "differs"
+        # What the creation returned (MF4): only method create with the object, and its uid, proves that this run made the namespace.
+        - name: the creation made it
+          file: namespace_created.yml
+          vars: {gitops_ns_to_create: [lasuite-dev], gitops_ns_create_results: {results: [{item: lasuite-dev, method: create, result: {metadata: {uid: u1}}}]}}
+          result: gitops_ns_created
+          expect: {lasuite-dev: u1}
+        - name: the name existed at the creation, the module merged into it
+          file: namespace_created.yml
+          vars: {gitops_ns_to_create: [lasuite-dev], gitops_ns_create_results: {results: [{item: lasuite-dev, method: update, result: {metadata: {uid: u1}}}]}}
+          refused: true
+          msg: "not created by this run.*lasuite-dev"
+        - name: the module applied or patched or replaced it
+          file: namespace_created.yml
+          vars: {gitops_ns_to_create: [lasuite-dev], gitops_ns_create_results: {results: [{item: lasuite-dev, method: apply, result: {metadata: {uid: u1}}}]}}
+          refused: true
+          msg: "lasuite-dev"
+        - name: the module swallowed a conflict and returned nothing
+          file: namespace_created.yml
+          vars: {gitops_ns_to_create: [lasuite-dev], gitops_ns_create_results: {results: [{item: lasuite-dev, method: create, result: {}}]}}
+          refused: true
+          msg: "lasuite-dev"
+        - name: the object has an empty uid
+          file: namespace_created.yml
+          vars: {gitops_ns_to_create: [lasuite-dev], gitops_ns_create_results: {results: [{item: lasuite-dev, method: create, result: {metadata: {uid: ''}}}]}}
+          refused: true
+          msg: "lasuite-dev"
+        - name: one of two was not created
+          file: namespace_created.yml
+          vars: {gitops_ns_to_create: [lasuite-dev, lasuite-operator], gitops_ns_create_results: {results: [{item: lasuite-dev, method: create, result: {metadata: {uid: u1}}}, {item: lasuite-operator, method: update, result: {metadata: {uid: u2}}}]}}
+          refused: true
+          msg: "created by this run.*lasuite-operator"
+        - name: nothing to create
+          file: namespace_created.yml
+          vars: {gitops_ns_to_create: [], gitops_ns_create_results: {results: []}}
+          result: gitops_ns_created
+          expect: {}
+        # The patch that marks: the first operation tests the uid on the server, the key is escaped, the creating key goes in the same patch.
+        - name: the patch of a created namespace
+          file: namespace_marker_ops.yml
+          vars: {gitops_ns_mark_name: lasuite-dev, gitops_ns_mark_uid: u1}
+          result: gitops_ns_marker_ops
+          expect:
+            - {op: test, path: /metadata/uid, value: u1}
+            - {op: add, path: /metadata/annotations/lsn-socle.startx.fr~1created-by, value: lsn-socle}
+            - {op: remove, path: /metadata/annotations/lsn-socle.startx.fr~1creating}
         - name: every destination is covered
           file: destinations_guard.yml
           vars:
@@ -608,6 +669,34 @@
       loop_control:
         loop_var: test_case
         label: "{{ test_case.file }}: {{ test_case.name }}"
+
+    # The creation is create-only by construction (MF4): the namespaces that did not exist at the first check, no apply, no force, no marker in the
+    # definition; its answer is judged, then the marker is a JSON patch (a test on the uid), then the second check, in this order.
+    - name: Read the tasks of the creation
+      ansible.builtin.set_fact:
+        test_apply_tasks: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/apply.yml') | from_yaml }}"
+        test_mark_tasks: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/namespace_mark.yml') | from_yaml }}"
+
+    - name: The creation cannot merge, replace or mark, and the marker is held to the uid
+      vars:
+        test_names: "{{ test_apply_tasks | map(attribute='name') | list }}"
+        test_create: "{{ test_apply_tasks | selectattr('name', 'equalto', 'Create them as the administrator, the platform one labelled as the chart and lsn-operator do') | first }}"
+        test_patch: "{{ test_mark_tasks | selectattr('name', 'equalto', 'Mark the namespace, only if it is still the object that was created') | first }}"
+      ansible.builtin.assert:
+        that:
+          - test_create['kubernetes.core.k8s'].state == 'present'
+          - test_create['kubernetes.core.k8s'].apply is not defined
+          - test_create['kubernetes.core.k8s'].force is not defined
+          - test_create['kubernetes.core.k8s'].merge_type is not defined
+          - test_create['kubernetes.core.k8s'].definition.metadata.annotations is not search('marker')
+          - test_create.loop | regex_replace('[{} ]', '') == 'gitops_ns_to_create'
+          - test_create.register == 'gitops_ns_create_results'
+          - test_patch['kubernetes.core.k8s_json_patch'].patch | regex_replace('[{} ]', '') == 'gitops_ns_marker_ops'
+          - test_names.index('Judge what the creation returned') > test_names.index(test_create.name)
+          - test_names.index('Mark each namespace that this run created, held to its uid') > test_names.index('Judge what the creation returned')
+          - test_names.index('Check the namespaces again right after their creation') > test_names.index('Mark each namespace that this run created, held to its uid')
+        fail_msg: "{{ test_names | to_json }}"
+        quiet: true
 
     # What the root renders: Applications and AppProjects only, each Application in an AppProject that the root renders, never default.
     - name: The judgement of a rendering

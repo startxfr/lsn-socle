@@ -1,0 +1,15 @@
+---
+# Mark one namespace that this run created: item is {key: name, value: uid} (dict2items of gitops_ns_created).
+- name: Build the patch of the namespace
+  ansible.builtin.include_tasks: namespace_marker_ops.yml
+  vars:
+    gitops_ns_mark_name: "{{ gitops_ns_mark.key }}"
+    gitops_ns_mark_uid: "{{ gitops_ns_mark.value }}"
+
+- name: Mark the namespace, only if it is still the object that was created
+  kubernetes.core.k8s_json_patch:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: v1
+    kind: Namespace
+    name: "{{ gitops_ns_mark.key }}"
+    patch: "{{ gitops_ns_marker_ops }}"
