@@ -4,8 +4,8 @@
 # admin there; Argo CD would adopt it with their rights inside. A namespace made by an administrator, or by this role, has no requester.
 #
 # After the first sync the chart writes the requester "project" on every namespace it manages, so the requester alone proves nothing then. The role
-# marks what it creates with an annotation (a project admin cannot edit it: verified on OpenShift 4.x, 2026-12-15), and a requester "project" is
-# accepted only with that
+# marks what it creates with an annotation (a project admin cannot edit it: verified on OpenShift 4.22.24 only, 2026-12-15, not on OKD), and a
+# requester "project" is accepted only with that
 # marker. A namespace that an earlier release set up has no marker and is refused, and nothing reads it and annotates it by hand: a reading cannot
 # see the tokens that TokenRequest issues, which leave no Secret. The way out is a migration (docs/environment-file.md). The role does not adopt.
 # A requester that is a user is refused even with the marker, as defence in depth: the marker lands only on the object that this run created
@@ -54,7 +54,7 @@
       gitops_ns_fresh
       or (gitops_ns_req not in gitops_namespace_admins and (gitops_ns_req != 'project' or not gitops_ns_marked))
 
-# No adoption (user decision, 2026-12-14): a namespace that exists must carry the marker, which only this role (or an administrator who read it) writes.
+# No adoption (user decision, 2026-12-14): a namespace that exists must carry the marker, which only this role writes.
 - name: Keep the namespaces that exist without the marker of this role
   ansible.builtin.set_fact:
     gitops_ns_unmarked: "{{ gitops_ns_unmarked | list + [item.metadata.name] }}"

@@ -97,7 +97,7 @@ gitops_namespace_admins: "{{ socle_gitops.namespace_admins | default(['kube:admi
 gitops_namespace_admin_groups: [cluster-admins, system:cluster-admins, system:masters]
 # After the first sync the chart writes openshift.io/requester: "project" on every namespace it manages (charts/project, lsn-security), so the
 # requester proves nothing then. The role marks the namespaces it creates with this annotation. That a project admin cannot edit it is verified on
-# OpenShift 4.x (SNO, 2026-12-15, s9-check of lsn-main), not on OKD or other versions. A namespace of an earlier release
+# OpenShift 4.22.24 (SNO, 2026-12-15, s9-check of lsn-main), not on OKD or other versions. A namespace of an earlier release
 # (requester "project", no marker) is refused: the role does not adopt, and the way out is a migration (docs/environment-file.md).
 gitops_ns_marker_key: lsn-socle.startx.fr/created-by
 gitops_ns_marker_value: lsn-socle

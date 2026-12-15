@@ -10,7 +10,7 @@ while [ ! -d "$d" ]; do d=$(dirname "$d"); done
 p=$(cd "$d" && pwd -P)
 while :; do
   if [ -e "$p/.git" ]; then
-    echo "refused: $1 is inside the Git work tree $p" >&2
+    echo "refused: $1 is inside the Git work tree $p (a parent that holds a .git counts, a home directory kept in git too: use another output directory)" >&2
     exit 1
   fi
   [ "$p" = / ] && break

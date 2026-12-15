@@ -111,9 +111,14 @@ ee-build: ## Build the execution environment, with the collection built from the
 	$(BUILDER) create -f execution-environment.yml -c $(BUILD_DIR)/ee-context -v 2
 	@# A strict umask (077) would make the copied scripts unreadable by the image user (uid 1000).
 	chmod -R a+rX $(BUILD_DIR)/ee-context
-	$(ENGINE) build -f $(BUILD_DIR)/ee-context/Containerfile -t $(EE_LOCAL) \
-	  $(if $(EE_REVISION),--label org.opencontainers.image.revision=$(EE_REVISION)) \
-	  --label org.opencontainers.image.created=$(EE_CREATED) $(BUILD_DIR)/ee-context
+	@# The build downloads collections and packages: a name server that does not answer for a moment fails a step (seen twice on 2026-12-15, the
+	@# host queries its name servers directly). Up to three tries, 30 seconds apart; a real error repeats and the third failure stops the build.
+	@for try in 1 2 3; do \
+	  $(ENGINE) build -f $(BUILD_DIR)/ee-context/Containerfile -t $(EE_LOCAL) \
+	    $(if $(EE_REVISION),--label org.opencontainers.image.revision=$(EE_REVISION)) \
+	    --label org.opencontainers.image.created=$(EE_CREATED) $(BUILD_DIR)/ee-context && exit 0; \
+	  echo "ee-build: try $$try of 3 failed" >&2; [ $$try -lt 3 ] && sleep 30; \
+	done; exit 1
 
 .PHONY: ee-pull
 ee-pull: ## Pull the published execution environment, pinned by digest (make run pulls it too when missing)

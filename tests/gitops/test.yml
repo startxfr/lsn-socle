@@ -434,7 +434,9 @@
           problems: ['differs: operation']
         - name: an operation whose source is the source of the root plus parameters
           live: >-
-            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'source': {'repoURL': 'https://h.example.invalid/stable', 'chart': 'cluster-argocd', 'targetRevision': '1.2.3', 'helm': {'valueFiles': ['values-aoa-lasuite.yaml'], 'parameters': [{'name': 'x', 'value': 'y'}], 'valuesObject': {'application': {'vars': {'domain': 'apps.x.example.invalid'}}}}}}}}, recursive=true) }}
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'source': {'repoURL': 'https://h.example.invalid/stable', 'chart':
+            'cluster-argocd', 'targetRevision': '1.2.3', 'helm': {'valueFiles': ['values-aoa-lasuite.yaml'], 'parameters': [{'name': 'x', 'value':
+            'y'}], 'valuesObject': {'application': {'vars': {'domain': 'apps.x.example.invalid'}}}}}}}}, recursive=true) }}
           rendered: "{{ test_rr }}"
           problems: ['differs: operation']
         - name: an operation that syncs selected resources
@@ -449,7 +451,8 @@
           problems: ['differs: operation']
         - name: an automated operation with the options of a normal sync
           live: >-
-            {{ test_rr | combine({'operation': {'initiatedBy': {'automated': true}, 'retry': {'limit': 5}, 'sync': {'revision': '1.2.3', 'prune': true, 'syncOptions': ['CreateNamespace=false'], 'syncStrategy': {'hook': {}}}}}, recursive=true) }}
+            {{ test_rr | combine({'operation': {'initiatedBy': {'automated': true}, 'retry': {'limit': 5}, 'sync': {'revision': '1.2.3', 'prune':
+            true, 'syncOptions': ['CreateNamespace=false'], 'syncStrategy': {'hook': {}}}}}, recursive=true) }}
           rendered: "{{ test_rr }}"
           problems: []
         - name: it carries helm parameters
@@ -712,6 +715,22 @@
             gitops_project_destinations: [{server: "{{ test_in }}", namespace: "lasuite-{dev,x}"}]
           refused: true
           msg: "pattern"
+        - name: a child namespace with an exclamation mark and no star
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: ["kube-!x"]
+            gitops_project_destinations: []
+          refused: true
+          msg: "pattern"
+        - name: a child namespace with a bracket and no star
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: ["kube-syste[m]"]
+            gitops_project_destinations: []
+          refused: true
+          msg: "pattern"
         - name: an AppProject name that is a pattern
           file: destinations_guard.yml
           vars:
@@ -798,6 +817,8 @@
           - test_create.loop | regex_replace('[{} ]', '') == 'gitops_ns_to_create'
           - test_create.register == 'gitops_ns_create_results'
           - test_patch['kubernetes.core.k8s_json_patch'].patch | regex_replace('[{} ]', '') == 'gitops_ns_marker_ops'
+          - test_patch['kubernetes.core.k8s_json_patch'].name | regex_replace('[{} ]', '') == 'gitops_ns_mark.key'
+          - test_patch['kubernetes.core.k8s_json_patch'].kind == 'Namespace'
           - test_names.index('Judge what the creation returned') > test_names.index(test_create.name)
           - test_names.index('Mark each namespace that this run created, held to its uid') > test_names.index('Judge what the creation returned')
           - >-
@@ -1133,7 +1154,9 @@
             apiVersion: argoproj.io/v1alpha1
             kind: AppProject
             metadata: {name: lasuite}
-            spec: {roles: [{name: r, policies: ["p, proj:lasuite:r, applications, *, lasuite/*, allow"]}], destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            spec:
+              roles: [{name: r, policies: ["p, proj:lasuite:r, applications, *, lasuite/*, allow"]}]
+              destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]
         - name: an AppProject with destinationServiceAccounts
           rc: 1
           msg: "may not carry"
@@ -1142,7 +1165,9 @@
             apiVersion: argoproj.io/v1alpha1
             kind: AppProject
             metadata: {name: lasuite}
-            spec: {destinationServiceAccounts: [{server: "*", namespace: "*", defaultServiceAccount: x}], destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            spec:
+              destinationServiceAccounts: [{server: "*", namespace: "*", defaultServiceAccount: x}]
+              destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]
         - name: an Application in a project that is not rendered
           rc: 1
           msg: "not an AppProject that the root renders"

@@ -157,7 +157,7 @@ of the helm-repository.
 | `socle_gitops.root_value_files` | no | Default `[values-aoa-lasuite.yaml]`. |
 | `socle_gitops.argocd_values_file` | no | The values file of both passes, shipped in the pinned chart. Default `values-lasuite-gitops.yaml`. |
 | `socle_gitops.platform_namespace`, `suite_namespace` | no | The namespaces of the `SuitePlatform` stack and of the `Suite`. Defaults `lasuite-dev` and `lasuite-dev-allinone`. They must differ, start with `lasuite-` (the pattern of the AppProject of the suite; a name such as `team-x` fails the render of the chart), and neither may be the Argo CD namespace. |
-| `socle_gitops.namespace_admins` | no | A **list** of the users who may have made a namespace that Argo CD manages (the annotation `openshift.io/requester`). Default `kube:admin` and `system:admin`; a namespace without a requester is always accepted. `apply` creates every namespace that Argo CD will manage itself, as the administrator and marked with the annotation `lsn-socle.startx.fr/created-by` (platform, Suite, `lasuite-operator`, the namespaces of the cluster-wide operators of the root, those of `socle_gitops.secrets`), and **refuses**, before it writes anything, right after the creation and right before the root Application, a namespace that another user made and a role binding for a user, a group or a service account that is not an administrator or the platform. After the first sync the chart writes the requester `project`, which proves nothing: it is accepted only with the marker. If the requester is an administrator, add them here; delete a refused namespace only if it holds no data. |
+| `socle_gitops.namespace_admins` | no | A **list** of the users who may have made a namespace that Argo CD manages (the annotation `openshift.io/requester`). Default `kube:admin` and `system:admin`. A namespace that exists must carry the marker of this role whatever its requester (an existing namespace without the marker is refused). `apply` creates every namespace that Argo CD will manage itself, as the administrator and marked with the annotation `lsn-socle.startx.fr/created-by` (platform, Suite, `lasuite-operator`, the namespaces of the cluster-wide operators of the root, those of `socle_gitops.secrets`), and **refuses**, before it writes anything, right after the creation and right before the root Application, a namespace that another user made and a role binding for a user, a group or a service account that is not an administrator or the platform. After the first sync the chart writes the requester `project`, which proves nothing: it is accepted only with the marker. If the requester is an administrator, add them here; delete a refused namespace only if it holds no data. |
 | `socle_gitops.namespaces_adopted` | removed | Refused if set (user decision of 2026-12-14: no adoption). `apply` takes only a namespace that it created itself, with the marker. A namespace that an earlier release set up is handled by hand: see [Namespaces of an earlier release](#namespaces-of-an-earlier-release). |
 | `socle_gitops.root_prune` | no | Default `true`. Set `false` for the first `apply` on a cluster whose root Application was written by an earlier release (it may hold more than `application.vars`: `apply` then refuses to replace it while the root prunes). Replacing the root changes what the chart renders, and a pruned child with its finalizer cascades to the Suite; the children keep their own prune, so read their `syncPolicy` too. The root is replaced with `force`, which drops a finalizer of an older root. The AppProject is replaced the same way, and both are read back and compared with what was rendered. |
 | `socle_gitops.s3_secret_name` | no | The name of the S3 Secret of the suite. Default `lasuite-s3`. |
@@ -215,7 +215,7 @@ What the checks cover, and what they do not:
   `.Capabilities` could render other destinations in Argo CD than the ones that were checked. The check of the destinations is made on that rendering.
 - The `cluster-admins` group is accepted by name, as one of the admin groups. It does not exist in OpenShift 4 by default, and with a group
   synchronisation from an identity provider its members may be users that you did not intend. Create it yourself, or list the groups you accept.
-- That a project administrator cannot edit the marker annotation (nor set or remove `openshift.io/requester`) is **verified on OpenShift 4.x, on the
+- That a project administrator cannot edit the marker annotation (nor set or remove `openshift.io/requester`) is **verified on OpenShift 4.22.24, on the
   STARTX SNO, on 2026-12-15** (the check `s9-check` of lsn-main, as a project administrator, with server dry runs): on the Namespace the patch is
   Forbidden; through the Project API the change is refused as immutable ("field is immutable, try updating the namespace"). A `ProjectRequest` that
   carries the marker has it dropped (only the description, the display name and the requester are kept), so a project made in between never carries it.
@@ -344,6 +344,15 @@ the role `tofu`:
 
 ## What an environment file never holds
 
+- A key that no role reads from it. `make run` refuses a file whose keys are not `socle_*` or one of eleven documented options of the roles `tofu` and
+  `openshift_install` (`tofu_action`, `tofu_destroy`, `tofu_apply_sha256`, `tofu_variables`, `tofu_tags`, `tofu_backend`, `tofu_state_key`,
+  `tofu_min_version`, `tofu_unlock_id`, `tofu_unlock_confirm`, `openshift_install_confirm_destroy`), and the same rule applies to the `-e` of `EXTRA`. The
+  names that a role sets itself (`openshift_install_on_path`, `openshift_install_sha256`, `gitops_ns_squatted`, ...) are refused, because extra variables
+  beat every fact: given from outside, they would skip a verification or make a check pass. The role `guard` runs first in every playbook and refuses them
+  too, whoever passes them (a file, `-e`, a play).
+- A Jinja template (`{{`, `{%`, `{#`) in any key or value. Ansible renders extra variables lazily, so a template can give one answer at a check and another
+  at the write that follows, or run a command on the controller (`lookup('pipe', ...)`). Write the value itself. A file with several YAML documents,
+  with a tag such as `!vault`, or that cannot be read is refused too (exit 2).
 - A cloud credential, a pull secret, an SSH key, a token, a kubeconfig or a password. Give the **path** of
   the file in `~/.config/lsn/secrets/`, not its content. AWS credentials come from the AWS profile of the lab (`AWS_PROFILE`, `~/.config/lsn/aws/`), never from the file.
 - A value that depends on a run and belongs to the outputs: those go to the output directory.

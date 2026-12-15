@@ -6,6 +6,18 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 5 of the lsn-security review (a022395..85805c9, five must-fix). **Breaking** for the environment file and `EXTRA`: `make run` refuses a key that is not
+  `socle_*` or one of eleven documented options of `tofu` and `openshift_install`, and any Jinja template (`{{`, `{%`, `{#`) in a key or a value
+  (`scripts/refuse-env-keys.py`; a file with several documents or a `!vault` tag gives exit 2); the new role `guard` runs first in every playbook and refuses a variable
+  `<role>_*` that is not an option of the role (so `openshift_install_on_path`, `tofu_plan_file`, `gitops_ns_squatted`... cannot be given); the playbooks include
+  their role with `include_role`. The rights of the controller, `gitops_reserved_names` and `gitops_root_vars` are no longer options of `gitops`. `apply`
+  copies the values that the checks and the writes share once and judges the inputs again on the copies. The platform label is added with the marker by the
+  patch held to the uid, not at the creation. The rendering of the root: any object with `items` other than a v1 List is refused, `apiVersion` and name are
+  required, an AppProject may not carry `sourceNamespaces`, `roles` or `destinationServiceAccounts`, an Application must be in the Argo CD namespace; an
+  operation in flight is accepted only with its revision equal to the chart version and no other override. `tofu` errors: more identifier shapes. `check`: the
+  checksum of the script is held at run time. `make ee-build` tries up to three times (a name server that does not answer fails a step). The committed render
+  output of `tests/gitops/out` is removed and `tests/*/out/` is ignored.
+
 - Round 4 of the lsn-security review (edf9966..f923386, six must-fix). Role `gitops`: a variable that holds a verdict or an input of the checks
   (`gitops_ns_squatted`, `gitops_rb_foreign`, `gitops_destinations_open`, `gitops_child_destinations`, `gitops_ns_created`, ...) given as an extra
   variable or from an environment file is refused at the start of `apply`, and `make run` refuses an environment file with a key outside `socle_*`, `tofu_*`
