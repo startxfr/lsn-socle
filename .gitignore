@@ -32,3 +32,6 @@ build/
 extensions/tofu/modules/**/.terraform.lock.hcl
 # ansible-navigator writes its log in the working directory unless told otherwise
 ansible-navigator.log*
+
+# Output of the offline tests, written next to them when a run is refused too late: never committed.
+tests/*/out/
