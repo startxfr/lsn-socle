@@ -170,6 +170,50 @@
         - {name: an account with spaces, line: "Error: account 1234 5678 9012 is not allowed", gone: ["1234 5678"], kept: "<acct>"}
         - {name: an account in groups of three, line: "Error: account 123-456-789-012 is not allowed", gone: ["123-456"], kept: "<acct>"}
         - {name: an account in plain digits, line: "Error: account 210987654321 is not allowed", gone: ["210987654321"], kept: "<acct>"}
+        - name: IAM ids of the other families
+          line: "{{ 'Error: ' ~ ['ABIA', 'ACCA', 'APKA'] | map('regex_replace', '$', 'ABCDEFGHIJKLMNOP') | join(' ') }}"
+          gone: ["ABIAABCDEFGH", "ACCAABCDEFGH", "APKAABCDEFGH"]
+          kept: "<key-id>"
+        - name: a key id followed by an underscore
+          line: "{{ 'Error: user ' ~ 'AK' ~ 'IA' ~ 'ABCDEFGHIJKLMNOP' ~ '_x' }}"
+          gone: ["AKIAABCDEFGH"]
+          kept: "<key-id>"
+        - name: a multi-region KMS key
+          line: "Error: key mrk-1234abcd1234abcd1234abcd1234abcd is disabled"
+          gone: ["1234abcd1234abcd1234abcd1234abcd"]
+          kept: "<id>"
+        - name: an RDS id
+          line: "Error: instance db-ABCDEFGHIJKLMNOPQRSTUVWXYZ is not found"
+          gone: ["ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+          kept: "<id>"
+        - name: an id in capitals
+          line: "Error: vol-0A1B2C3D4E5F6071A is not found"
+          gone: ["0A1B2C3D4E5F6071A"]
+          kept: "<id>"
+        - name: an account of 11 digits
+          line: "Error: account 12345678901 is not allowed"
+          gone: ["12345678901"]
+          kept: "<acct>"
+        - name: an account with dots
+          line: "Error: account 1234.5678.9012 is not allowed"
+          gone: ["1234.5678"]
+          kept: "<acct>"
+        - name: thirteen digits leave no digit behind
+          line: "Error: account 1234567890123 is not allowed"
+          gone: ["1234567890123", "<acct>3"]
+          kept: "<acct>"
+        - name: a token split by an encoded plus
+          line: "{{ 'Error: token ' ~ 'FwoGZXIvYXdz%2BEBYaD' * 3 }}"
+          gone: ["FwoGZXIvYXdz%2B"]
+          kept: "<blob>"
+        - name: a token in three parts
+          line: "{{ 'Error: token ' ~ 'AbCdEfGhIjKl' ~ '.' ~ 'MnOpQrStUvWx' ~ '.' ~ 'YzAbCdEfGhIj' }}"
+          gone: ["AbCdEfGhIjKl", "MnOpQrStUvWx"]
+          kept: "<blob>"
+        - name: a zone id followed by an underscore
+          line: "Error: zone Z0123456789ABCDEFGH_x is not found"
+          gone: ["Z0123456789ABCDEFGH"]
+          kept: "<zone>"
         - {name: a bucket name stays in clear, line: "Error: bucket example-lsnsocle-test-docs is not empty", gone: [], kept: "example-lsnsocle-test-docs"}
       loop_control:
         loop_var: test_case
