@@ -1,0 +1,19 @@
+---
+# One shape of what a failed apply may print (lsn-security, round 4, S2). test_case.line is built from parts, so that no key id, token or account number
+# is committed; test_case.gone are the strings that must not survive, test_case.kept the marker that must be there.
+- name: "Redact: {{ test_case.name }}"
+  ansible.builtin.include_role:
+    name: startx.lasuite_socle.tofu
+    tasks_from: error_lines.yml
+  vars:
+    tofu_applied:
+      stdout_lines: ["{{ test_case.line }}"]
+      stderr_lines: []
+
+- name: "Nothing of it is left: {{ test_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - tofu_error_text is search(test_case.kept)
+      - test_case.gone | select('in', tofu_error_text) | list == []
+    fail_msg: "{{ tofu_error_text }}"
+    quiet: true

@@ -1,17 +1,24 @@
 ---
 # The lines of a failed `tofu apply` that may be shown: only those that start with "Error:", at most 5, each cut at 300 characters, with what
-# names the account or the infrastructure removed (an ARN, a key id, an account number, a resource id, a zone id, the encoded authorization
-# message). Expects tofu_applied (stdout_lines, stderr_lines); sets tofu_error_text. Nothing else of the output is kept.
+# names the account or the infrastructure removed. Expects tofu_applied (stdout_lines, stderr_lines); sets tofu_error_text. Nothing else of the
+# output is kept. What is removed, in this order (lsn-security, round 4, S2): an ARN (any case); an IAM unique id (AKIA, ASIA, AROA, AIDA, AIPA, ANPA,
+# ANVA, ASCA, AGPA); the encoded authorization message (any case); a resource id of any prefix (i-, vpc-, lt-, snap-, tgw-, eipassoc-, sgr-...), BEFORE the
+# account rule, so that a 12-digit run inside an id does not leave a partial id; a UUID (a KMS key); a run of 40 characters or more of the base64 alphabet
+# (a session token); an account number, written plain, with dashes, with spaces or in groups of 3; a hosted zone id. Kept in clear, on purpose:
+# bucket names, zone domain names and IAM user names, which are not secrets and are what the person reads to find the cause.
 - name: Keep the error lines that may be shown
   ansible.builtin.set_fact:
     tofu_error_text: >-
       {{ ((tofu_applied.stdout_lines | default([]) + tofu_applied.stderr_lines | default([])) | select('match', '^Error:')
          | map('regex_replace', '(?i)arn:aws[^ ]*', '<arn>')
-         | map('regex_replace', 'A[KS]IA[A-Z0-9]{16}', '<key-id>')
+         | map('regex_replace', '\bA(KI|SI|RO|ID|IP|NP|NV|SC|GP)A[A-Z0-9]{16}\b', '<key-id>')
+         | map('regex_replace', '(?i)Encoded authorization failure message:.*$', 'Encoded authorization failure message: <removed>')
+         | map('regex_replace', '\b[a-z]{1,10}-[0-9a-f]{8,17}\b', '<id>')
+         | map('regex_replace', '\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b', '<uuid>')
+         | map('regex_replace', '[A-Za-z0-9+/=_-]{40,}', '<blob>')
+         | map('regex_replace', '\b[0-9]{4}[ -][0-9]{4}[ -][0-9]{4}\b', '<acct>')
+         | map('regex_replace', '\b[0-9]{3}[ -][0-9]{3}[ -][0-9]{3}[ -][0-9]{3}\b', '<acct>')
          | map('regex_replace', '[0-9]{12}', '<acct>')
-         | map('regex_replace', '[0-9]{4}-[0-9]{4}-[0-9]{4}', '<acct>')
-         | map('regex_replace', '\b(i|vpc|subnet|sg|eni|vpce|igw|nat|rtb|eipalloc|vol|ami)-[0-9a-f]{8,17}\b', '<id>')
          | map('regex_replace', '\bZ[0-9A-Z]{9,31}\b', '<zone>')
-         | map('regex_replace', 'Encoded authorization failure message:.*$', 'Encoded authorization failure message: <removed>')
          | map('truncate', 300) | list)[:5] | join(' | ') }}
   no_log: true

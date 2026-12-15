@@ -144,6 +144,32 @@
 
     # The lines of a failed apply that may be shown: only "Error:" lines, at most 5, cut, with what names the account or the infrastructure removed
     # (lsn-security S6 of round 3). The values are built here: no key id is committed.
+    # One line per shape (S2). The values are built from parts: none of them is committed as a whole.
+    - name: Each shape of an identifier is removed
+      ansible.builtin.include_tasks: error-lines-case.yml
+      loop:
+        - {name: a VPC id with 13 digits first, line: "Error: vpc-0123456789012abcd is not found", gone: [0123456789012abcd, "vpc-<acct>"], kept: "<id>"}
+        - {name: an EC2 instance with a single letter prefix, line: "Error: i-0a1b2c3d4e5f60718 is not found", gone: [0a1b2c3d4e5f60718], kept: "<id>"}
+        - {name: a launch template, line: "Error: lt-0a1b2c3d4e5f60718 is not found", gone: [0a1b2c3d4e5f60718], kept: "<id>"}
+        - name: other prefixes
+          line: "Error: snap-0a1b2c3d, tgw-0a1b2c3d4e5f6071, eipassoc-0a1b2c3d, acl-0a1b2c3d4e5f6071, sgr-0a1b2c3d4e5f6071, rtbassoc-0a1b2c3d"
+          gone: [snap-0a1b, tgw-0a1b, eipassoc-0a1b, acl-0a1b, sgr-0a1b, rtbassoc-0a1b]
+          kept: "<id>"
+        - name: IAM unique ids
+          line: "{{ 'Error: ' ~ ['AROA', 'AIDA', 'AIPA', 'ANPA', 'ANVA', 'ASCA', 'AGPA', 'ASIA', 'AKIA'] | map('regex_replace', '$', 'ABCDEFGHIJKLMNOP') | join(' ') }}"
+          gone: [AROAABCDEFGH, AIDAABCDEFGH, AIPAABCDEFGH, ANPAABCDEFGH, ANVAABCDEFGH, ASCAABCDEFGH, AGPAABCDEFGH, ASIAABCDEFGH, AKIAABCDEFGH]
+          kept: "<key-id>"
+        - {name: a KMS key id, line: "Error: key 1234abcd-12ab-34cd-56ef-1234567890ab is disabled", gone: ["1234abcd-12ab"], kept: "<uuid>"}
+        - {name: a session token, line: "{{ 'Error: token ' ~ 'FwoGZXIvYXdzEBYaD' * 4 }}", gone: [FwoGZXIvYXdzEBYaDFwoG], kept: "<blob>"}
+        - {name: the encoded message in capitals, line: "Error: ENCODED AUTHORIZATION FAILURE MESSAGE: SECRETBLOBVALUE", gone: [SECRETBLOBVALUE], kept: "<removed>"}
+        - {name: an account with spaces, line: "Error: account 1234 5678 9012 is not allowed", gone: ["1234 5678"], kept: "<acct>"}
+        - {name: an account in groups of three, line: "Error: account 123-456-789-012 is not allowed", gone: ["123-456"], kept: "<acct>"}
+        - {name: an account in plain digits, line: "Error: account 210987654321 is not allowed", gone: ["210987654321"], kept: "<acct>"}
+        - {name: a bucket name stays in clear, line: "Error: bucket example-lsnsocle-test-docs is not empty", gone: [], kept: "example-lsnsocle-test-docs"}
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
     - name: The error lines of a failed apply
       ansible.builtin.include_role:
         name: startx.lasuite_socle.tofu
