@@ -1,0 +1,39 @@
+# Written by the role gitops of startx.lasuite_socle (ADR-0007).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: "lsn-socle-root"
+  namespace: "openshift-gitops"
+spec:
+  project: "lsn-socle-root"
+  source:
+    repoURL: "https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable"
+    chart: "cluster-argocd"
+    targetRevision: "0.0.0-test"
+    helm:
+      valueFiles:
+        - values-aoa-lasuite.yaml
+      # Only application.vars (lsn-security, helm E1 v6): a valuesObject merges into every value of the chart, so any other key could
+      # rewrite the AppProject of the Suite. No helm.parameters either. make test-gitops fails on any other key.
+      valuesObject:
+        application:
+          vars:
+            argocdNamespace: openshift-gitops
+            bucketPrefix: example-lsnsocle-test
+            cnpgSource: certified-operators
+            domain: apps.lsnsocle-test.socle.example.invalid
+            platformName: dev
+            platformNamespace: lasuite-dev
+            s3Endpoint: https://s3.eu-north-1.amazonaws.com
+            s3Region: eu-north-1
+            s3SecretName: lasuite-s3
+            suiteNamespace: lasuite-dev-allinone
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: "openshift-gitops"
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

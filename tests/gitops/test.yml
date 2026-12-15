@@ -517,6 +517,78 @@
             gitops_project_destinations: [{server: "{{ test_in }}", namespace: "*"}]
           refused: true
           msg: "[*]"
+        - name: an AppProject namespace kube-*
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: [{server: "{{ test_in }}", namespace: "kube-*"}]
+          refused: true
+          msg: "kube-[*]"
+        - name: an AppProject namespace openshift-?
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: [{server: "{{ test_in }}", namespace: "openshift-?"}]
+          refused: true
+          msg: "openshift-[?]"
+        - name: an AppProject namespace kube-[a-z]*
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: [{server: "{{ test_in }}", namespace: "kube-[a-z]*"}]
+          refused: true
+          msg: "kube-"
+        - name: an AppProject namespace with an exclamation mark
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: [{server: "{{ test_in }}", namespace: "!lasuite-dev"}]
+          refused: true
+          msg: "lasuite-dev"
+        - name: an AppProject name that is a pattern
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: [{server: "{{ test_in }}", namespace: lasuite-dev, name: "*"}]
+          refused: true
+          msg: "pattern"
+        - name: an AppProject server that is a pattern
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: [{server: "https://*", namespace: lasuite-dev}]
+          refused: true
+          msg: "pattern"
+        - name: a child namespace kube-*
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: [kube-*]
+            gitops_project_destinations: []
+          refused: true
+          msg: "kube-[*]"
+        - name: a child namespace *
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: ["*"]
+            gitops_project_destinations: []
+          refused: true
+          msg: "pattern"
+        - name: a child namespace openshift-?
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: [openshift-?]
+            gitops_project_destinations: []
+          refused: true
+          msg: "openshift-[?]"
         - name: an AppProject that deploys to another server
           file: destinations_guard.yml
           vars:

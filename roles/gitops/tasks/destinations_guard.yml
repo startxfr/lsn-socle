@@ -3,6 +3,22 @@
 # the namespace of every child Application, and every destination of every AppProject that the root renders. Expects gitops_child_destinations
 # (a list of namespaces) and gitops_project_destinations (a list of {server, name, namespace}). openshift-* and kube-* need the dash: `kubefoo` is a
 # name that a self-provisioner can request. Only the in-cluster server is accepted.
+# Argo CD reads * ? [ ] ! { } in a destination as a glob (`kube-*` covers kube-system, `openshift-?` covers openshift-x): a destination that holds one of
+# them is refused whatever its prefix (lsn-security, round 4, MF3). It is the first rule, before the prefix rule below. Server, name and namespace.
+- name: Name the destinations that are globs
+  ansible.builtin.set_fact:
+    gitops_destinations_glob: >-
+      {{ (gitops_child_destinations | select('search', '[*?\[\]!{}]') | list)
+         + (gitops_project_destinations | map('dict2items') | flatten | map(attribute='value') | select('search', '[*?\[\]!{}]') | list) }}
+
+- name: Refuse a root that deploys into a glob
+  ansible.builtin.assert:
+    that: gitops_destinations_glob | length == 0
+    fail_msg: >-
+      The verified root renders Applications or AppProjects with a destination that Argo CD reads as a pattern (it holds a star, a question mark,
+      a bracket, an exclamation mark or a brace): {{ gitops_destinations_glob | join(', ') }}. Nothing was applied to the cluster beyond the checks.
+    quiet: true
+
 - name: Judge the destinations of the verified root
   ansible.builtin.set_fact:
     gitops_destinations_open: >-
