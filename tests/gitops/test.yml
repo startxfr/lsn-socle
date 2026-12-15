@@ -422,6 +422,36 @@
             ['values-aoa-lasuite.yaml'], 'valuesObject': {'application': {'vars': {'domain': 'apps.x.example.invalid'}}}}}}}}, recursive=true) }}
           rendered: "{{ test_rr }}"
           problems: []
+        - name: an operation with another revision than the chart version
+          live: >-
+            {{ test_rr | combine({'operation': {'initiatedBy': {'automated': true}, 'sync': {'revision': '9.9.9', 'prune': true}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation with revisions
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revisions': ['9.9.9']}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation whose source is the source of the root plus parameters
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'source': {'repoURL': 'https://h.example.invalid/stable', 'chart': 'cluster-argocd', 'targetRevision': '1.2.3', 'helm': {'valueFiles': ['values-aoa-lasuite.yaml'], 'parameters': [{'name': 'x', 'value': 'y'}], 'valuesObject': {'application': {'vars': {'domain': 'apps.x.example.invalid'}}}}}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation that syncs selected resources
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'resources': [{'kind': 'Secret', 'name': 'x'}]}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation with a key that is not known
+          live: >-
+            {{ test_rr | combine({'operation': {'extra': {'x': 'y'}, 'sync': {'revision': '1.2.3'}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an automated operation with the options of a normal sync
+          live: >-
+            {{ test_rr | combine({'operation': {'initiatedBy': {'automated': true}, 'retry': {'limit': 5}, 'sync': {'revision': '1.2.3', 'prune': true, 'syncOptions': ['CreateNamespace=false'], 'syncStrategy': {'hook': {}}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: []
         - name: it carries helm parameters
           live: "{{ test_rr | combine({'spec': {'source': {'helm': {'parameters': [{'name': 'a', 'value': 'FAKEVALUE'}]}}}}, recursive=true) }}"
           problems: [helm.parameters]
@@ -909,6 +939,197 @@
               project: default
               destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
               source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+        - name: an AppProject that carries items (MF9)
+          rc: 1
+          msg: "carries items"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: []}
+            items:
+              - {apiVersion: rbac.authorization.k8s.io/v1, kind: ClusterRoleBinding, metadata: {name: x}}
+              - {apiVersion: argoproj.io/v1alpha1, kind: ApplicationSet, metadata: {name: s}}
+        - name: a List of another apiVersion
+          rc: 1
+          msg: "carries items"
+          docs: |
+            ---
+            apiVersion: example.invalid/v1
+            kind: List
+            items:
+              - {apiVersion: argoproj.io/v1alpha1, kind: ApplicationSet, metadata: {name: s}}
+        - name: an Application of another apiVersion
+          rc: 1
+          msg: "another apiVersion"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1beta1
+            kind: Application
+            metadata: {name: a}
+            spec:
+              project: lasuite
+              destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
+              source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+        - name: an Application without a name
+          rc: 1
+          msg: "without a metadata.name"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {}
+            spec: {}
+        - name: an object without metadata
+          rc: 1
+          msg: "without a metadata.name"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            spec: {}
+        - name: an Application without a spec
+          rc: 1
+          msg: "without a spec"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {name: a}
+        - name: an Application with both source and sources
+          rc: 1
+          msg: "not a single Helm chart"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {name: a}
+            spec:
+              project: lasuite
+              destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
+              source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+              sources: [{repoURL: 'https://x.example.invalid', chart: d, targetRevision: 1.0.0}]
+        - name: a child on another server
+          rc: 1
+          msg: "not the in-cluster server"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {name: a}
+            spec:
+              project: lasuite
+              destination: {server: 'https://other.example.invalid', namespace: lasuite-dev}
+              source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+        - name: a child on a named destination
+          rc: 1
+          msg: "not the in-cluster server"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {name: a}
+            spec:
+              project: lasuite
+              destination: {server: 'https://kubernetes.default.svc', name: x, namespace: lasuite-dev}
+              source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+        - name: a child with a range as version
+          rc: 1
+          msg: "unusable chart version"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {name: a}
+            spec:
+              project: lasuite
+              destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
+              source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: "1.*"}
+        - name: a child in another namespace than Argo CD
+          rc: 1
+          msg: "not in the Argo CD namespace"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: Application
+            metadata: {name: a, namespace: kube-system}
+            spec:
+              project: lasuite
+              destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
+              source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+        - name: an AppProject with sourceNamespaces
+          rc: 1
+          msg: "may not carry"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {sourceNamespaces: ["*"], destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+        - name: an AppProject with roles
+          rc: 1
+          msg: "may not carry"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {roles: [{name: r, policies: ["p, proj:lasuite:r, applications, *, lasuite/*, allow"]}], destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+        - name: an AppProject with destinationServiceAccounts
+          rc: 1
+          msg: "may not carry"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec: {destinationServiceAccounts: [{server: "*", namespace: "*", defaultServiceAccount: x}], destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
         - name: an Application in a project that is not rendered
           rc: 1
           msg: "not an AppProject that the root renders"

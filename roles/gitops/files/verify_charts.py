@@ -65,33 +65,55 @@ def pull_verified(chart, version, repo, keyring, fingerprint, work):
 
 
 def flatten(docs, depth=0):
-    """The objects of a rendering, a `kind: List` unwrapped (two levels at most): anything else that is not an object is refused."""
+    """The objects of a rendering, a `kind: List` of apiVersion v1 unwrapped (two levels at most). Anything else that is not an object, and any other
+    object that carries an `items` key, is refused: Kubernetes reads `items` as a list whatever the kind (lsn-security, round 5, MF9), so a judge that
+    unwraps only the List would let an object hide others in it."""
     for doc in docs:
         if doc is None:
             continue
         if not isinstance(doc, dict) or not isinstance(doc.get('kind'), str):
             raise Refused('the root renders something that is not a Kubernetes object')
-        if doc['kind'] == 'List':
+        if doc['kind'] == 'List' and doc.get('apiVersion') == 'v1':
             if depth >= 2:
                 raise Refused('the root renders a List of Lists')
-            yield from flatten(doc.get('items') or [], depth + 1)
+            items = doc.get('items') or []
+            if not isinstance(items, list):
+                raise Refused('the root renders a List whose items are not a list')
+            yield from flatten(items, depth + 1)
+        elif 'items' in doc:
+            raise Refused(f"the root renders a {doc['kind'][:40]} that carries items: only a v1 List may")
         else:
             yield doc
 
 
-def judge_rendered(rendered):
-    """What the root renders must be Applications and AppProjects, nothing else (an ApplicationSet or a ConfigMap would reach no check),
-    every Application must be a pinned Helm chart on the in-cluster server in an AppProject that the root renders (never `default`).
+# What an AppProject of the root may not carry: each of them lets an Application or a token act beyond the destinations that are judged.
+PROJECT_FORBIDDEN = ('sourceNamespaces', 'roles', 'destinationServiceAccounts')
+
+
+def judge_rendered(rendered, application_namespace='openshift-gitops'):
+    """What the root renders must be Applications and AppProjects of argoproj.io/v1alpha1, nothing else (an ApplicationSet or a ConfigMap would reach no
+    check), in the Argo CD namespace; an AppProject carries no sourceNamespaces, roles or destinationServiceAccounts; every Application must be a pinned
+    Helm chart on the in-cluster server in an AppProject that the root renders (never `default`).
     Returns (the sources of the children, the sorted namespaces of the children, the destinations of every AppProject)."""
     docs = list(flatten(yaml.safe_load_all(rendered)))
     for doc in docs:
         if doc['kind'] not in ('Application', 'AppProject'):
             raise Refused(f"the root renders a {doc['kind'][:40]}: only Application and AppProject are judged, so nothing else is accepted")
+        if doc.get('apiVersion') != 'argoproj.io/v1alpha1':
+            raise Refused(f"the root renders a {doc['kind']} of another apiVersion than argoproj.io/v1alpha1")
+        metadata = doc.get('metadata')
+        if not isinstance(metadata, dict) or not isinstance(metadata.get('name'), str) or not metadata['name']:
+            raise Refused(f"the root renders a {doc['kind']} without a metadata.name")
+        if metadata.get('namespace') not in (None, application_namespace):
+            raise Refused(f"{metadata['name']}: it is not in the Argo CD namespace")
     projects = {doc['metadata']['name'] for doc in docs if doc['kind'] == 'AppProject'}
     project_destinations = []
     for doc in docs:
         if doc['kind'] == 'AppProject':
-            for destination in (doc.get('spec') or {}).get('destinations') or []:
+            spec = doc.get('spec') or {}
+            if any(spec.get(key) for key in PROJECT_FORBIDDEN):
+                raise Refused(f"{doc['metadata']['name']}: an AppProject of the root may not carry {', '.join(PROJECT_FORBIDDEN)}")
+            for destination in spec.get('destinations') or []:
                 project_destinations.append({key: destination[key] for key in ('server', 'name', 'namespace') if key in destination})
     children = []
     destinations = set()
@@ -99,6 +121,8 @@ def judge_rendered(rendered):
         if doc['kind'] != 'Application':
             continue
         name = doc['metadata']['name']
+        if not isinstance(doc.get('spec'), dict):
+            raise Refused(f"{name}: an Application without a spec")
         project = doc['spec'].get('project')
         if not isinstance(project, str) or project == 'default' or project not in projects:
             raise Refused(f"{name}: its project is not an AppProject that the root renders (never default)")
@@ -163,7 +187,10 @@ def main(key_file, fingerprint, root_file, work, *extra):
                    root['spec']['destination']['namespace'],
                    *[arg for name in files + [values] for arg in ('--values', name)]).stdout
 
-    children, destinations, project_destinations = judge_rendered(rendered)
+    try:
+        children, destinations, project_destinations = judge_rendered(rendered, root['spec']['destination']['namespace'])
+    except (KeyError, TypeError, AttributeError, yaml.YAMLError) as error:
+        raise Refused(f'a rendered object is not shaped as expected ({type(error).__name__})') from error
     for child in children:
         pull_verified(child['chart'], child['targetRevision'], child['repoURL'], keyring, fingerprint, work)
         entry = {'chart': child['chart'], 'version': child['targetRevision']}
@@ -179,7 +206,10 @@ def main(key_file, fingerprint, root_file, work, *extra):
 def judge_only(path):
     """--judge <rendered.yaml>: the judgement of a rendering without any pull (the tests use it). Prints a JSON object."""
     with open(path, encoding='utf-8') as handle:
-        children, destinations, project_destinations = judge_rendered(handle.read())
+        try:
+            children, destinations, project_destinations = judge_rendered(handle.read())
+        except (KeyError, TypeError, AttributeError, yaml.YAMLError) as error:
+            raise Refused(f'a rendered object is not shaped as expected ({type(error).__name__})') from error
     print(json.dumps({'children': len(children), 'destinations': destinations, 'project_destinations': project_destinations}))
 
 
