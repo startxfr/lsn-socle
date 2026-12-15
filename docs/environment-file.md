@@ -211,6 +211,8 @@ What the checks cover, and what they do not:
   `ClusterRoleBinding` objects or aggregated `ClusterRole` objects that are bound to the accepted service accounts, and they do not judge the `roleRef`.
 - The guarantee is a point in time: a target that is deleted after the run can be requested by someone else before Argo CD creates it again, and
   nothing in this role notices. Run `check-cluster` again after any deletion.
+- The charts are rendered offline, without the capabilities of the cluster (no `--kube-version`, no `--api-versions`): a chart that branches on
+  `.Capabilities` could render other destinations in Argo CD than the ones that were checked. The check of the destinations is made on that rendering.
 - The `cluster-admins` group is accepted by name, as one of the admin groups. It does not exist in OpenShift 4 by default, and with a group
   synchronisation from an identity provider its members may be users that you did not intend. Create it yourself, or list the groups you accept.
 - That a project administrator cannot edit the marker annotation (or `openshift.io/requester`) on OpenShift is **not verified**: the check `s9-check` of

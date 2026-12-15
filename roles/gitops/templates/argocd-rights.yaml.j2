@@ -5,12 +5,12 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ gitops_rights_name }}
+  name: {{ gitops_rights_name | to_json }}
   labels:
     {{ labels | to_nice_yaml(indent=2) | indent(4) | trim }}
 rules:
 {% for rule in gitops_rights_cluster %}
-  - apiGroups: ["{{ rule.group }}"]
+  - apiGroups: [{{ rule.group | to_json }}]
     resources: {{ rule.resources | to_json }}
     verbs: {{ gitops_rights_verbs | to_json }}
 {% endfor %}
@@ -18,29 +18,29 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ gitops_rights_name }}
+  name: {{ gitops_rights_name | to_json }}
   labels:
     {{ labels | to_nice_yaml(indent=2) | indent(4) | trim }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ gitops_rights_name }}
+  name: {{ gitops_rights_name | to_json }}
 subjects:
   - kind: ServiceAccount
-    name: {{ gitops_rights_controller }}
-    namespace: {{ gitops_argocd_namespace }}
+    name: {{ gitops_rights_controller | to_json }}
+    namespace: {{ gitops_argocd_namespace | to_json }}
 {% for ns in gitops_rights_namespaced | map(attribute='namespace') | unique %}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ gitops_rights_name }}
-  namespace: {{ ns }}
+  name: {{ gitops_rights_name | to_json }}
+  namespace: {{ ns | to_json }}
   labels:
     {{ labels | to_nice_yaml(indent=2) | indent(4) | trim }}
 rules:
 {% for rule in gitops_rights_namespaced | selectattr('namespace', 'equalto', ns) %}
-  - apiGroups: ["{{ rule.group }}"]
+  - apiGroups: [{{ rule.group | to_json }}]
     resources: {{ rule.resources | to_json }}
     verbs: {{ gitops_rights_verbs | to_json }}
 {% endfor %}
@@ -48,16 +48,16 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ gitops_rights_name }}
-  namespace: {{ ns }}
+  name: {{ gitops_rights_name | to_json }}
+  namespace: {{ ns | to_json }}
   labels:
     {{ labels | to_nice_yaml(indent=2) | indent(4) | trim }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ gitops_rights_name }}
+  name: {{ gitops_rights_name | to_json }}
 subjects:
   - kind: ServiceAccount
-    name: {{ gitops_rights_controller }}
-    namespace: {{ gitops_argocd_namespace }}
+    name: {{ gitops_rights_controller | to_json }}
+    namespace: {{ gitops_argocd_namespace | to_json }}
 {% endfor %}

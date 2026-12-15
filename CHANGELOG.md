@@ -6,6 +6,18 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 4 of the lsn-security review (edf9966..f923386, six must-fix). Role `gitops`: a variable that holds a verdict or an input of the checks
+  (`gitops_ns_squatted`, `gitops_rb_foreign`, `gitops_destinations_open`, `gitops_child_destinations`, `gitops_ns_created`, ...) given as an extra
+  variable or from an environment file is refused at the start of `apply`, and `make run` refuses an environment file with a key outside `socle_*`, `tofu_*`
+  and `openshift_install_*` (`scripts/refuse-env-keys.py`); a destination that is a pattern (`*`, `kube-*`, `openshift-?`) is refused before the prefix rule;
+  a name that was absent at the first check is created WITHOUT the marker, the answer must be `method: create` with a uid, and the marker is added by a
+  JSON patch that tests that uid on the server, so it can never land on an object that someone else made (checks 2 and 3 compare the uid too); the root may
+  render only Applications and AppProjects (a List is unwrapped, an ApplicationSet is refused) and each Application must be in an AppProject that the root
+  renders, never `default`; the read-back compares annotations, owner references and an operation that overrides the source; the way out for a namespace
+  of an earlier release is only the migration (the read-then-annotate option was removed). Role `tofu`: every identifier shape is redacted, resource ids
+  before account numbers. Role `check`: the script runs only if its sha256 is the reviewed one (version 7). Role `openshift_install`: the installer
+  directory is closed before the run too. The guard against outputs inside a Git work tree now also refuses a parent that holds a `.git`.
+
 - Role `gitops` (lsn-security, second review of 2026-12-14): the effect check of the role bindings judges exact names (a User `system:serviceaccount:<ns>:<name>` as
   that service account; a Group only the admin groups and `system:serviceaccounts:<its own namespace>`; a service account only of its namespace, `openshift-*`,
   `kube-*` and `lasuite-operator`; every other `system:*` refused). The checks right after the creation and right before the root fail closed (every namespace
