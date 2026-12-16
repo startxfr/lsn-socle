@@ -1792,3 +1792,26 @@
             test_names.index('Copy once the values that the checks and the writes share')
             < test_names.index('Check the namespaces before anything is written')
         quiet: true
+
+    # The inputs are judged again on the copies (MF7): a value that was a namespace of the suite when main.yml judged it, and is not when it is copied, stops
+    # the step before anything is checked or written. The value is given as an include parameter, which is rendered again where it is read.
+    - name: A copy that is not a namespace of the suite
+      block:
+        - name: Copy the values, with a namespace that changed
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.gitops
+            tasks_from: values_freeze.yml
+          vars:
+            gitops_secrets:
+              - name: lasuite-s3
+                namespace: "{{ 'kube-system' if test_probe_fact is defined else 'lasuite-a' }}"
+                env_file: /dev/null
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: a copy that is not a namespace of the suite was accepted
+      rescue:
+        - name: The second judgement refuses it, by its name rule
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('must be a namespace of the suite')
+            fail_msg: "{{ ansible_failed_result | to_json }}"
+            quiet: true
