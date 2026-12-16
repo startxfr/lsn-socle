@@ -3,10 +3,11 @@
 # names the account or the infrastructure removed. Expects tofu_applied (stdout_lines, stderr_lines); sets tofu_error_text. Nothing else of the
 # output is kept. What is removed, in this order (lsn-security, round 4 S2 and round 5 S3): an ARN (any case); an IAM unique id (AKIA, ASIA, AROA, AIDA,
 # AIPA, ANPA, ANVA, ASCA, AGPA, ABIA, ACCA, APKA); the encoded authorization message (any case); a resource id of any prefix of 1 to 10 letters (i-, vpc-,
-# lt-, snap-, tgw-, eipassoc-, sgr-, mrk-...), in lower or upper case hex of 8 to 32 digits, and the RDS id (db- and 26 capitals), BEFORE the account rule,
+# lt-, snap-, tgw-, eipassoc-, sgr-, mrk-...), in lower or upper case hex of 8 digits or more, and the RDS id (db- and 26 capitals), BEFORE the account rule,
 # so that a run of digits inside an id does not leave a partial id; a UUID (a KMS key); a run of 40 characters or more of the base64 alphabet, % included
-# (a session token), and three long segments joined by dots (a token in three parts); an account number of 11 digits or more, or in groups of 4 or 3
-# separated by a dash, a space or a dot; a hosted zone id.
+# (a session token), and three long segments joined by dots (a token in three parts); an account number of 11 digits or more, or in groups of 4 (up to
+# 16 digits) or 3
+# separated by a dash, a space, a dot, an underscore or a slash; a hosted zone id, in capitals or in lower case.
 # Over-redaction is accepted: a name such as release-20241105 reads as an id, and a bucket name of 40 characters or more as a token.
 # NOT redacted, on purpose or for lack of a rule: bucket names shorter than 40 characters, zone domain names, IAM user names, the cluster name,
 # names that carry the InfraID, IPv4 addresses and host names. They are not secrets, and the person reads them to find the cause.
@@ -15,16 +16,17 @@
     tofu_error_text: >-
       {{ ((tofu_applied.stdout_lines | default([]) + tofu_applied.stderr_lines | default([])) | select('match', '^Error:')
          | map('regex_replace', '(?i)arn:aws[^ ]*', '<arn>')
-         | map('regex_replace', '(?<![A-Za-z0-9])A(KI|SI|RO|ID|IP|NP|NV|SC|GP|BI|CC|PK)A[A-Z0-9]{16}', '<key-id>')
+         | map('regex_replace', 'A(KI|SI|RO|ID|IP|NP|NV|SC|GP|BI|CC|PK)A[A-Z0-9]{16}', '<key-id>')
          | map('regex_replace', '(?i)Encoded authorization failure message:.*$', 'Encoded authorization failure message: <removed>')
          | map('regex_replace', '\bdb-[A-Z0-9]{26}\b', '<id>')
-         | map('regex_replace', '\b[a-z]{1,10}-[0-9a-fA-F]{8,32}\b', '<id>')
+         | map('regex_replace', '\b[a-z]{1,10}-[0-9a-fA-F]{8,}\b', '<id>')
          | map('regex_replace', '\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b', '<uuid>')
          | map('regex_replace', '([A-Za-z0-9+/=_%-]{12,}[.]){2,}[A-Za-z0-9+/=_%-]{12,}', '<blob>')
          | map('regex_replace', '[A-Za-z0-9+/=_%-]{40,}', '<blob>')
-         | map('regex_replace', '\b[0-9]{4}[ .-][0-9]{4}[ .-][0-9]{4}\b', '<acct>')
-         | map('regex_replace', '\b[0-9]{3}[ .-][0-9]{3}[ .-][0-9]{3}[ .-][0-9]{3}\b', '<acct>')
+         | map('regex_replace', '\b[0-9]{4}([ ._/-][0-9]{4}){2,3}\b', '<acct>')
+         | map('regex_replace', '\b[0-9]{3}([ ._/-][0-9]{3}){3}\b', '<acct>')
          | map('regex_replace', '[0-9]{11,}', '<acct>')
          | map('regex_replace', '(?<![A-Za-z0-9])Z[0-9A-Z]{9,31}', '<zone>')
+         | map('regex_replace', '(?<![A-Za-z0-9])z[0-9]{3}[0-9A-Za-z]{6,28}', '<zone>')
          | map('truncate', 300) | list)[:5] | join(' | ') }}
   no_log: true

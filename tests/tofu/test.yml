@@ -214,6 +214,30 @@
           line: "Error: zone Z0123456789ABCDEFGH_x is not found"
           gone: ["Z0123456789ABCDEFGH"]
           kept: "<zone>"
+        - name: an account with underscores
+          line: "Error: account 1234_5678_9012 is not allowed"
+          gone: ["1234_5678"]
+          kept: "<acct>"
+        - name: an account with slashes
+          line: "Error: account 1234/5678/9012 is not allowed"
+          gone: ["1234/5678"]
+          kept: "<acct>"
+        - name: sixteen digits in four groups
+          line: "Error: card 1234 5678 9012 3456 is not allowed"
+          gone: ["3456", "1234 5678"]
+          kept: "<acct>"
+        - name: a hex id of more than 32 digits
+          line: "Error: key mrk-1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd is disabled"
+          gone: ["1234abcd1234"]
+          kept: "<id>"
+        - name: a key id after a letter
+          line: "{{ 'Error: user x' ~ 'AK' ~ 'IA' ~ 'ABCDEFGHIJKLMNOP' ~ ' denied' }}"
+          gone: ["AKIAABCDEFGH"]
+          kept: "<key-id>"
+        - name: a zone id in lower case
+          line: "Error: zone z0123456789abcdefgh is not found"
+          gone: ["z0123456789abcdefgh"]
+          kept: "<zone>"
         - {name: a bucket name stays in clear, line: "Error: bucket example-lsnsocle-test-docs is not empty", gone: [], kept: "example-lsnsocle-test-docs"}
       loop_control:
         loop_var: test_case
