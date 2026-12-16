@@ -1,0 +1,672 @@
+---
+# The run path (lsn-security, rounds 4 to 6: MF2, MF7, MF8, MF12, MF13, MF14, S1): what `make run` gives to Ansible, what the guard refuses, and the plugin that
+# the guard reads. Included by test.yml; every case runs the real script or playbook, in the image, through a command.
+- name: What the normaliser accepts and refuses
+  ansible.builtin.include_tasks: normalise-case.yml
+  loop:
+    - name: "a good file"
+      file: "socle_gitops: {argocd_chart_version: 0.0.0-test}\nsocle_d: 2026-12-15\nsocle_n: {a: [1, 2.5, true, null, x]}\n"
+      rc: 0
+      out: ""
+      json: {"socle_gitops": {"argocd_chart_version": "0.0.0-test"}, "socle_d": "2026-12-15", "socle_n": {"a": [1, 2.5, true, null, "x"]}, "socle_step": "plan"}
+    - name: "an empty file"
+      file: ""
+      rc: 0
+      json: {"socle_step": "plan"}
+    - name: "a template in a value"
+      file: !unsafe "socle_a: \"{{ lookup('pipe', 'id') }}\"\n"
+      rc: 1
+      msg: "template syntax"
+      secret: "lookup"
+    - name: "a template in a nested value"
+      file: !unsafe "socle_a: {b: [\"{{ x }}\"]}\n"
+      rc: 1
+      msg: "template syntax"
+    - name: "a template in a key"
+      file: !unsafe "socle_a:\n  \"{{ k }}\": 1\n"
+      rc: 1
+      msg: "template syntax"
+    - name: "a statement"
+      file: !unsafe "socle_a: \"{% if x %}y{% endif %}\"\n"
+      rc: 1
+      msg: "template syntax"
+    - name: "a comment"
+      file: !unsafe "socle_a: \"{# x #}\"\n"
+      rc: 1
+      msg: "template syntax"
+    - name: "escapes that decode to braces"
+      file: "socle_a: \"\\x7b\\x7bx}}\"\n"
+      rc: 1
+      msg: "template syntax"
+    - name: "an omap"
+      file: !unsafe "socle_a: !!omap [ {k: \"{{ lookup(1) }}\"} ]\n"
+      rc: 1
+      msg: "YAML tag"
+    - name: "pairs"
+      file: "socle_a: !!pairs [ [k, v] ]\n"
+      rc: 1
+      msg: "YAML tag"
+    - name: "a set"
+      file: "socle_a: !!set {x: null}\n"
+      rc: 1
+      msg: "YAML tag"
+    - name: "binary"
+      file: "socle_a: !!binary aGVsbG8=\n"
+      rc: 1
+      msg: "YAML tag"
+    - name: "a vault tag"
+      file: "socle_a: !vault x\n"
+      rc: 1
+      msg: "YAML tag"
+    - name: "a jinja2 header at the start"
+      file: "socle_a: \"#jinja2:variable_start_string:'[%', variable_end_string:'%]'\\n[% lookup(1) %]\"\n"
+      rc: 1
+      msg: "template syntax"
+    - name: "a jinja2 header in the middle"
+      file: "socle_a: \"x #JINJA2: y\"\n"
+      rc: 1
+      msg: "template syntax"
+    - name: "a carriage return"
+      file: "socle_a: \"a\\rb\"\n"
+      rc: 1
+      msg: "control"
+    - name: "a next line character"
+      file: "socle_a: \"a\\u0085b\"\n"
+      rc: 1
+      msg: "control"
+    - name: "a line separator"
+      file: "socle_a: \"a\\u2028b\"\n"
+      rc: 1
+      msg: "control"
+    - name: "a NUL"
+      file: "socle_a: \"a\\0b\"\n"
+      rc: 1
+      msg: "control"
+    - name: "a NaN"
+      file: "socle_a: .nan\n"
+      rc: 1
+      msg: "finite"
+    - name: "an infinity"
+      file: "socle_a: .inf\n"
+      rc: 1
+      msg: "finite"
+    - name: "an integer beyond 2^53"
+      file: "socle_a: 9007199254740993\n"
+      rc: 1
+      msg: "beyond"
+    - name: "an alias"
+      file: "socle_a: &x [1, 2]\nsocle_b: *x\n"
+      rc: 1
+      msg: "alias"
+    - name: "an alias bomb"
+      file: "a: &a [x, x]\nb: &b [*a, *a]\nc: &c [*b, *b]\nd: &d [*c, *c]\n"
+      rc: 1
+      msg: "alias"
+    - name: "keys that are not strings"
+      file: "1: x\n"
+      rc: 1
+      msg: "not a string"
+    - name: "a key given twice"
+      file: "socle_a: 1\nsocle_a: 2\n"
+      rc: 1
+      msg: "twice"
+    - name: "a key of a role"
+      file: "gitops_ns_squatted: []\n"
+      rc: 1
+      msg: "keys that are not socle_"
+      secret: "[]"
+    - name: "a role option that is no longer allowed in the file"
+      file: "tofu_destroy: false\n"
+      rc: 1
+      msg: "tofu_destroy"
+    - name: "a confirmation in the file"
+      file: "openshift_install_confirm_destroy: lsnsocle-c3\n"
+      rc: 1
+      msg: "openshift_install_confirm_destroy"
+    - name: "an internal of a role"
+      file: "openshift_install_on_path: true\n"
+      rc: 1
+      msg: "openshift_install_on_path"
+    - name: "a key with an exclamation mark"
+      file: "socle_a!: 1\n"
+      rc: 1
+      msg: "keys that are not socle_"
+    - name: "a key with a newline"
+      file: "\"socle_a\\n\": 1\n"
+      rc: 1
+      msg: "control"
+    - name: "several documents"
+      file: "socle_a: 1\n---\nsocle_b: 2\n"
+      rc: 2
+      msg: "several"
+    - name: "a list file"
+      file: "- a\n"
+      rc: 1
+      msg: "not a mapping"
+    - name: "a scalar file"
+      file: "plain\n"
+      rc: 1
+      msg: "not a mapping"
+    - name: "nested too deep"
+      file: "socle_a: [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]\n"
+      rc: 1
+      msg: "deeper"
+    - name: "no such file"
+      env_path: "/nonexistent/env.yml"
+      rc: 2
+      msg: "cannot be read"
+    - name: "an environment path with a quote"
+      env_path: "/tmp/a\"b.yml"
+      rc: 1
+      msg: "path"
+    - name: "an environment path with .."
+      env_path: "/tmp/../etc/x.yml"
+      rc: 1
+      msg: "path"
+    - name: "a step"
+      step: "gitops-render"
+      rc: 0
+      json: {"socle_a": 1, "socle_step": "gitops-render"}
+    - name: "a step that closes the quote of a recipe"
+      step: "install\" -e \"{\\\"guard_foreign\\\":[],\\\"openshift_install_on_path\\\":\\\"/x\\\"}"
+      rc: 1
+      msg: "STEP"
+    - name: "a step with a space"
+      step: "a b"
+      rc: 1
+      msg: "STEP"
+    - name: "an empty step"
+      step: ""
+      rc: 1
+      msg: "STEP"
+    - name: "a step in capitals"
+      step: "PLAN"
+      rc: 1
+      msg: "STEP"
+    - name: "a step of 41 characters"
+      step: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      rc: 1
+      msg: "STEP"
+    - name: "a sha of 64 hex digits"
+      sha: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      rc: 0
+      json: {"socle_a": 1, "socle_step": "plan", "tofu_apply_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+    - name: "a sha that is a template"
+      sha: !unsafe "{{ tofu_saved_plan.stat.checksum | default('0' * 64) }}"
+      rc: 1
+      msg: "SHA"
+    - name: "a sha of 63 digits"
+      sha: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde"
+      rc: 1
+      msg: "SHA"
+    - name: "a sha in capitals"
+      sha: "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"
+      rc: 1
+      msg: "SHA"
+    - name: "a kubeconfig path"
+      kube: "/home/x/k.yaml"
+      rc: 0
+      json: {"socle_a": 1, "socle_step": "plan", "socle_kubeconfig": "/home/x/k.yaml"}
+      out: "KUBECONFIG /home/x/k.yaml"
+    - name: "a kubeconfig path with .."
+      kube: "../x"
+      rc: 1
+      msg: "path"
+    - name: "a kubeconfig path with a space"
+      kube: "a b"
+      rc: 1
+      msg: "path"
+    - name: "a kubeconfig path with a quote"
+      kube: "a'b"
+      rc: 1
+      msg: "path"
+    - name: "EXTRA, check"
+      extra: "--check"
+      rc: 0
+      out: "FLAG --check"
+    - name: "EXTRA, check and diff"
+      extra: "--check --diff"
+      rc: 0
+      out: "FLAG --check\nFLAG --diff"
+    - name: "EXTRA, the address of the port 25 test"
+      extra: "-e socle_test_source_cidr=203.0.113.9/32"
+      rc: 0
+      json: {"socle_a": 1, "socle_step": "plan", "socle_test_source_cidr": "203.0.113.9/32"}
+    - name: "EXTRA, the confirmations of an unlock"
+      extra: "-e tofu_unlock_id=abc -e tofu_unlock_confirm=abc"
+      rc: 0
+      json: {"socle_a": 1, "socle_step": "plan", "tofu_unlock_id": "abc", "tofu_unlock_confirm": "abc"}
+    - name: "EXTRA, the confirmation of a destroy"
+      extra: "-e openshift_install_confirm_destroy=lsnsocle-c3"
+      rc: 0
+      json: {"socle_a": 1, "socle_step": "plan", "openshift_install_confirm_destroy": "lsnsocle-c3"}
+    - name: "EXTRA, a value that starts with a flag does not set the flag"
+      extra: "-e socle_note=--check"
+      rc: 0
+      out: ""
+      json: {"socle_a": 1, "socle_step": "plan", "socle_note": "--check"}
+    - name: "EXTRA, a variable of a role"
+      extra: "-e gitops_argocd_namespace=x"
+      rc: 1
+      msg: "gitops_argocd_namespace"
+    - name: "EXTRA, an internal of a role"
+      extra: "-e openshift_install_on_path=true"
+      rc: 1
+      msg: "openshift_install_on_path"
+    - name: "EXTRA, a guard variable"
+      extra: "-e guard_foreign=x"
+      rc: 1
+      msg: "guard_foreign"
+    - name: "EXTRA, a destroy option of tofu"
+      extra: "-e tofu_destroy=true"
+      rc: 1
+      msg: "tofu_destroy"
+    - name: "EXTRA, an escape that parse_kv decodes"
+      extra: "-e socle_a=\\x7b\\x7blookup"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, an escaped space that splits a key"
+      extra: "-e socle_a=1\\ tofu_x_internal=1\\ guard_foreign="
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, a quote"
+      extra: "-e socle_a='x'"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, a double quote"
+      extra: "-e socle_a=\"x\""
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, a dollar"
+      extra: "-e socle_a=${IFS}"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, a command substitution"
+      extra: "-e socle_a=$(id)"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, a backtick"
+      extra: "-e socle_a=`id`"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, a semicolon"
+      extra: "--check; id"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, a pipe"
+      extra: "--check | id"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, an ampersand"
+      extra: "--check & id"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, a redirection"
+      extra: "--check > /tmp/x"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, a star"
+      extra: "-e socle_a=*"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, braces"
+      extra: "-e socle_a={x}"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, a newline"
+      extra: "--check\n--diff"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, two spaces"
+      extra: "--check  --diff"
+      rc: 1
+      msg: "EXTRA holds a character"
+    - name: "EXTRA, a skipped tag"
+      extra: "--skip-tags guard"
+      rc: 1
+      msg: "EXTRA accepts"
+    - name: "EXTRA, a tag"
+      extra: "-t x"
+      rc: 1
+      msg: "EXTRA accepts"
+    - name: "EXTRA, a start at a task"
+      extra: "--start-at-task x"
+      rc: 1
+      msg: "EXTRA accepts"
+    - name: "EXTRA, a file of extra variables"
+      extra: "-e @/tmp/x.yml"
+      rc: 1
+      msg: "-e"
+    - name: "EXTRA, an empty value"
+      extra: "-e socle_a="
+      rc: 1
+      msg: "value"
+    - name: "EXTRA, two equal signs"
+      extra: "-e socle_a=b=c"
+      rc: 1
+      msg: "one ="
+    - name: "EXTRA, a key given twice"
+      extra: "-e socle_a=1 -e socle_a=2"
+      rc: 1
+      msg: "twice"
+    - name: "EXTRA, a pair that is not KEY=VALUE"
+      extra: "-e socle_a"
+      rc: 1
+      msg: "one ="
+  loop_control:
+    loop_var: test_case
+    label: "{{ test_case.name }}"
+
+- name: The places of the make run cases
+  ansible.builtin.set_fact:
+    test_mk_env:
+      HOME: "{{ lookup('ansible.builtin.env', 'HOME') }}"
+      PYTHON: "{{ ansible_playbook_python }}"
+      NAVIGATOR: "{{ test_out }}/mk/stub.sh"
+      STUB_OUT: "{{ test_out }}/mk/argv"
+      RUN_PLAYBOOK: gitops
+      RUN_ENV: "{{ test_out }}/mk/env.yml"
+      RUN_STEP: render
+      RUN_EE_IMAGE: localhost/lsn-socle-ee:dev
+      OUTPUT_ROOT: "{{ test_out }}/mk/out"
+      CACHE_ROOT: "{{ test_out }}/mk/cache"
+      AWS_DIR: "{{ test_out }}/mk/aws"
+      AWS_SSO_CACHE: "{{ test_out }}/mk/sso"
+      SECRETS_DIR: "{{ test_out }}/mk/secrets"
+
+- name: What make-run.sh does with the same payloads, with a stub in place of the navigator
+  ansible.builtin.include_tasks: make-run-case.yml
+  loop:
+    - name: "a run"
+      env:
+        RUN_PLAYBOOK: "gitops"
+        RUN_STEP: "render"
+      rc: 0
+      called: true
+      argv_has: ["startx.lasuite_socle.gitops"]
+      argv_not: ["--check"]
+    - name: "a run with a flag and a pair"
+      env:
+        RUN_PLAYBOOK: "gitops"
+        RUN_STEP: "render"
+        RUN_EXTRA: "--check -e socle_k=v"
+      rc: 0
+      called: true
+      argv_has: ["--check"]
+    - name: "a playbook that is not one"
+      env:
+        RUN_PLAYBOOK: "nothing"
+      rc: 2
+      called: false
+      msg: "no playbook"
+    - name: "a playbook with an extra word"
+      env:
+        RUN_PLAYBOOK: "gitops -e x"
+      rc: 2
+      called: false
+      msg: "PLAYBOOK"
+    - name: "a playbook that climbs"
+      env:
+        RUN_PLAYBOOK: "../tests/x"
+      rc: 2
+      called: false
+      msg: "PLAYBOOK"
+    - name: "a step that closes a quote"
+      env:
+        RUN_STEP: "install\" -e \"{\\\"guard_foreign\\\":[],\\\"openshift_install_on_path\\\":\\\"/x\\\"}"
+      rc: 1
+      called: false
+      msg: "STEP"
+    - name: "a sha with a template"
+      env:
+        RUN_SHA: !unsafe "{{ tofu_saved_plan.stat.checksum | default('0' * 64) }}"
+      rc: 1
+      called: false
+      msg: "SHA"
+    - name: "an EXTRA that expands later"
+      env:
+        RUN_EXTRA: "--check ${IFS}-t${IFS}x"
+      rc: 1
+      called: false
+      msg: "EXTRA"
+    - name: "an EXTRA that skips the guard"
+      env:
+        RUN_EXTRA: "--skip-tags guard"
+      rc: 1
+      called: false
+      msg: "EXTRA"
+    - name: "an EXTRA that starts at a task"
+      env:
+        RUN_EXTRA: "--start-at-task x"
+      rc: 1
+      called: false
+      msg: "EXTRA"
+    - name: "a kubeconfig path with .."
+      env:
+        RUN_KUBECONFIG_FILE: "../x"
+      rc: 1
+      called: false
+      msg: "path"
+    - name: "an image with a space"
+      env:
+        RUN_EE_IMAGE: "x y"
+      rc: 2
+      called: false
+      msg: "EE_IMAGE"
+    - name: "an image with a quote"
+      env:
+        RUN_EE_IMAGE: "x\"y"
+      rc: 2
+      called: false
+      msg: "EE_IMAGE"
+    - name: "an environment file that does not exist"
+      env:
+        RUN_ENV: "/nonexistent/e.yml"
+      rc: 2
+      called: false
+      msg: "cannot be read"
+    - name: "an output directory with a quote"
+      env:
+        OUTPUT_ROOT: "/tmp/a\"b"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT"
+    - name: "no AWS config"
+      env:
+        AWS_DIR: "/nonexistent/aws"
+      rc: 2
+      called: false
+      msg: "No AWS config"
+  loop_control:
+    loop_var: test_case
+    label: "{{ test_case.name }}"
+
+# The recipe of make run is one line that calls the script: no -e, and no make variable of the person is pasted into it (MF14).
+- name: Read the Makefile
+  ansible.builtin.set_fact:
+    test_makefile: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../Makefile') }}"
+
+- name: The recipe of run holds no user text and no extra variable
+  vars:
+    test_run_block: "{{ test_makefile | regex_search('(?s)\\.PHONY: run\\nrun:.*?\\n\\n') }}"
+    test_run_lines: "{{ test_run_block.split('\n') | select('match', '^\\t') | list }}"
+  ansible.builtin.assert:
+    that:
+      - test_run_lines == ['\t@sh scripts/make-run.sh']
+      - test_makefile is search('unexport PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE')
+      - test_makefile is search('export RUN_STEP := [$][(]value STEP[)]')
+      - test_makefile is search('export RUN_EXTRA := [$][(]value EXTRA[)]')
+      - test_makefile is search('export RUN_SHA := [$][(]value SHA[)]')
+      - test_makefile is search('export RUN_KUBECONFIG_FILE := [$][(]value KUBECONFIG_FILE[)]')
+      - test_makefile is search('export RUN_ENV := [$][(]value ENV[)]')
+      - test_makefile is search('export RUN_PLAYBOOK := [$][(]value PLAYBOOK[)]')
+    fail_msg: "{{ test_run_lines | to_json }}"
+    quiet: true
+
+- name: The script of make run has no -e other than the one file, and no make text
+  vars:
+    test_script_text: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../scripts/make-run.sh') }}"
+    test_dash_e: "{{ test_script_text.split('\n') | select('search', '(^|[ ])-e[ ]') | reject('match', '^#') | list }}"
+  ansible.builtin.assert:
+    that:
+      - test_dash_e | length == 1
+      - test_dash_e[0] is search('-e "@[$]VARS_JSON"')
+      - test_script_text is not search('[$][(](STEP|SHA|EXTRA|KUBECONFIG_FILE|ENV|PLAYBOOK|EE_IMAGE)[)]')
+    fail_msg: "{{ test_dash_e | to_json }}"
+    quiet: true
+
+# The guard, run first by every playbook, takes no variable and judges every role (MF13). Through ansible-playbook -e, as a direct run would.
+- name: The guard refuses the names that a role sets itself, and its own
+  ansible.builtin.command:
+    argv:
+      - ansible-playbook
+      - "{{ playbook_dir }}/guard-probe.yml"
+      - -e
+      - "{{ test_case.extra | to_json }}"
+  loop:
+    - {name: control, extra: {}, rc: 0}
+    - {name: an option of a role, extra: {"tofu_unlock_id": "x", "openshift_install_confirm_destroy": "c"}, rc: 0}
+    - {name: a socle variable, extra: {"socle_a": 1}, rc: 0}
+    - {name: guard_foreign, extra: {"guard_foreign": []}, rc: 2}
+    - {name: guard_roles, extra: {"guard_roles": []}, rc: 2}
+    - {name: guard_options, extra: {"guard_options": []}, rc: 2}
+    - {name: guard_spec_text, extra: {"guard_spec_text": ""}, rc: 2}
+    - {name: another guard variable, extra: {"guard_x": 1}, rc: 2}
+    - {name: openshift_install_on_path, extra: {"openshift_install_on_path": true}, rc: 2}
+    - {name: openshift_install_sha256, extra: {"openshift_install_sha256": "x"}, rc: 2}
+    - {name: openshift_install_base_url, extra: {"openshift_install_base_url": "https://x.example.invalid"}, rc: 2}
+    - {name: tofu_plan_file, extra: {"tofu_plan_file": "/x"}, rc: 2}
+    - {name: tofu_root_dir, extra: {"tofu_root_dir": "/x"}, rc: 2}
+    - {name: gitops_ns_squatted, extra: {"gitops_ns_squatted": []}, rc: 2}
+    - {name: the rights of the controller, extra: {"gitops_rights_cluster": []}, rc: 2}
+    - {name: the verified chart, extra: {"gitops_verified_chart": "/x"}, rc: 2}
+    - {name: the output path, extra: {"gitops_output_path": "/x"}, rc: 2}
+    - {name: a variable of check, extra: {"check_apps_all": {}}, rc: 2}
+    - {name: a variable of lb_test, extra: {"lb_test_x": 1}, rc: 2}
+    - {name: a variable of teardown_check, extra: {"teardown_check_x": 1}, rc: 2}
+  loop_control:
+    loop_var: test_case
+    label: "{{ test_case.name }}"
+  register: test_guard
+  failed_when: false
+  changed_when: false
+
+- name: The probe refuses with the names, and nothing else
+  ansible.builtin.assert:
+    that:
+      - test_guard.results | map(attribute='rc') | list == test_guard.results | map(attribute='test_case.rc') | list
+      - >-
+        test_guard.results | selectattr('test_case.rc', 'equalto', 2) | rejectattr('stdout', 'search', 'set from outside')
+        | rejectattr('stderr', 'search', 'set from outside') | list == []
+    fail_msg: "{{ test_guard.results | map(attribute='rc') | list | to_json }}"
+    quiet: true
+
+- name: The real playbooks start with the guard
+  ansible.builtin.command:
+    argv:
+      - ansible-playbook
+      - "startx.lasuite_socle.{{ test_case.playbook }}"
+      - -e
+      - "@{{ test_out }}/internals-env.yml"
+      - -e
+      - "{{ test_case.extra | to_json }}"
+  loop:
+    - {playbook: aws_ipi, extra: {socle_step: install-config, openshift_install_on_path: true}}
+    - {playbook: aws_ipi, extra: {socle_step: install-config, guard_foreign: []}}
+    - {playbook: tofu, extra: {socle_step: plan, tofu_plan_file: /x}}
+    - {playbook: gitops, extra: {socle_step: render, gitops_output_path: /x}}
+    - {playbook: check, extra: {socle_step: cluster, check_apps_all: {}}}
+    - {playbook: state_bucket, extra: {socle_step: plan, tofu_root_dir: /x}}
+    - {playbook: dns_zone, extra: {socle_step: plan, tofu_root_dir: /x}}
+  loop_control:
+    loop_var: test_case
+    label: "{{ test_case.playbook }}: {{ test_case.extra | dict2items | map(attribute='key') | list | join(' ') }}"
+  register: test_playbooks
+  failed_when: false
+  changed_when: false
+
+- name: Each of them stops at the guard
+  ansible.builtin.assert:
+    that:
+      - test_playbooks.results | map(attribute='rc') | unique | list == [2]
+      - >-
+        test_playbooks.results | rejectattr('stdout', 'search', 'set from outside')
+        | rejectattr('stderr', 'search', 'set from outside') | list == []
+    fail_msg: "{{ test_playbooks.results | map(attribute='rc') | list | to_json }}"
+    quiet: true
+
+# The plugin the guard reads (MF13): every role, the options as declared, the prefixes, no term, the guard role excluded.
+- name: The options and the prefixes of the roles
+  ansible.builtin.set_fact:
+    test_options: "{{ query('startx.lasuite_socle.role_options') }}"
+    test_prefixes: "{{ query('startx.lasuite_socle.role_options', prefixes=true) }}"
+
+- name: They are what the argument specs declare
+  ansible.builtin.assert:
+    that:
+      - test_prefixes == ['check_', 'gitops_', 'lb_test_', 'openshift_install_', 'teardown_check_', 'tofu_']
+      - "'tofu_unlock_id' in test_options and 'gitops_action' in test_options and 'check_scope' in test_options"
+      - "'gitops_rights_cluster' not in test_options and 'openshift_install_on_path' not in test_options and 'tofu_plan_file' not in test_options"
+      - test_options | select('match', '^guard_') | list == []
+      - test_options == test_options | sort | unique | list
+    quiet: true
+
+- name: A term is refused
+  block:
+    - name: Ask for a path
+      ansible.builtin.set_fact:
+        test_refused_term: "{{ query('startx.lasuite_socle.role_options', '/etc') }}"
+    - name: Not reached
+      ansible.builtin.fail:
+        msg: a term was accepted
+  rescue:
+    - name: The plugin says that it takes none
+      ansible.builtin.assert:
+        that: ansible_failed_result.msg is search('takes no term')
+        quiet: true
+
+# The refusals of the action apply, through the real playbook (apply copies its values once: the facts must not reach the other cases of the play).
+- name: Environment files of two refusals of apply
+  ansible.builtin.copy:
+    dest: "{{ test_out }}/apply-{{ item.name }}.yml"
+    mode: "0600"
+    content: |
+      socle_cluster_name: lsnsocle-test
+      socle_output_dir: {{ test_out }}/apply-out
+      socle_dns: {base_domain: socle.example.invalid}
+      socle_aws: {region: eu-north-1}
+      socle_suite_s3: {sets: {suite: {bucket_prefix: example-lsnsocle-test}}}
+      {{ item.line }}
+  loop:
+    - {name: okd, line: "socle_openshift: {distribution: okd}\nsocle_gitops: {argocd_chart_version: 0.0.0-test, suiteplatform: {name: dev}}"}
+    - {name: unpinned, line: "socle_gitops: {argocd_chart_version: 0.0.0-test, root_chart_version: '', suiteplatform: {name: dev}}"}
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Apply on OKD, and apply without a pinned root chart
+  ansible.builtin.command:
+    argv:
+      - ansible-playbook
+      - startx.lasuite_socle.gitops
+      - -e
+      - "@{{ test_out }}/apply-{{ test_case.name }}.yml"
+      - -e
+      - "{\"socle_step\": \"apply\"}"
+  loop:
+    - {name: okd, msg: Day 2 on OKD is not supported yet}
+    - {name: unpinned, msg: pinned chart versions}
+  loop_control:
+    loop_var: test_case
+    label: "{{ test_case.name }}"
+  register: test_apply_refused
+  failed_when: false
+  changed_when: false
+
+- name: Both are refused with their reason
+  ansible.builtin.assert:
+    that:
+      - test_apply_refused.results | map(attribute='rc') | unique | list == [2]
+      - (test_apply_refused.results[0].stdout ~ test_apply_refused.results[0].stderr) is search('Day 2 on OKD is not supported yet')
+      - (test_apply_refused.results[1].stdout ~ test_apply_refused.results[1].stderr) is search('pinned chart versions')
+    fail_msg: "{{ test_apply_refused.results | map(attribute='rc') | list | to_json }}"
+    quiet: true

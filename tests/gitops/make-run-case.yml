@@ -1,0 +1,68 @@
+---
+# One case of scripts/make-run.sh with a stub in place of ansible-navigator (lsn-security, round 6, MF14): the stub writes its argument vector to a file and
+# copies the file of extra variables it was given. test_case.env are RUN_* variables, test_case.rc the exit code, test_case.called whether the stub must run.
+- name: "Reset: {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/mk"
+    state: absent
+
+- name: "Make the places: {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/mk/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: [out, cache, aws]
+
+- name: "The stub, the AWS config and an environment file: {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "{{ test_out }}/mk/{{ item.name }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - name: stub.sh
+      mode: "0755"
+      content: |
+        #!/bin/sh
+        printf '%s\n' "$@" > "$STUB_OUT"
+        for a in "$@"; do case "$a" in @*) cp "${a#@}" "$STUB_OUT.vars" ;; esac; done
+    - {name: aws/config, mode: "0600", content: "[default]\nregion = eu-north-1\n"}
+    - {name: env.yml, mode: "0600", content: "socle_cluster_name: lsnsocle-test\nsocle_gitops: {suiteplatform: {name: dev}}\n"}
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: "Run make-run.sh: {{ test_case.name }}"
+  ansible.builtin.command:
+    argv: [sh, scripts/make-run.sh]
+    chdir: "{{ playbook_dir }}/../.."
+  environment: "{{ test_mk_env | combine(test_case.env | default({})) }}"
+  register: test_mk
+  failed_when: false
+  changed_when: false
+
+- name: "What the stub saw: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/mk/argv"
+  register: test_argv
+
+- name: "What is left in the cache: {{ test_case.name }}"
+  ansible.builtin.find:
+    paths: "{{ test_out }}/mk/cache"
+    patterns: "run.*"
+    file_type: directory
+  register: test_left
+
+- name: "As expected: {{ test_case.name }}"
+  vars:
+    test_argv_text: "{{ lookup('ansible.builtin.file', test_out ~ '/mk/argv') if test_argv.stat.exists else '' }}"
+  ansible.builtin.assert:
+    that:
+      - test_mk.rc == test_case.rc
+      - test_argv.stat.exists == test_case.called
+      - test_left.matched == 0
+      - test_case.msg is not defined or test_mk.stderr is search(test_case.msg)
+      - not test_case.called or test_argv_text.split('\n') | select('equalto', '-e') | list | length == 1
+      - not test_case.called or test_argv_text.split('\n') | select('match', '^@') | list | length == 1
+      - test_case.argv_has is not defined or test_case.argv_has | difference(test_argv_text.split('\n')) | length == 0
+      - test_case.argv_not is not defined or test_case.argv_not | intersect(test_argv_text.split('\n')) | length == 0
+    fail_msg: "{{ test_case.name }}: rc {{ test_mk.rc }}, called {{ test_argv.stat.exists }}, left {{ test_left.matched }}: {{ test_mk.stderr }}"
+    quiet: true

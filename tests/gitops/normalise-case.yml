@@ -1,0 +1,52 @@
+---
+# One case of scripts/normalise-run.py (lsn-security, rounds 5 and 6: MF7, MF8, MF12, MF14, S1). test_case.file is the environment file, test_case.step, sha,
+# extra and kube the arguments of make run, test_case.rc the exit code, test_case.msg what the refusal names, test_case.secret a text that must never be
+# printed,
+# test_case.json the exact content of the file of extra variables, test_case.out the exact stdout (the validated flags).
+- name: "Reset: {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/run"
+    state: absent
+
+- name: "Directory: {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/run"
+    state: directory
+    mode: "0700"
+
+- name: "Environment file: {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "{{ test_case.file | default('socle_a: 1\n') }}"
+    dest: "{{ test_out }}/run/env.yml"
+    mode: "0600"
+
+- name: "Normalise: {{ test_case.name }}"
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../../scripts/normalise-run.py", --out, "{{ test_out }}/run/vars.json"]
+  environment:
+    HOME: "{{ lookup('ansible.builtin.env', 'HOME') }}"
+    RUN_ENV: "{{ test_case.env_path | default(test_out ~ '/run/env.yml') }}"
+    RUN_STEP: "{{ test_case.step | default('plan') }}"
+    RUN_SHA: "{{ test_case.sha | default('') }}"
+    RUN_EXTRA: "{{ test_case.extra | default('') }}"
+    RUN_KUBECONFIG_FILE: "{{ test_case.kube | default('') }}"
+  register: test_norm
+  failed_when: false
+  changed_when: false
+
+- name: "The file of extra variables: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/run/vars.json"
+  register: test_vars
+
+- name: "As expected: {{ test_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - test_norm.rc == test_case.rc
+      - (test_vars.stat.exists | bool) == (test_case.rc == 0)
+      - test_case.msg is not defined or test_norm.stderr is search(test_case.msg)
+      - test_case.secret is not defined or test_case.secret not in (test_norm.stderr ~ test_norm.stdout)
+      - test_case.out is not defined or test_norm.stdout == test_case.out
+      - test_case.json is not defined or (lookup('ansible.builtin.file', test_out ~ '/run/vars.json') | from_json) == test_case.json
+    fail_msg: "{{ test_case.name }}: rc {{ test_norm.rc }}, file {{ test_vars.stat.exists }}: {{ test_norm.stderr }}"
+    quiet: true

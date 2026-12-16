@@ -1,19 +1,21 @@
 ---
-# At the start of a playbook, before any role has set a fact: a variable <role>_* that is not an option of the role comes from outside (an
-# extra variable, a play variable, the inventory). The options are the keys of meta/argument_specs.yml of the role, read next to this role.
+# At the start of a playbook, before any role has set a fact: a variable <role>_* that is not an option of the role comes from outside (an extra variable, a
+# play variable, the inventory) and is refused (lsn-security, rounds 5 and 6, MF8, MF13). Nothing here is a name that a person could override: no task variable,
+# no loop, no input, no list of roles. The options and the prefixes come from the lookup plugin role_options, which reads roles/*/meta/argument_specs.yml of the
+# whole collection, so every playbook judges every role and a new role is covered without an edit. The role guard itself has no variable at all.
+# Not covered, and said: the names ansible_* (the implicit localhost sets some of them itself), the options of a role given on purpose, and a template inside a
+# socle_* value (reading it here would render it): `make run` is the checked path, it writes the one file of extra variables itself (scripts/normalise-run.py).
 - name: Refuse a variable of a role that the role does not declare as an option
   ansible.builtin.assert:
-    that: guard_foreign | length == 0
+    that:
+      - query('ansible.builtin.varnames', '^guard_') | length == 0
+      - >-
+        query('ansible.builtin.varnames', '^(' ~ (query('startx.lasuite_socle.role_options', prefixes=true) | join('|')) ~ ')')
+        | difference(query('startx.lasuite_socle.role_options')) | length == 0
     fail_msg: >-
-      A variable of the role {{ guard_role }} was set from outside and is not an option of the role (an environment file, -e or a play):
-      {{ guard_foreign | join(', ') }}. Remove it: the roles compute these themselves, and giving one can skip a check or a verification.
+      A variable of a role was set from outside and is not an option of that role (an environment file, -e or a play): {{
+      (query('ansible.builtin.varnames', '^guard_')
+       + (query('ansible.builtin.varnames', '^(' ~ (query('startx.lasuite_socle.role_options', prefixes=true) | join('|')) ~ ')')
+          | difference(query('startx.lasuite_socle.role_options')))) | sort | join(', ') }}.
+      Remove it: the roles compute these themselves, and giving one can skip a check or a verification.
     quiet: true
-  vars:
-    guard_spec_text: "{{ lookup('ansible.builtin.file', role_path ~ '/../' ~ guard_role ~ '/meta/argument_specs.yml', errors='ignore') | default('', true) }}"
-    guard_options: >-
-      {{ ((guard_spec_text | from_yaml).argument_specs.main.options | list) if guard_spec_text | length > 0 else [] }}
-    guard_foreign: "{{ query('ansible.builtin.varnames', '^' ~ guard_role ~ '_') | difference(guard_options) | sort | list }}"
-  loop: "{{ guard_roles }}"
-  loop_control:
-    loop_var: guard_role
-    label: "{{ guard_role }}"

@@ -14,9 +14,13 @@
 #   destroy-plan, destroy-apply   remove the OpenTofu resources of the run
 #   teardown-check        read-only: nothing of the cluster left, the environment zone and its delegation intact
 #   tofu-state-list, tofu-unlock   the OpenTofu state of the run: list it, or remove a stale lock
-#                         (-e tofu_unlock_id=<id> -e tofu_unlock_confirm=<id>)
+#                         (EXTRA='-e tofu_unlock_id=<id> -e tofu_unlock_confirm=<id>')
 #
-#   ansible-playbook startx.lasuite_socle.aws_ipi -e @<environment>.yml -e socle_step=plan
+#   make run PLAYBOOK=aws_ipi ENV=<environment>.yml STEP=plan
+#
+# `make run` is the only supported and checked path: it judges the environment file and the arguments, and gives Ansible one file of extra variables that it
+# wrote itself (scripts/normalise-run.py). A direct `ansible-playbook -e` gets the guard of this playbook and nothing else: templates in its extra variables
+# are NOT checked.
 - name: OpenShift IPI on AWS
   hosts: localhost
   connection: local
@@ -46,8 +50,6 @@
     - name: Refuse a variable of a role that the role does not declare
       ansible.builtin.include_role:
         name: startx.lasuite_socle.guard
-      vars:
-        guard_roles: [tofu, openshift_install, gitops, check, lb_test, teardown_check]
     - name: Check the step and the environment file
       ansible.builtin.assert:
         that:

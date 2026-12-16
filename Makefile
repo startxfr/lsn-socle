@@ -52,8 +52,6 @@ SHA      ?=
 EXTRA    ?=
 # The kubeconfig of a cluster that aws_ipi did not install (gitops, check): mounted read-only, passed as socle_kubeconfig.
 KUBECONFIG_FILE ?=
-ENV_FILE  = $(abspath $(patsubst ~%,$(HOME)%,$(ENV)))
-KUBECONFIG_ABS = $(abspath $(patsubst ~%,$(HOME)%,$(KUBECONFIG_FILE)))
 
 .DEFAULT_GOAL := help
 
@@ -144,43 +142,23 @@ ee-aws-profile: # used by ee-check: the fake profile must be found by its file v
 	   echo "AWS profile mounts: ok (the lab config by AWS_CONFIG_FILE, the SSO cache at /root/.aws/sso/cache, nothing else of ~/.aws)"' \
 	  || { echo "AWS profile mounts: the fake profile or the SSO cache is not seen inside the EE as expected" >&2; exit 1; }
 
+# What a person gives to make run is exported RAW, as RUN_* (the function value does not expand it: a `$(shell ...)` typed in a value stays text), and the
+# names that make would export itself are not exported. scripts/make-run.sh judges each one and builds the command: no value of these variables is ever
+# pasted into a recipe line (lsn-security, round 6, MF14). A static test of tests/gitops greps this recipe for that.
+unexport PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE
+export RUN_PLAYBOOK := $(value PLAYBOOK)
+export RUN_ENV := $(value ENV)
+export RUN_STEP := $(value STEP)
+export RUN_SHA := $(value SHA)
+export RUN_EXTRA := $(value EXTRA)
+export RUN_KUBECONFIG_FILE := $(value KUBECONFIG_FILE)
+# EE_IMAGE has a default that is an expression: raw only when the person gave it.
+export RUN_EE_IMAGE := $(if $(filter command% environment%,$(origin EE_IMAGE)),$(value EE_IMAGE),$(EE_IMAGE))
+export OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE NAVIGATOR
+
 .PHONY: run
 run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|tofu> ENV=<file> STEP=<step> [SHA=<sha256>]
-	@if [ -z "$(PLAYBOOK)" ] || [ -z "$(ENV)" ] || [ -z "$(STEP)" ]; then \
-	  echo "usage: make run PLAYBOOK=<playbook> ENV=<environment file> STEP=<step> [SHA=<plan sha256>] [EXTRA='-e k=v']" >&2; exit 2; fi
-	@test -f "$(ENV_FILE)" || { echo "no environment file $(ENV_FILE)" >&2; exit 2; }
-	@# The file is loaded as extra vars, which beat every fact a role sets: only socle_* (and the tofu_* and openshift_install_* options) may be keys.
-	python3 scripts/refuse-env-keys.py "$(ENV_FILE)"
-	@# EXTRA is given as extra vars too (-e): the same rule, and no template in a value. make exports it, so quoting cannot break the check.
-	python3 scripts/refuse-env-keys.py --extra-env
-	@# First line of ADR-0004: on the host, where the Git repositories are visible; the roles check again.
-	sh roles/tofu/files/refuse-git-path.sh "$(OUTPUT_ROOT)"
-	@test -f "$(AWS_DIR)/config" || { \
-	  echo "No AWS config for the lab at $(AWS_DIR)/config. The execution environment sees only that directory, never the whole ~/.aws." >&2; \
-	  echo "Create it with the profile of the lab only: see docs/user-guide/first-run-aws-ipi.md, 'The AWS profile of the lab'." >&2; exit 2; }
-	@# Fail early on missing or expired AWS credentials (an SSO token cannot be refreshed through a
-	@# read-only mount). A read-only call, on the host, skipped in check mode. Without AWS_PROFILE the
-	@# default credentials would be used silently: say it, so the person sees which account runs.
-	@if [ -z "$$AWS_PROFILE" ]; then \
-	  echo "warning: AWS_PROFILE is not set: an AWS call of this step uses the [default] profile of $(AWS_DIR)/config." >&2; \
-	elif ! printf '%s' "$(EXTRA)" | grep -q -- '--check'; then \
-	  acct=$$(AWS_CONFIG_FILE="$(AWS_DIR)/config" AWS_SHARED_CREDENTIALS_FILE="$(AWS_DIR)/credentials" \
-	    aws sts get-caller-identity --query Account --output text 2>/dev/null) || { \
-	    echo "AWS profile '$$AWS_PROFILE' has no valid credentials in $(AWS_DIR)." >&2; \
-	    echo "For an SSO profile, run first: AWS_CONFIG_FILE=$(AWS_DIR)/config aws sso login --profile $$AWS_PROFILE" >&2; exit 2; }; \
-	  echo "AWS profile $$AWS_PROFILE, account $$acct"; fi
-	mkdir -p "$(OUTPUT_ROOT)" "$(CACHE_ROOT)"
-	$(NAVIGATOR_BASE) $(COLLECTION_NS).$(COLLECTION_NAME).$(PLAYBOOK) \
-	  --eev "$(ENV_FILE):$(ENV_FILE):ro" \
-	  --eev "$(OUTPUT_ROOT):$(OUTPUT_ROOT):rw" \
-	  --eev "$(CACHE_ROOT):$(CACHE_ROOT):rw" \
-	  $(if $(wildcard $(SECRETS_DIR)),--eev "$(SECRETS_DIR):$(SECRETS_DIR):ro") \
-	  $(AWS_MOUNTS) \
-	  $(if $(KUBECONFIG_FILE),--eev "$(KUBECONFIG_ABS):$(KUBECONFIG_ABS):ro" -e "socle_kubeconfig=$(KUBECONFIG_ABS)") \
-	  --senv "LSN_SOCLE_HOME=$(HOME)" \
-	  --senv "LSN_SOCLE_OUTPUT_ROOT=$(OUTPUT_ROOT)" \
-	  -e "@$(ENV_FILE)" -e "socle_step=$(STEP)" \
-	  $(if $(SHA),-e "tofu_apply_sha256=$(SHA)") $(EXTRA)
+	@sh scripts/make-run.sh
 
 # The tests run the playbooks of tests/ in the image built from the tree (make ee-build first): the
 # collection comes from that image; ansible-navigator mounts the working tree (with its .git, for the refusal tests).

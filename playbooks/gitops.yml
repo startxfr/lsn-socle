@@ -10,8 +10,6 @@
     - name: Refuse a variable of a role that the role does not declare
       ansible.builtin.include_role:
         name: startx.lasuite_socle.guard
-      vars:
-        guard_roles: [gitops]
   tasks:
     - name: Run the role gitops
       ansible.builtin.include_role:
