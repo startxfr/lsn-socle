@@ -15,8 +15,9 @@ customer, and it **holds no secret**: where a secret is needed it holds the **pa
 > A commented file to copy: [examples/environment.yml.example](../examples/environment.yml.example).
 
 The `socle_*` keys are the **contract between the environment file and the roles**. A role reads them
-only through its own defaults, so the file never names a role. A role also has its own options (for the
-`tofu` role, `tofu_*`); overriding one is optional and advanced, see [below](#role-options-advanced).
+only through its own defaults, so the file never names a role. The file holds `socle_*` keys **only**: the options of a role
+(`tofu_*`, `openshift_install_*`, ...) are not set from it, see [below](#role-options-advanced) and
+[what an environment file never holds](#what-an-environment-file-never-holds).
 
 ## Example
 
@@ -51,7 +52,7 @@ socle_suite_s3:                      # the external S3 of the suite (optional)
       bucket_prefix: example-lsnsocle-t1   # buckets <prefix>-docs, -drive, -messages
   force_destroy: true                # a throwaway run: the teardown may delete non-empty buckets
 socle_gitops:                        # day 2 through Argo CD (optional)
-  # argocd_chart_version: "21.3.474" # the default: cluster-argocd as published
+  # argocd_chart_version: "21.3.477" # the default: cluster-argocd as published
   secrets:
     - name: lasuite-s3
       namespace: lasuite-dev
@@ -142,7 +143,7 @@ it in `~/.config/lsn/secrets/` ([ADR-0004](adr/ADR-0004-secrets-and-who-runs-wha
 Day 2 on OpenShift goes through the role `gitops` (on OKD, `render` works and `apply` is refused until the OKD variants of the charts exist: [ADR-0010](adr/ADR-0010-compact-cluster-and-okd-on-aws.md))
 ([ADR-0007](adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)): `lsn-socle` installs Argo CD and one root
 `Application`, and Argo CD installs the operators and `lsn-operator` from the charts of the STARTX helm-repository.
-The block `socle_gitops` is optional for the other playbooks. The defaults follow the charts published with tag 21.3.474
+The block `socle_gitops` is optional for the other playbooks. The defaults follow the charts published with tag 21.3.477
 of the helm-repository.
 
 | Key | Required | Meaning |
@@ -325,34 +326,38 @@ In check mode (`--check`, through `EXTRA='--check'`) the roles validate their in
 
 ## Role options (advanced)
 
-The roles have options of their own, all optional:
-[roles/tofu/meta/argument_specs.yml](../roles/tofu/meta/argument_specs.yml) and
+The roles have options of their own, in their argument specs:
+[roles/tofu/meta/argument_specs.yml](../roles/tofu/meta/argument_specs.yml),
 [roles/openshift_install/meta/argument_specs.yml](../roles/openshift_install/meta/argument_specs.yml) and
-[roles/gitops/meta/argument_specs.yml](../roles/gitops/meta/argument_specs.yml). The most useful, for
-the role `tofu`:
+[roles/gitops/meta/argument_specs.yml](../roles/gitops/meta/argument_specs.yml). **None is set from the environment file.** The playbooks set the ones
+that wire a step (`tofu_action`, `tofu_state_key`, `tofu_backend`, `tofu_variables`, `tofu_tags`, ... come from the playbook and the `socle_*` keys), and a
+person gives the three confirmations of one run, and nothing else, on the command line with `EXTRA`:
 
-| Option | Default | Meaning |
-|---|---|---|
-| `tofu_action` | `plan` | `plan`, `apply` or `output`; the playbooks set it from `STEP` |
-| `tofu_destroy` | `false` | with `plan`, write a destroy plan |
-| `tofu_apply_sha256` | empty | the SHA-256 of the saved plan; required by `apply` (`SHA=` of `make run`) |
-| `tofu_variables` | `{}` | extra variables for the root, written to the variables file. **No secret.** |
-| `tofu_tags` | `lsn-socle: <cluster>` | the tags of every resource |
-| `tofu_backend` | `s3` | `s3` per ADR-0003; `local` only to bootstrap the state bucket |
-| `tofu_state_key` | `<cluster>/<target name>.tfstate` | the state key |
-| `tofu_min_version` | `1.10.0` | the oldest OpenTofu accepted |
+| In `EXTRA` | Meaning |
+|---|---|
+| `-e tofu_unlock_id=<id> -e tofu_unlock_confirm=<id>` | remove a stale lock of the state, typed twice by the person |
+| `-e openshift_install_confirm_destroy=<cluster>` | confirm `destroy-cluster` |
+| `-e socle_<key>=<value>` | a `socle_*` value for this run only, for example `socle_test_source_cidr` of the port 25 test |
+| `--check`, `--diff` | check mode, diff |
+
+The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a key of a file. The value of a pair is made of `A-Za-z0-9._/:@,~-` and is not empty.
 
 ## What an environment file never holds
 
-- A key that no role reads from it. `make run` refuses a file whose keys are not `socle_*` or one of eleven documented options of the roles `tofu` and
-  `openshift_install` (`tofu_action`, `tofu_destroy`, `tofu_apply_sha256`, `tofu_variables`, `tofu_tags`, `tofu_backend`, `tofu_state_key`,
-  `tofu_min_version`, `tofu_unlock_id`, `tofu_unlock_confirm`, `openshift_install_confirm_destroy`), and the same rule applies to the `-e` of `EXTRA`. The
-  names that a role sets itself (`openshift_install_on_path`, `openshift_install_sha256`, `gitops_ns_squatted`, ...) are refused, because extra variables
-  beat every fact: given from outside, they would skip a verification or make a check pass. The role `guard` runs first in every playbook and refuses them
-  too, whoever passes them (a file, `-e`, a play).
-- A Jinja template (`{{`, `{%`, `{#`) in any key or value. Ansible renders extra variables lazily, so a template can give one answer at a check and another
-  at the write that follows, or run a command on the controller (`lookup('pipe', ...)`). Write the value itself. A file with several YAML documents,
-  with a tag such as `!vault`, or that cannot be read is refused too (exit 2).
+- A key that is not `socle_*`. `make run` refuses the file otherwise. The names that a role sets itself (`openshift_install_on_path`,
+  `openshift_install_sha256`, `gitops_ns_squatted`, ...) would skip a verification or make a check pass if they came from outside, because extra variables
+  beat every fact; the role `guard` runs first in every playbook and refuses them too, whoever passes them. The per-run confirmations (`tofu_apply_sha256`,
+  `tofu_unlock_id`, `openshift_install_confirm_destroy`, ...) are typed on the command line, not kept in a file.
+- A Jinja template (`{{`, `{%`, `{#`), a `#jinja2` header, a YAML tag (`!!omap`, `!!binary`, `!vault`...), an anchor or an alias, a control character, a number
+  beyond 2^53, a NaN, or more than one YAML document. Ansible renders extra variables lazily, so a template can give one answer at a check and another at the
+  write that follows, or run a command on the controller (`lookup('pipe', ...)`). Write the value itself. A file that is refused for one of these gives exit
+  code 1 (a file that cannot be read as one YAML document gives 2); the message names the place, never the value.
+- **How the file reaches Ansible.** `make run` does not give your file to Ansible. `scripts/normalise-run.py` parses it with a YAML loader that accepts no tag, judges it,
+  and writes the **one** file of extra variables that Ansible gets (strict JSON, mode 0600, in a fresh directory of the cache root that is removed on exit), with
+  `socle_step`, `tofu_apply_sha256` (from `SHA=`), `socle_kubeconfig` (from `KUBECONFIG_FILE=`) and the pairs of `EXTRA`. `scripts/make-run.sh` builds the command
+  from validated words; `STEP` is `[a-z0-9-]` up to 40 characters, `SHA` is 64 hexadecimal digits, a path has no `..`, `EXTRA` has no quote, backslash, `$` or
+  other shell character. **The only supported and checked path is `make run`.** A direct `ansible-playbook -e @file` gets the guard of the playbook and nothing
+  else: templates and keys of its extra variables are NOT checked.
 - A cloud credential, a pull secret, an SSH key, a token, a kubeconfig or a password. Give the **path** of
   the file in `~/.config/lsn/secrets/`, not its content. AWS credentials come from the AWS profile of the lab (`AWS_PROFILE`, `~/.config/lsn/aws/`), never from the file.
 - A value that depends on a run and belongs to the outputs: those go to the output directory.

@@ -238,12 +238,12 @@ overwrites it**, so copy it if you want to keep it.
 
 ### B5. Day 2
 
-The step installs `cluster-argocd` 21.3.474 and its values files (its root installs `lsn-operator` v0.10.0)
+The step installs `cluster-argocd` 21.3.477 and its values files (read the versions of the operator and of the Suite in the chart before a run)
 ([ADR-0007](../adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)). Add:
 
 ```yaml
 socle_gitops:
-  argocd_chart_version: "21.3.474"
+  argocd_chart_version: "21.3.477"
   platform_namespace: lasuite-dev
   suite_namespace: lasuite-dev-allinone
   suiteplatform: {name: dev}

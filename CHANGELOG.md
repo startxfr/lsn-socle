@@ -6,6 +6,19 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 6 of the lsn-security review (85805c9..96a5a7b; MF12 to MF15 and the rest). **Breaking** for `make run`: **Ansible no longer gets your environment file.**
+  `scripts/normalise-run.py` parses it (no YAML tag, anchor, alias, template, `#jinja2` header, control character, NaN or number beyond 2^53; `socle_*` keys only) and
+  writes the one file of extra variables that Ansible gets, as strict JSON in a fresh directory of the cache root; `scripts/make-run.sh` builds the command from
+  validated words (`STEP`, `SHA`, paths, `EXTRA`: `--check`, `--diff` and `-e KEY=VALUE` from a strict character class), so no text of the person is ever pasted
+  into a shell line; `make` exports it raw as `RUN_*`. The options of the roles (`tofu_*`, `openshift_install_*`) are no longer accepted in the file: the
+  confirmations (`tofu_unlock_id`, `tofu_unlock_confirm`, `openshift_install_confirm_destroy`) go in `EXTRA`, the plan in `SHA=`. The guard takes no input and
+  judges every role of the collection through the lookup plugin `role_options` (its prefixes and options come from `roles/*/meta/argument_specs.yml`); the
+  playbooks no longer advertise `ansible-playbook -e`: only `make run` is checked. `gitops`: **cluster-argocd 21.3.477 is the default** (its AppProject role is for
+  `system:cluster-admins` only; the 21.3.474 role also gave the project to a group called `admin` and is refused), the AppProject destination `lasuite-*` is the
+  only pattern accepted, and only in an AppProject; `apply` copies 35 values once before anything is checked or rendered; the judgement of the operation in flight
+  covers prune, `Replace=true`, force and `status.operationState`; the rendering judge checks types (`items`, `destinations`, `spec`). `tofu` errors: separators
+  `_` and `/` in accounts, 16 digits, long hex ids, lower-case zone ids, a key id after a letter.
+
 - Round 5 of the lsn-security review (a022395..85805c9, five must-fix). **Breaking** for the environment file and `EXTRA`: `make run` refuses a key that is not
   `socle_*` or one of eleven documented options of `tofu` and `openshift_install`, and any Jinja template (`{{`, `{%`, `{#`) in a key or a value
   (`scripts/refuse-env-keys.py`; a file with several documents or a `!vault` tag gives exit 2); the new role `guard` runs first in every playbook and refuses a variable
@@ -13,15 +26,15 @@ it is written by hand until git-cliff is configured, with the first release.
   their role with `include_role`. The rights of the controller, `gitops_reserved_names` and `gitops_root_vars` are no longer options of `gitops`. `apply`
   copies the values that the checks and the writes share once and judges the inputs again on the copies. The platform label is added with the marker by the
   patch held to the uid, not at the creation. The rendering of the root: any object with `items` other than a v1 List is refused, `apiVersion` and name are
-  required, an AppProject may not carry `sourceNamespaces`, `roles` or `destinationServiceAccounts`, an Application must be in the Argo CD namespace; an
+  required, an AppProject may not carry `sourceNamespaces` or `destinationServiceAccounts`, and its only accepted role is the reviewed one, an Application must be in the Argo CD namespace; an
   operation in flight is accepted only with its revision equal to the chart version and no other override. `tofu` errors: more identifier shapes. `check`: the
   checksum of the script is held at run time. `make ee-build` tries up to three times (a name server that does not answer fails a step). The committed render
   output of `tests/gitops/out` is removed and `tests/*/out/` is ignored.
 
 - Round 4 of the lsn-security review (edf9966..f923386, six must-fix). Role `gitops`: a variable that holds a verdict or an input of the checks
   (`gitops_ns_squatted`, `gitops_rb_foreign`, `gitops_destinations_open`, `gitops_child_destinations`, `gitops_ns_created`, ...) given as an extra
-  variable or from an environment file is refused at the start of `apply`, and `make run` refuses an environment file with a key outside `socle_*`, `tofu_*`
-  and `openshift_install_*` (`scripts/refuse-env-keys.py`); a destination that is a pattern (`*`, `kube-*`, `openshift-?`) is refused before the prefix rule;
+  variable or from an environment file is refused at the start of `apply`, and `make run` refuses an environment file with a key outside `socle_*`
+  (`scripts/refuse-env-keys.py` of that round, replaced by `scripts/normalise-run.py` in round 6); a destination that is a pattern (`*`, `kube-*`, `openshift-?`) is refused before the prefix rule;
   a name that was absent at the first check is created WITHOUT the marker, the answer must be `method: create` with a uid, and the marker is added by a
   JSON patch that tests that uid on the server, so it can never land on an object that someone else made (checks 2 and 3 compare the uid too); the root may
   render only Applications and AppProjects (a List is unwrapped, an ApplicationSet is refused) and each Application must be in an AppProject that the root
