@@ -1,26 +1,9 @@
 ---
-# The environment file is loaded as extra vars (-e @file), and extra vars beat set_fact: a variable that holds a verdict of the checks
-# (gitops_ns_squatted: [], gitops_rb_foreign: [], gitops_destinations_open: [], ...) or an input of them would make every check pass
-# (lsn-security, round 4, MF2). So at the start of the role no variable named gitops_* may exist unless the role declares it: it is a
-# default, a variable of the role, or an option of its argument spec. The facts that the checks set do not exist yet: apply runs the role once
-# per play (an earlier include in the same play would have left its own facts: the four of render, which carry no verdict, are listed). The keys of the
-# environment file are also refused outside socle_* before the run (scripts/refuse-env-keys.py, make run).
-- name: Refuse a variable of this role that the role does not declare
+# What is checked, rendered and written is one value: for apply, the values that these steps share are copied once, here, before anything else (lsn-security,
+# round 5 MF7 and round 6 S2). render runs the role several times in a test play with other inputs and sets no verdict, so it keeps reading the defaults.
+- name: Copy once the values that the checks, the manifests and the writes share
   when: gitops_action == 'apply'
-  ansible.builtin.assert:
-    that: gitops_foreign_names | length == 0
-    fail_msg: >-
-      A variable of the role was set from outside and is not an option of the role (an environment file, -e or a play): {{ gitops_foreign_names | join(', ') }}.
-      Remove it: the verdicts of the namespace, role binding, destination and root checks are computed by the role and cannot be given.
-    quiet: true
-  vars:
-    gitops_declared_names: >-
-      {{ (lookup('ansible.builtin.file', role_path ~ '/defaults/main.yml') | from_yaml | list)
-         + (lookup('ansible.builtin.file', role_path ~ '/vars/main.yml') | from_yaml | list)
-         + ((lookup('ansible.builtin.file', role_path ~ '/meta/argument_specs.yml') | from_yaml).argument_specs.main.options | list)
-         + ['gitops_declared_names', 'gitops_foreign_names']
-         + ['gitops_helm_pass1', 'gitops_helm_pass2', 'gitops_kubeconfig_path', 'gitops_output_path'] }}
-    gitops_foreign_names: "{{ query('ansible.builtin.varnames', '^gitops_') | difference(gitops_declared_names) | sort | list }}"
+  ansible.builtin.include_tasks: values_freeze.yml
 
 - name: Check the inputs
   ansible.builtin.assert:

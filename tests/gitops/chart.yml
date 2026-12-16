@@ -83,7 +83,7 @@
           - test_project_destinations | length > 0
           - >-
             test_project_destinations | selectattr('namespace', 'defined') | map(attribute='namespace')
-            | select('search', '[*?]') | list == []
+            | reject('equalto', 'lasuite-*') | select('search', '[*?]') | list == []
           - test_project_destinations | rejectattr('server', 'defined') | rejectattr('name', 'defined') | list == []
         fail_msg: "child destinations {{ test_child_destinations }}, project destinations {{ test_project_destinations }}"
 

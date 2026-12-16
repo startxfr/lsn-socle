@@ -76,7 +76,7 @@ def flatten(docs, depth=0):
         if doc['kind'] == 'List' and doc.get('apiVersion') == 'v1':
             if depth >= 2:
                 raise Refused('the root renders a List of Lists')
-            items = doc.get('items') or []
+            items = doc.get('items', [])
             if not isinstance(items, list):
                 raise Refused('the root renders a List whose items are not a list')
             yield from flatten(items, depth + 1)
@@ -89,12 +89,13 @@ def flatten(docs, depth=0):
 # What an AppProject of the root may not carry: each of them lets an Application or a token act beyond the destinations that are judged.
 PROJECT_FORBIDDEN = ('sourceNamespaces', 'destinationServiceAccounts')
 
-# The one project role that the pinned chart renders in the AppProject `lasuite` (read in cluster-argocd 21.3.474, on 2026-12-15): all privileges on the
-# applications of that project to the groups system:cluster-admins and admin. Any other role, or a change of this one, is refused, so that a new chart
-# version that adds or widens a role is read before it is accepted (lsn-security, round 5, S2).
+# The one project role that the pinned chart renders in the AppProject `lasuite` (read in cluster-argocd 21.3.477, on 2026-12-16): all privileges on the
+# applications of the project to the group system:cluster-admins, and to no other group. Any other role, or a change of this one, is refused, so that a
+# new chart version that adds or widens a role is read before it is accepted (lsn-security, round 5 S2). The role of 21.3.474 also gave it to a group named
+# admin, which an identity provider may populate: it is refused on purpose (round 6, MF15).
 PROJECT_ROLES_ALLOWED = [{
-    'description': 'All privileges to group admin in project',
-    'groups': ['system:cluster-admins', 'admin'],
+    'description': 'All privileges to the group system:cluster-admins in the project',
+    'groups': ['system:cluster-admins'],
     'name': 'admin',
     'policies': ['p, proj:lasuite:admin, *, *, */*, allow', 'g, system:cluster-admins, role:admin'],
 }]
@@ -120,12 +121,17 @@ def judge_rendered(rendered, application_namespace='openshift-gitops'):
     project_destinations = []
     for doc in docs:
         if doc['kind'] == 'AppProject':
-            spec = doc.get('spec') or {}
-            if any(spec.get(key) for key in PROJECT_FORBIDDEN):
+            spec = doc.get('spec', {})
+            if not isinstance(spec, dict):
+                raise Refused(f"{doc['metadata']['name']}: an AppProject whose spec is not a mapping")
+            if any(key in spec for key in PROJECT_FORBIDDEN):
                 raise Refused(f"{doc['metadata']['name']}: an AppProject of the root may not carry {', '.join(PROJECT_FORBIDDEN)}")
-            if spec.get('roles') and not (doc['metadata']['name'] == 'lasuite' and spec['roles'] == PROJECT_ROLES_ALLOWED):
+            if 'roles' in spec and not (doc['metadata']['name'] == 'lasuite' and spec['roles'] == PROJECT_ROLES_ALLOWED):
                 raise Refused(f"{doc['metadata']['name']}: an AppProject of the root may carry no role, except the reviewed role of the project lasuite")
-            for destination in spec.get('destinations') or []:
+            destinations_of_project = spec.get('destinations', [])
+            if not isinstance(destinations_of_project, list) or not all(isinstance(item, dict) for item in destinations_of_project):
+                raise Refused(f"{doc['metadata']['name']}: AppProject destinations that are not a list of mappings")
+            for destination in destinations_of_project:
                 project_destinations.append({key: destination[key] for key in ('server', 'name', 'namespace') if key in destination})
     children = []
     destinations = set()

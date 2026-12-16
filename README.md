@@ -105,7 +105,7 @@ and reads every plan before it is applied.
    [docs/environment-file.md](docs/environment-file.md#the-steps). The cluster, its kubeconfig and its `kubeadmin` password
    end up in `~/.local/share/lsn-socle/clusters/<cluster>/`.
 5. **Day 2:** `STEP=gitops-render` writes the Argo CD manifests for you to read, then `STEP=gitops` installs Argo CD and the
-   root `Application` ([role](roles/gitops/README.md)), from the published `cluster-argocd` 21.3.474.
+   root `Application` ([role](roles/gitops/README.md)), from the published `cluster-argocd` 21.3.477.
 6. **Tear down** a throwaway cluster with `destroy-cluster`, then `destroy-plan` and `destroy-apply`.
 
 ## Roadmap

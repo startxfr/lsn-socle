@@ -19,5 +19,5 @@
     that:
       - test_judged.rc == test_case.rc
       - test_case.msg is not defined or test_judged.stderr is search(test_case.msg)
-    fail_msg: "rc {{ test_judged.rc }}: {{ test_judged.stderr }}"
+    fail_msg: "{{ test_case.name }}: rc {{ test_judged.rc }}, expected {{ test_case.rc }}: {{ test_judged.stderr }}"
     quiet: true

@@ -5,6 +5,12 @@
 # prune, the vars, the annotations, the owner references and an operation that overrides the source). A merge patch keeps the old keys of a root
 # that an earlier release wrote, so the live object is read and measured.
 # Values are never read into the result (the vars are compared, never printed), and a key that is not a plain name is shown as <key>.
+- name: Judge the operations that the live root carries
+  ansible.builtin.include_tasks: operation_judge.yml
+  vars:
+    gitops_op_live: "{{ gitops_live_root }}"
+    gitops_op_src: "{{ (gitops_live_root.spec | default({})).source | default({}) }}"
+
 - name: Judge the shape of the root Application
   ansible.builtin.set_fact:
     gitops_live_root_problems: >-
@@ -41,18 +47,6 @@
          + (['differs: destination'] if gitops_lr_spec.destination | default({}) != gitops_rr_spec.destination | default({'x': 'x'}) else [])
          + (['differs: prune'] if gitops_lr_auto != gitops_rr_auto else [])
          + (['differs: vars'] if gitops_lr_app.vars | default({}) != gitops_rr_vars else []) }}
-    # An operation in flight (the controller sets one for an automated sync) may not override what the root names (lsn-security, round 4 S4 and round 5
-    # MF10): its keys are known, its sync holds only revision, prune, syncOptions, syncStrategy, autoHealAttemptsCount and a source, the revision is the
-    # target revision of the chart (for a Helm source it overrides it), and a source is exactly the source of the root. Anything else (revisions, sources,
-    # manifests, resources, dryRun, a source with other parameters) is a difference.
-    gitops_live_op: "{{ gitops_live_root.operation | default({}) }}"
-    gitops_live_op_sync: "{{ gitops_live_op.sync | default({}) }}"
-    gitops_live_op_ok: >-
-      {{ gitops_live_op.keys() | list | difference(['sync', 'initiatedBy', 'info', 'retry']) | length == 0
-         and gitops_live_op_sync.keys() | list
-             | difference(['revision', 'prune', 'syncOptions', 'syncStrategy', 'autoHealAttemptsCount', 'source']) | length == 0
-         and (gitops_live_op_sync.revision | default(gitops_lr_src.targetRevision | default(''))) == gitops_lr_src.targetRevision | default('')
-         and (gitops_live_op_sync.source is not defined or gitops_live_op_sync.source == gitops_lr_src) }}
     gitops_lr_differs: >-
       {{ gitops_lr_differs_named | list
          + (['differs: finalizers'] if gitops_live_root.metadata.finalizers | default([])
@@ -65,6 +59,6 @@
                != gitops_rendered_root.metadata.annotations | default({}) else [])
          + (['differs: ownerReferences'] if gitops_live_root.metadata.ownerReferences | default([])
             != gitops_rendered_root.metadata.ownerReferences | default([]) else [])
-         + (['differs: operation'] if gitops_live_root.operation is defined and not gitops_live_op_ok | bool else [])
+         + (gitops_op_problems | default([]))
          + (['differs: spec'] if gitops_lr_spec != gitops_rr_spec and gitops_lr_differs_named | length == 0 else []) }}
   no_log: true

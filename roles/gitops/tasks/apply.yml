@@ -10,10 +10,6 @@
     fail_msg: "No kubeconfig at {{ gitops_kubeconfig_path }}: install the cluster first, or set socle_kubeconfig."
     quiet: true
 
-# What is written below is what is checked: the shared values are copied once, and judged again (lsn-security, round 5, MF7).
-- name: Copy once the values that the checks and the writes share
-  ansible.builtin.include_tasks: values_freeze.yml
-
 # Read-only, before anything is written: a namespace that a self-provisioner made first must not be adopted by Argo CD.
 - name: Check the namespaces before anything is written
   ansible.builtin.include_tasks: namespace_check.yml
