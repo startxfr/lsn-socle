@@ -1146,9 +1146,9 @@
             kind: AppProject
             metadata: {name: lasuite}
             spec: {sourceNamespaces: ["*"], destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
-        - name: an AppProject with roles
+        - name: an AppProject with a role that is not the reviewed one
           rc: 1
-          msg: "may not carry"
+          msg: "no role, except the reviewed role"
           docs: |
             ---
             apiVersion: argoproj.io/v1alpha1
@@ -1156,6 +1156,50 @@
             metadata: {name: lasuite}
             spec:
               roles: [{name: r, policies: ["p, proj:lasuite:r, applications, *, lasuite/*, allow"]}]
+              destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]
+        - name: an AppProject with the reviewed role, widened by one group
+          rc: 1
+          msg: "no role, except the reviewed role"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec:
+              roles:
+                - description: All privileges to group admin in project
+                  groups: [system:cluster-admins, admin, developers]
+                  name: admin
+                  policies: ['p, proj:lasuite:admin, *, *, */*, allow', 'g, system:cluster-admins, role:admin']
+              destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]
+        - name: the reviewed role in another project
+          rc: 1
+          msg: "no role, except the reviewed role"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: other}
+            spec:
+              roles:
+                - description: All privileges to group admin in project
+                  groups: [system:cluster-admins, admin]
+                  name: admin
+                  policies: ['p, proj:lasuite:admin, *, *, */*, allow', 'g, system:cluster-admins, role:admin']
+              destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]
+        - name: the reviewed role of the project lasuite, as the pinned chart renders it
+          rc: 0
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec:
+              roles:
+                - description: All privileges to group admin in project
+                  groups: [system:cluster-admins, admin]
+                  name: admin
+                  policies: ['p, proj:lasuite:admin, *, *, */*, allow', 'g, system:cluster-admins, role:admin']
               destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]
         - name: an AppProject with destinationServiceAccounts
           rc: 1

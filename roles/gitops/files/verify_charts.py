@@ -87,13 +87,23 @@ def flatten(docs, depth=0):
 
 
 # What an AppProject of the root may not carry: each of them lets an Application or a token act beyond the destinations that are judged.
-PROJECT_FORBIDDEN = ('sourceNamespaces', 'roles', 'destinationServiceAccounts')
+PROJECT_FORBIDDEN = ('sourceNamespaces', 'destinationServiceAccounts')
+
+# The one project role that the pinned chart renders in the AppProject `lasuite` (read in cluster-argocd 21.3.474, on 2026-12-15): all privileges on the
+# applications of that project to the groups system:cluster-admins and admin. Any other role, or a change of this one, is refused, so that a new chart
+# version that adds or widens a role is read before it is accepted (lsn-security, round 5, S2).
+PROJECT_ROLES_ALLOWED = [{
+    'description': 'All privileges to group admin in project',
+    'groups': ['system:cluster-admins', 'admin'],
+    'name': 'admin',
+    'policies': ['p, proj:lasuite:admin, *, *, */*, allow', 'g, system:cluster-admins, role:admin'],
+}]
 
 
 def judge_rendered(rendered, application_namespace='openshift-gitops'):
     """What the root renders must be Applications and AppProjects of argoproj.io/v1alpha1, nothing else (an ApplicationSet or a ConfigMap would reach no
     check), in the Argo CD namespace; an AppProject carries no sourceNamespaces, roles or destinationServiceAccounts; every Application must be a pinned
-    Helm chart on the in-cluster server in an AppProject that the root renders (never `default`).
+    Helm chart on the in-cluster server in an AppProject that the root renders (never `default`). The one project role of the pinned chart is accepted as it is.
     Returns (the sources of the children, the sorted namespaces of the children, the destinations of every AppProject)."""
     docs = list(flatten(yaml.safe_load_all(rendered)))
     for doc in docs:
@@ -113,6 +123,8 @@ def judge_rendered(rendered, application_namespace='openshift-gitops'):
             spec = doc.get('spec') or {}
             if any(spec.get(key) for key in PROJECT_FORBIDDEN):
                 raise Refused(f"{doc['metadata']['name']}: an AppProject of the root may not carry {', '.join(PROJECT_FORBIDDEN)}")
+            if spec.get('roles') and not (doc['metadata']['name'] == 'lasuite' and spec['roles'] == PROJECT_ROLES_ALLOWED):
+                raise Refused(f"{doc['metadata']['name']}: an AppProject of the root may carry no role, except the reviewed role of the project lasuite")
             for destination in spec.get('destinations') or []:
                 project_destinations.append({key: destination[key] for key in ('server', 'name', 'namespace') if key in destination})
     children = []
