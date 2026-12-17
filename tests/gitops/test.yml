@@ -1277,6 +1277,42 @@
             kind: AppProject
             metadata: {name: lasuite}
             spec: {sourceNamespaces: [], destinations: []}
+        - name: a project in the namespace that Argo CD runs in, when it is not the default
+          rc: 0
+          namespace: argocd-custom
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite, namespace: argocd-custom}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+        - name: the same project, judged against the default namespace
+          rc: 1
+          msg: "not in the Argo CD namespace"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite, namespace: argocd-custom}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+        - name: the reviewed role given twice
+          rc: 1
+          msg: "no role, except the reviewed role"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite}
+            spec:
+              roles:
+                - description: All privileges to the group system:cluster-admins in the project
+                  groups: [system:cluster-admins]
+                  name: admin
+                  policies: ['p, proj:lasuite:admin, *, *, */*, allow', 'g, system:cluster-admins, role:admin']
+                - description: All privileges to the group system:cluster-admins in the project
+                  groups: [system:cluster-admins]
+                  name: admin
+                  policies: ['p, proj:lasuite:admin, *, *, */*, allow', 'g, system:cluster-admins, role:admin']
         - name: an AppProject with sourceNamespaces
           rc: 1
           msg: "may not carry"

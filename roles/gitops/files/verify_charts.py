@@ -9,7 +9,7 @@ The verified archives stay in <work dir>, named <chart>-<version>.tgz: a caller 
 from a second download (a second pull would not be the verified one).
 
 usage: verify_charts.py <key.asc> <fingerprint> <root application yaml> <work dir> [<chart>:<version> ...]
-       verify_charts.py --judge <rendered.yaml>   (the judgement of a rendering, no pull)
+       verify_charts.py --judge <rendered.yaml> [<namespace of Argo CD>]   (the judgement of a rendering, no pull)
 The extra charts (the chart of the two passes of the role) come from the repository of the root.
 Prints a JSON list of {chart, version} on success; an error on stderr and exit 1 otherwise.
 """
@@ -221,20 +221,20 @@ def main(key_file, fingerprint, root_file, work, *extra):
     print(json.dumps(verified))
 
 
-def judge_only(path):
-    """--judge <rendered.yaml>: the judgement of a rendering without any pull (the tests use it). Prints a JSON object."""
+def judge_only(path, namespace='openshift-gitops'):
+    """--judge <rendered.yaml> [<argo cd namespace>]: the judgement of a rendering without any pull (the tests use it). Prints a JSON object."""
     with open(path, encoding='utf-8') as handle:
         try:
-            children, destinations, project_destinations = judge_rendered(handle.read())
+            children, destinations, project_destinations = judge_rendered(handle.read(), namespace)
         except (KeyError, TypeError, AttributeError, yaml.YAMLError) as error:
             raise Refused(f'a rendered object is not shaped as expected ({type(error).__name__})') from error
     print(json.dumps({'children': len(children), 'destinations': destinations, 'project_destinations': project_destinations}))
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] == '--judge':
+    if len(sys.argv) in (3, 4) and sys.argv[1] == '--judge':
         try:
-            judge_only(sys.argv[2])
+            judge_only(sys.argv[2], *sys.argv[3:])
         except Refused as error:
             print(f'refused: {error}', file=sys.stderr)
             sys.exit(1)
