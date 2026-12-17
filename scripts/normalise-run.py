@@ -6,10 +6,10 @@ Why (lsn-security, rounds 4 to 6, MF2, MF7, MF8, MF12, MF14, S1): extra variable
 key=value parser read more than a checker does (tags such as !!omap, a #jinja2: header, \\x and octal escapes, `\\ ` in a key). So Ansible never sees the
 text of the person. It sees strict JSON written here, from data that this script parsed and judged:
 
-  environment file   yaml.safe_load without aliases, tags or implicit timestamps; keys socle_* only; scalar types str, int, float, bool, null; no template
-                     syntax, no #jinja2, no control character in any string or key; depth, size and number of nodes bounded.
+  environment file   yaml.safe_load without aliases, tags or implicit timestamps; keys socle_* only (not the ones set below); scalar types str, int, float, bool, null; no template
+                     syntax, no #jinja2, no control, format, private-use or unassigned character in any string or key, no key starting with __ansible; depth, size and number of nodes bounded.
   STEP, SHA, KUBECONFIG_FILE, EXTRA   from the environment (make exports them as RUN_*, raw), never from a command line: STEP ^[a-z0-9-]{1,40}$, SHA empty or 64 hex digits,
-                     KUBECONFIG_FILE a plain path; EXTRA only `--check`, `--diff` and `-e KEY=VALUE` with KEY socle_* or one of three confirmations, VALUE from a
+                     KUBECONFIG_FILE a plain path to an existing file (the real path is used); EXTRA only `--check`, `--diff` and `-e KEY=VALUE` with KEY socle_* or one of three confirmations, VALUE from a
                      strict character class, no repeated key.
 It prints the validated flags, one per line, and nothing else on stdout; messages go to stderr and never hold a value. Exit 0 accepted, 1 refused, 2 cannot run.
 
@@ -27,6 +27,7 @@ MAX_BYTES = 1 << 20
 MAX_NODES = 5000
 MAX_DEPTH = 20
 MAX_INT = 1 << 53
+SET_HERE = frozenset({'socle_step', 'socle_kubeconfig', 'tofu_apply_sha256'})
 CONFIRMATIONS = frozenset({'tofu_unlock_id', 'tofu_unlock_confirm', 'openshift_install_confirm_destroy'})
 SOCLE = re.compile(r'socle_[a-z0-9_]+')
 STEP = re.compile(r'[a-z0-9-]{1,40}')
@@ -34,7 +35,7 @@ SHA = re.compile(r'[0-9a-f]{64}')
 PATH = re.compile(r'[A-Za-z0-9._/~-]{1,300}')
 VALUE = re.compile(r'[A-Za-z0-9._/:@,~-]{1,200}')
 TEMPLATE = re.compile(r'\{\{|\{%|\{#|#jinja2', re.IGNORECASE)
-BAD_CATEGORIES = frozenset({'Cc', 'Zl', 'Zp', 'Cs', 'Cn'})
+BAD_CATEGORIES = frozenset({'Cc', 'Cf', 'Co', 'Cs', 'Cn', 'Zl', 'Zp'})
 TAGS_OK = frozenset({'tag:yaml.org,2002:str', 'tag:yaml.org,2002:int', 'tag:yaml.org,2002:float', 'tag:yaml.org,2002:bool',
                      'tag:yaml.org,2002:null', 'tag:yaml.org,2002:map', 'tag:yaml.org,2002:seq'})
 
@@ -52,30 +53,44 @@ def check_string(text, where):
         raise Refused(f'template syntax or a #jinja2 header in {where}: Ansible would render it')
     for char in text:
         if unicodedata.category(char) in BAD_CATEGORIES:
-            raise Refused(f'a control, line-separator or unassigned character in {where}')
+            raise Refused(f'a control, format, private-use, line-separator or unassigned character in {where}')
 
 
-def judge_node(node, yaml, state, depth=0, where='the file'):
-    """The YAML node tree, before any Python object is built: only plain tags, no alias, no anchor, no merge key, a bounded size."""
+def line_of(node):
+    return f'line {node.start_mark.line + 1}'
+
+
+def judge_node(node, yaml, state, depth=0):
+    """The YAML node tree, before any Python object is built: only plain tags, no alias, no anchor, no merge key, a bounded size. A message names a line, never a text."""
     state['nodes'] += 1
     if state['nodes'] > MAX_NODES:
         raise Refused(f'more than {MAX_NODES} nodes')
     if depth > MAX_DEPTH:
         raise Refused(f'nested deeper than {MAX_DEPTH} levels')
+    where = line_of(node)
     if node.tag not in TAGS_OK:
-        raise Refused(f'a YAML tag that is not a plain scalar, list or mapping, in {where}')
+        raise Refused(f'a YAML tag that is not a plain scalar, list or mapping, at {where}')
     if isinstance(node, yaml.MappingNode):
         names = [key.value for key, _ in node.value if isinstance(key, yaml.ScalarNode)]
         if len(names) != len(set(names)):
-            raise Refused(f'a key given twice, in {where}')
+            raise Refused(f'a key given twice, in the mapping at {where}')
         for key, value in node.value:
+            state['nodes'] += 1  # a key counts as a node
+            if state['nodes'] > MAX_NODES:
+                raise Refused(f'more than {MAX_NODES} nodes')
             if not isinstance(key, yaml.ScalarNode) or key.tag != 'tag:yaml.org,2002:str':
-                raise Refused(f'a key that is not a string, in {where}')
-            check_string(key.value, f'a key under {where}')
-            judge_node(value, yaml, state, depth + 1, f'{where}.{key.value[:40]}' if depth else key.value[:40])
+                raise Refused(f'a key that is not a string, at {line_of(key)}')
+            check_string(key.value, f'a key at {line_of(key)}')
+            if key.value.startswith('__ansible'):
+                raise Refused(f'a key that starts with __ansible (Ansible reads it as a marker), at {line_of(key)}')
+            if depth == 0 and not SOCLE.fullmatch(key.value):
+                raise Refused(f'keys that are not socle_* (first at {line_of(key)}); the roles read nothing else from the file, per-run values go to STEP, SHA and EXTRA')
+            if depth == 0 and key.value in SET_HERE:
+                raise Refused(f'a key that the checker sets itself (STEP, KUBECONFIG_FILE, SHA), at {line_of(key)}')
+            judge_node(value, yaml, state, depth + 1)
     elif isinstance(node, yaml.SequenceNode):
-        for index, item in enumerate(node.value):
-            judge_node(item, yaml, state, depth + 1, f'{where}[{index}]')
+        for item in node.value:
+            judge_node(item, yaml, state, depth + 1)
     elif node.tag == 'tag:yaml.org,2002:str':
         check_string(node.value, where)
 
@@ -110,16 +125,17 @@ def load_file(path):
     except ImportError as error:
         raise CannotRun('PyYAML is missing') from error
     try:
-        if os.path.getsize(path) > MAX_BYTES:
+        with open(path, 'rb') as handle:
+            raw = handle.read(MAX_BYTES + 1)  # never more than the limit and one byte, whatever the file is (a device, a huge file)
+        if len(raw) > MAX_BYTES:
             raise Refused('the file is larger than 1 MiB')
-        with open(path, encoding='utf-8') as handle:
-            text = handle.read()
+        text = raw.decode('utf-8')
     except (OSError, UnicodeDecodeError) as error:
         raise CannotRun('the environment file cannot be read as UTF-8') from error
     try:
         events = list(yaml.parse(text, Loader=yaml.SafeLoader))
         if sum(isinstance(event, yaml.DocumentStartEvent) for event in events) > 1:
-            raise CannotRun('the file holds several YAML documents')
+            raise Refused('the file holds several YAML documents')
         if any(isinstance(event, yaml.AliasEvent) or getattr(event, 'anchor', None) for event in events):
             raise Refused('an anchor or an alias (a YAML alias can expand without bound)')
 
@@ -134,7 +150,12 @@ def load_file(path):
             if node is None:
                 return {}
             judge_node(node, yaml, {'nodes': 0})
-            data = loader.construct_document(node)
+            try:
+                data = loader.construct_document(node)
+            except RecursionError:
+                raise
+            except Exception as error:  # a tag on a scalar it cannot read (!!int x): the error text would hold the value
+                raise Refused('a scalar that its YAML tag cannot read') from error
         finally:
             loader.dispose()
     except yaml.YAMLError as error:
@@ -148,10 +169,8 @@ def load_file(path):
 def judge_environment(data):
     if not isinstance(data, dict):
         raise Refused('the environment file is not a mapping of keys')
-    bad = sorted(str(key) for key in data if not SOCLE.fullmatch(key))
-    if bad:
-        raise Refused('keys that are not socle_*: ' + ', '.join(name[:40] for name in bad[:20])
-                      + ' (the roles read nothing else from the file; per-run values go to STEP, SHA and EXTRA)')
+    if any(not SOCLE.fullmatch(key) for key in data):
+        raise Refused('keys that are not socle_* (the roles read nothing else from the file; per-run values go to STEP, SHA and EXTRA)')
 
 
 def judge_extra(extra):
@@ -173,8 +192,8 @@ def judge_extra(extra):
             if pair.count('=') != 1:
                 raise Refused('-e takes KEY=VALUE with one =')
             key, value = pair.split('=')
-            if not (SOCLE.fullmatch(key) or key in CONFIRMATIONS):
-                raise Refused(f'-e {key[:40]}: only socle_* and {", ".join(sorted(CONFIRMATIONS))} may be given')
+            if not (SOCLE.fullmatch(key) or key in CONFIRMATIONS) or key in SET_HERE:
+                raise Refused(f'-e takes socle_* or one of {", ".join(sorted(CONFIRMATIONS))}; socle_step, socle_kubeconfig and the plan hash have their own argument')
             if not VALUE.fullmatch(value):
                 raise Refused(f'-e {key}: the value is empty or has a character outside [A-Za-z0-9._/:@,~-]')
             if key in pairs:
@@ -220,13 +239,18 @@ def run(out):
     kubeconfig = env.get('RUN_KUBECONFIG_FILE', '')
     lines = [f'FLAG {flag}' for flag in flags]
     if kubeconfig:
-        kube = absolute(kubeconfig, home)
+        kube = os.path.realpath(absolute(kubeconfig, home))
+        if not os.path.isfile(kube):  # a missing path or a directory (~ is the whole home) would be mounted into the container as it is
+            raise Refused('the kubeconfig is not a file')
         merged['socle_kubeconfig'] = kube
         lines.append(f'KUBECONFIG {kube}')
     for key, value in pairs.items():
         merged[key] = value
     judge_data(merged)
-    descriptor = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        descriptor = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # never over a file that is already there
+    except OSError as error:
+        raise CannotRun('the file of extra variables cannot be created (it exists, or the directory is not writable)') from error
     with os.fdopen(descriptor, 'w', encoding='ascii') as handle:
         json.dump(merged, handle, ensure_ascii=True, allow_nan=False, sort_keys=True)
     return lines

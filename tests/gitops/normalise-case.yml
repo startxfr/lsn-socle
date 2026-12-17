@@ -2,7 +2,8 @@
 # One case of scripts/normalise-run.py (lsn-security, rounds 5 and 6: MF7, MF8, MF12, MF14, S1). test_case.file is the environment file, test_case.step, sha,
 # extra and kube the arguments of make run, test_case.rc the exit code, test_case.msg what the refusal names, test_case.secret a text that must never be
 # printed,
-# test_case.json the exact content of the file of extra variables, test_case.out the exact stdout (the validated flags).
+# test_case.json the exact content of the file of extra variables, test_case.out the exact stdout (the validated flags), test_case.pre_out a file that is
+# already where the output goes (it must not be overwritten), test_case.kube_make a kubeconfig file to create at test_case.kube.
 - name: "Reset: {{ test_case.name }}"
   ansible.builtin.file:
     path: "{{ test_out }}/run"
@@ -13,6 +14,20 @@
     path: "{{ test_out }}/run"
     state: directory
     mode: "0700"
+
+- name: "A file already at the output path: {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "PRE"
+    dest: "{{ test_out }}/run/vars.json"
+    mode: "0644"
+  when: test_case.pre_out is defined
+
+- name: "A kubeconfig file: {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "kubeconfig stand-in\n"
+    dest: "{{ test_case.kube }}"
+    mode: "0600"
+  when: test_case.kube_make is defined
 
 - name: "Environment file: {{ test_case.name }}"
   ansible.builtin.copy:
@@ -43,7 +58,11 @@
   ansible.builtin.assert:
     that:
       - test_norm.rc == test_case.rc
-      - (test_vars.stat.exists | bool) == (test_case.rc == 0)
+      - (test_vars.stat.exists | bool) == (test_case.rc == 0 or test_case.pre_out is defined)
+      - test_case.pre_out is not defined or lookup('ansible.builtin.file', test_out ~ '/run/vars.json') == 'PRE'
+      # The file is private and plain ASCII (ensure_ascii), whatever the text of the person.
+      - test_case.rc != 0 or test_vars.stat.mode == '0600'
+      - test_case.rc != 0 or (lookup('ansible.builtin.file', test_out ~ '/run/vars.json') | regex_findall('[^\\x00-\\x7f]') | length) == 0
       - test_case.msg is not defined or test_norm.stderr is search(test_case.msg)
       - test_case.secret is not defined or test_case.secret not in (test_norm.stderr ~ test_norm.stdout)
       - test_case.out is not defined or test_norm.stdout == test_case.out

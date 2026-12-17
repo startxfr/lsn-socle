@@ -118,15 +118,18 @@
     - name: "a role option that is no longer allowed in the file"
       file: "tofu_destroy: false\n"
       rc: 1
-      msg: "tofu_destroy"
+      msg: "keys that are not socle_"
+      secret: "tofu_destroy"
     - name: "a confirmation in the file"
       file: "openshift_install_confirm_destroy: lsnsocle-c3\n"
       rc: 1
-      msg: "openshift_install_confirm_destroy"
+      msg: "keys that are not socle_"
+      secret: "openshift_install_confirm_destroy"
     - name: "an internal of a role"
       file: "openshift_install_on_path: true\n"
       rc: 1
-      msg: "openshift_install_on_path"
+      msg: "keys that are not socle_"
+      secret: "openshift_install_on_path"
     - name: "a key with an exclamation mark"
       file: "socle_a!: 1\n"
       rc: 1
@@ -137,7 +140,7 @@
       msg: "control"
     - name: "several documents"
       file: "socle_a: 1\n---\nsocle_b: 2\n"
-      rc: 2
+      rc: 1
       msg: "several"
     - name: "a list file"
       file: "- a\n"
@@ -203,11 +206,6 @@
       sha: "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"
       rc: 1
       msg: "SHA"
-    - name: "a kubeconfig path"
-      kube: "/home/x/k.yaml"
-      rc: 0
-      json: {"socle_a": 1, "socle_step": "plan", "socle_kubeconfig": "/home/x/k.yaml"}
-      out: "KUBECONFIG /home/x/k.yaml"
     - name: "a kubeconfig path with .."
       kube: "../x"
       rc: 1
@@ -220,6 +218,167 @@
       kube: "a'b"
       rc: 1
       msg: "path"
+    # Round 7 of the review (S-1, S-2, S-3 and the mutants of the reviewer): one case for each guard of the normaliser.
+    - name: "a lone surrogate"
+      file: "socle_a: \"\\udc00\"\n"
+      rc: 1
+      msg: "unassigned"
+    - name: "an unassigned character"
+      file: "socle_a: \"\\U000E0080\"\n"
+      rc: 1
+      msg: "unassigned"
+    - name: "a right-to-left override"
+      file: "socle_a: \"a\\u202eb\"\n"
+      rc: 1
+      msg: "format"
+    - name: "a zero-width space"
+      file: "socle_a: \"a\\u200bb\"\n"
+      rc: 1
+      msg: "format"
+    - name: "a byte-order mark inside a value"
+      file: "socle_a: \"a\\ufeffb\"\n"
+      rc: 1
+      msg: "format"
+    - name: "a private-use character"
+      file: "socle_a: \"a\\ue000b\"\n"
+      rc: 1
+      msg: "private-use"
+    - name: "a key that starts with __ansible"
+      file: "socle_a: {__ansible_unsafe: x}\n"
+      rc: 1
+      msg: "__ansible"
+    - name: "a vault marker as a nested key"
+      file: "socle_a: {x: {__ansible_vault: x}}\n"
+      rc: 1
+      msg: "__ansible"
+    - name: "5001 items"
+      file: "{{ 'socle_a: [' ~ (range(5001) | join(', ')) ~ ']\n' }}"
+      rc: 1
+      msg: "more than"
+    - name: "4998 items, one over the limit of nodes"
+      file: "{{ 'socle_a: [' ~ (range(4998) | join(', ')) ~ ']\n' }}"
+      rc: 1
+      msg: "more than"
+    - name: "4997 items, the limit of nodes"
+      file: "{{ 'socle_a: [' ~ (range(4997) | join(', ')) ~ ']\n' }}"
+      rc: 0
+    - name: "3000 pairs, whose keys count as nodes"
+      file: "{{ 'socle_a: {' ~ (range(3000) | map('string') | map('regex_replace', '^', 'k') | map('regex_replace', '$', ': 1') | join(', ')) ~ '}\n' }}"
+      rc: 1
+      msg: "more than"
+    - name: "2490 pairs, under the limit"
+      file: "{{ 'socle_a: {' ~ (range(2490) | map('string') | map('regex_replace', '^', 'k') | map('regex_replace', '$', ': 1') | join(', ')) ~ '}\n' }}"
+      rc: 0
+    - name: "a file of 1 MiB and one byte"
+      file: "{{ 'socle_a: ' ~ ('a' * 1048567) ~ '\n' }}"
+      rc: 1
+      msg: "larger"
+    - name: "a file of exactly 1 MiB"
+      file: "{{ 'socle_a: ' ~ ('a' * 1048566) ~ '\n' }}"
+      rc: 0
+    - name: "a device that never ends"
+      env_path: "/dev/zero"
+      rc: 1
+      msg: "larger"
+    - name: "a float beyond 2^53"
+      file: "socle_a: 1.0e+16\n"
+      rc: 1
+      msg: "beyond"
+    - name: "a key twice in a nested mapping"
+      file: "socle_a: {b: 1, b: 2}\n"
+      rc: 1
+      msg: "twice"
+    - name: "a key twice in a mapping in a list"
+      file: "socle_a: [{b: 1, b: 2}]\n"
+      rc: 1
+      msg: "twice"
+    - name: "an explicit timestamp"
+      file: "socle_a: !!timestamp 2020-01-01\n"
+      rc: 1
+      msg: "YAML tag"
+    - name: "a non-ASCII value is written as ASCII"
+      file: "socle_a: \"caf\u00e9\"\n"
+      rc: 0
+      json: {"socle_a": "caf\u00e9", "socle_step": "plan"}
+    - name: "an output file that already exists is not overwritten"
+      pre_out: true
+      rc: 2
+      msg: "cannot be created"
+    - name: "an explicit tag on a scalar that cannot be read"
+      file: "socle_a: !!int FAKESECRET\n"
+      rc: 1
+      msg: "its YAML tag"
+      secret: "FAKESECRET"
+    - name: "an explicit float tag on text"
+      file: "socle_a: !!float FAKESECRET\n"
+      rc: 1
+      msg: "its YAML tag"
+      secret: "FAKESECRET"
+    - name: "an explicit bool tag on text"
+      file: "socle_a: !!bool FAKESECRET\n"
+      rc: 1
+      msg: "its YAML tag"
+      secret: "FAKESECRET"
+    - name: "the name of a key that is not socle_ is not printed"
+      file: "FAKEKEY: 1\n"
+      rc: 1
+      msg: "keys that are not socle_"
+      secret: "FAKEKEY"
+    - name: "socle_step in the file"
+      file: "socle_step: x.y:z\n"
+      rc: 1
+      msg: "sets itself"
+    - name: "socle_kubeconfig in the file"
+      file: "socle_kubeconfig: /other/path\n"
+      rc: 1
+      msg: "sets itself"
+    - name: "EXTRA, socle_step"
+      extra: "-e socle_step=x.y:z"
+      rc: 1
+      msg: "-e takes"
+    - name: "EXTRA, socle_kubeconfig"
+      extra: "-e socle_kubeconfig=/other/path"
+      rc: 1
+      msg: "-e takes"
+    - name: "EXTRA, the plan hash"
+      extra: "-e tofu_apply_sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      rc: 1
+      msg: "-e takes"
+    - name: "EXTRA, a key with a dot after socle_"
+      extra: "-e socle_a.b=1"
+      rc: 1
+      msg: "-e takes"
+    - name: "EXTRA, a key that only starts like a socle_ key"
+      extra: "-e socle_a-b=1"
+      rc: 1
+      msg: "-e takes"
+    - name: "EXTRA, the name of a key is not printed"
+      extra: "-e FAKEKEY=1"
+      rc: 1
+      msg: "-e takes"
+      secret: "FAKEKEY"
+    - name: "a kubeconfig that does not exist"
+      kube: "~/lsn-socle-test-missing-kubeconfig"
+      rc: 1
+      msg: "not a file"
+    - name: "a kubeconfig that is the home directory"
+      kube: "~"
+      rc: 1
+      msg: "not a file"
+    - name: "a kubeconfig that is a directory"
+      kube: "/tmp"
+      rc: 1
+      msg: "not a file"
+    - name: "a kubeconfig of another user"
+      kube: "~root/x"
+      rc: 1
+      msg: "only ~"
+    - name: "a kubeconfig file"
+      kube: "{{ test_out }}/run/kube"
+      kube_make: true
+      rc: 0
+      out: "KUBECONFIG {{ test_out }}/run/kube"
+      json: {"socle_a": 1, "socle_step": "plan", "socle_kubeconfig": "{{ test_out }}/run/kube"}
     - name: "EXTRA, check"
       extra: "--check"
       rc: 0
@@ -248,19 +407,23 @@
     - name: "EXTRA, a variable of a role"
       extra: "-e gitops_argocd_namespace=x"
       rc: 1
-      msg: "gitops_argocd_namespace"
+      msg: "-e takes"
+      secret: "gitops_argocd_namespace"
     - name: "EXTRA, an internal of a role"
       extra: "-e openshift_install_on_path=true"
       rc: 1
-      msg: "openshift_install_on_path"
+      msg: "-e takes"
+      secret: "openshift_install_on_path"
     - name: "EXTRA, a guard variable"
       extra: "-e guard_foreign=x"
       rc: 1
-      msg: "guard_foreign"
+      msg: "-e takes"
+      secret: "guard_foreign"
     - name: "EXTRA, a destroy option of tofu"
       extra: "-e tofu_destroy=true"
       rc: 1
-      msg: "tofu_destroy"
+      msg: "-e takes"
+      secret: "tofu_destroy"
     - name: "EXTRA, an escape that parse_kv decodes"
       extra: "-e socle_a=\\x7b\\x7blookup"
       rc: 1
@@ -363,7 +526,6 @@
       HOME: "{{ lookup('ansible.builtin.env', 'HOME') }}"
       PYTHON: "{{ ansible_playbook_python }}"
       NAVIGATOR: "{{ test_out }}/mk/stub.sh"
-      STUB_OUT: "{{ test_out }}/mk/argv"
       RUN_PLAYBOOK: gitops
       RUN_ENV: "{{ test_out }}/mk/env.yml"
       RUN_STEP: render
@@ -385,6 +547,32 @@
       called: true
       argv_has: ["startx.lasuite_socle.gitops"]
       argv_not: ["--check"]
+    - name: "a run with the variables of Ansible and of the navigator planted in the shell"
+      env:
+        RUN_PLAYBOOK: "gitops"
+        RUN_STEP: "render"
+        ANSIBLE_COLLECTIONS_PATH: "/planted/collections"
+        ANSIBLE_ROLES_PATH: "/planted/roles"
+        ANSIBLE_LOOKUP_PLUGINS: "/planted/lookup"
+        ANSIBLE_CONFIG: "/planted/ansible.cfg"
+        ANSIBLE_NAVIGATOR_CONTAINER_OPTIONS: "--privileged"
+        ANSIBLE_NAVIGATOR_PLAYBOOK_ARTIFACT_ENABLE: "true"
+        ANSIBLE_NAVIGATOR_PASS_ENVIRONMENT_VARIABLES: "HOME"
+        ANSIBLE_GALAXY_TOKEN: "planted"
+        SSH_AUTH_SOCK: "/planted/agent.sock"
+        PYTHONPATH: "/planted/python"
+      rc: 0
+      called: true
+      env_not: [ANSIBLE_COLLECTIONS_PATH, ANSIBLE_ROLES_PATH, ANSIBLE_LOOKUP_PLUGINS, ANSIBLE_CONFIG, ANSIBLE_NAVIGATOR_CONTAINER_OPTIONS,
+                ANSIBLE_NAVIGATOR_PLAYBOOK_ARTIFACT_ENABLE, ANSIBLE_NAVIGATOR_PASS_ENVIRONMENT_VARIABLES, ANSIBLE_GALAXY_TOKEN, SSH_AUTH_SOCK, PYTHONPATH]
+    - name: "a run with a PYTHONPATH that holds a module called yaml"
+      env:
+        RUN_PLAYBOOK: "gitops"
+        RUN_STEP: "render"
+        PYTHONPATH: "{{ test_out }}/mk/shadow"
+      shadow: true
+      rc: 0
+      called: true
     - name: "a run with a flag and a pair"
       env:
         RUN_PLAYBOOK: "gitops"
@@ -453,6 +641,29 @@
       rc: 2
       called: false
       msg: "EE_IMAGE"
+    - name: "an image with a second line"
+      env:
+        RUN_EE_IMAGE: "localhost/lsn-socle-ee:dev\nx y"
+      rc: 2
+      called: false
+      msg: "EE_IMAGE"
+    - name: "a playbook with a second line"
+      env:
+        RUN_PLAYBOOK: "gitops\nx"
+      rc: 2
+      called: false
+      msg: "PLAYBOOK"
+    - name: "an output directory with a second line"
+      env:
+        OUTPUT_ROOT: "/tmp/a\nb"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT"
+    - name: "an ansible.cfg in the directory of the run"
+      tree: true
+      rc: 2
+      called: false
+      msg: "ansible.cfg"
     - name: "an image with a quote"
       env:
         RUN_EE_IMAGE: "x\"y"
@@ -501,6 +712,31 @@
       - test_makefile is search('export RUN_ENV := [$][(]value ENV[)]')
       - test_makefile is search('export RUN_PLAYBOOK := [$][(]value PLAYBOOK[)]')
     fail_msg: "{{ test_run_lines | to_json }}"
+    quiet: true
+
+# The Makefile makes everything a person may type plain text before make can expand it (S-5), and the navigator gets an empty environment (MF-A, S-6).
+# The dynamic proof (a command substitution typed in each of 20 variables that creates a marker file: 14 ran with the old Makefile, none with this one) needs
+# make, which the image does not have: it was run on the host, see the CHANGELOG. Here the text of the Makefile and of the script is held.
+- name: The Makefile neutralises the variables a person gives, and the script isolates the navigator
+  vars:
+    test_script_text: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../scripts/make-run.sh') }}"
+    test_inputs_block: "{{ test_makefile | regex_search('(?s)RUN_INPUTS := .*?RUN_EE_IMAGE') }}"
+    test_inputs_words: "{{ test_inputs_block | regex_findall('[A-Z_]{2,}') }}"
+    test_need: [PLAYBOOK, ENV, STEP, SHA, EXTRA, KUBECONFIG_FILE, EE_IMAGE, EE_PUBLISHED, EE_LOCAL, ENGINE, NAVIGATOR, NAVIGATOR_LOG, PYTHON, HOME,
+                XDG_CACHE_HOME, AWS_PROFILE, OUTPUT_ROOT, CACHE_ROOT, SECRETS_DIR, AWS_DIR, AWS_SSO_CACHE, RUN_PLAYBOOK, RUN_ENV, RUN_STEP, RUN_SHA, RUN_EXTRA,
+                RUN_KUBECONFIG_FILE, RUN_EE_IMAGE]
+  ansible.builtin.assert:
+    that:
+      - test_need | reject('in', test_inputs_words) | list == []
+      - '"$(foreach v,$(RUN_INPUTS),$(if $(filter command% environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))" in test_makefile'
+      - test_makefile | regex_findall('(?m)^override export RUN_[A-Z_]+ :=') | length == 7
+      - test_makefile is not search('(?m)^export RUN_[A-Z_]+ :=')
+      - test_script_text is search('(?m)^set -- env -i "HOME=[$]RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=[$][(]pwd[)]/ansible-navigator.yml" "[$]@"$')
+      - test_script_text is search('"[$]PYTHON" -E scripts/normalise-run.py --out')
+      - test_script_text is search('(?m)^mkdir -m 700 "[$]RUN_DIR/home"$')
+      - test_script_text is search('(?m)^[\\[] ! -f ansible.cfg [\\]] && [\\[] ! -L ansible.cfg [\\]] [|][|] fail')
+      - test_script_text is not search('SSH_AUTH_SOCK=')
+      - test_script_text is not search('(?m)^set -- .*ANSIBLE_(COLLECTIONS|ROLES|LOOKUP|CONFIG)')
     quiet: true
 
 - name: The script of make run has no -e other than the one file, and no make text

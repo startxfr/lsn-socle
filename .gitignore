@@ -35,3 +35,6 @@ ansible-navigator.log*
 
 # Output of the offline tests, written next to them when a run is refused too late: never committed.
 tests/*/out/
+
+# playbook artifacts of ansible-navigator hold task results: never committed (ADR-0004)
+*-artifact-*.json

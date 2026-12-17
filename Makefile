@@ -3,6 +3,14 @@
 # - The execution environment (ee-build, ee-check) and every playbook run (run, test-*), through
 #   ansible-navigator only (ADR-0006). Nothing here calls a cloud API, except `make run`, which a person runs.
 
+# The variables a person may give (on the command line or in the environment) are made plain text first. A command-line variable is recursive: make would run
+# a command substitution held in it every time it expands or exports it, whatever the recipe does (lsn-security, round 7, S-5). `override X := $(value X)` keeps
+# the text and expands nothing; a default of this Makefile is not touched (the test is on the origin). The RUN_* names are covered too.
+RUN_INPUTS := PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_PUBLISHED EE_LOCAL ENGINE NAVIGATOR NAVIGATOR_LOG PYTHON HOME XDG_CACHE_HOME AWS_PROFILE \
+              OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE \
+              RUN_PLAYBOOK RUN_ENV RUN_STEP RUN_SHA RUN_EXTRA RUN_KUBECONFIG_FILE RUN_EE_IMAGE
+$(foreach v,$(RUN_INPUTS),$(if $(filter command% environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
+
 COLLECTION_NS   := startx
 COLLECTION_NAME := lasuite_socle
 BUILD_DIR       := build
@@ -27,7 +35,7 @@ EE_REVISION     ?= $(shell git rev-parse HEAD 2>/dev/null)$(shell git diff --qui
 EE_CREATED      ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 # Host directories, mounted at the same absolute paths (printed paths stay valid on the host).
 OUTPUT_ROOT     ?= $(HOME)/.local/share/lsn-socle
-CACHE_ROOT      ?= $(HOME)/.cache/lsn-socle
+CACHE_ROOT      ?= $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/lsn-socle
 SECRETS_DIR     ?= $(HOME)/.config/lsn/secrets
 # The AWS files the execution environment sees (ADR-0006, lsn-security E1): a directory made for the lab, with `config` and,
 # only for a profile of static keys, `credentials`, plus the SSO token cache. Never the whole ~/.aws: its profiles may
@@ -146,15 +154,15 @@ ee-aws-profile: # used by ee-check: the fake profile must be found by its file v
 # names that make would export itself are not exported. scripts/make-run.sh judges each one and builds the command: no value of these variables is ever
 # pasted into a recipe line (lsn-security, round 6, MF14). A static test of tests/gitops greps this recipe for that.
 unexport PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE
-export RUN_PLAYBOOK := $(value PLAYBOOK)
-export RUN_ENV := $(value ENV)
-export RUN_STEP := $(value STEP)
-export RUN_SHA := $(value SHA)
-export RUN_EXTRA := $(value EXTRA)
-export RUN_KUBECONFIG_FILE := $(value KUBECONFIG_FILE)
+override export RUN_PLAYBOOK := $(value PLAYBOOK)
+override export RUN_ENV := $(value ENV)
+override export RUN_STEP := $(value STEP)
+override export RUN_SHA := $(value SHA)
+override export RUN_EXTRA := $(value EXTRA)
+override export RUN_KUBECONFIG_FILE := $(value KUBECONFIG_FILE)
 # EE_IMAGE has a default that is an expression: raw only when the person gave it.
-export RUN_EE_IMAGE := $(if $(filter command% environment%,$(origin EE_IMAGE)),$(value EE_IMAGE),$(EE_IMAGE))
-export OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE NAVIGATOR
+override export RUN_EE_IMAGE := $(if $(filter command% environment%,$(origin EE_IMAGE)),$(value EE_IMAGE),$(EE_IMAGE))
+export OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE NAVIGATOR PYTHON
 
 .PHONY: run
 run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|tofu> ENV=<file> STEP=<step> [SHA=<sha256>]

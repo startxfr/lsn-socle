@@ -13,12 +13,20 @@ set -eu
 
 fail() { echo "make run: $*" >&2; exit 2; }
 # valid <name> <extended regular expression>: the value of the variable <name> must match it entirely.
-valid() { eval "v=\${$1-}"; printf '%s\n' "$v" | grep -Eq "^($2)\$" || fail "$1 is empty or has a character that is not allowed"; }
+valid() {
+  eval "v=\${$1-}"
+  case $v in *'
+'*) fail "$1 is empty or has a character that is not allowed" ;; esac # grep judges line by line: a second line would pass (lsn-security, round 7, S-4)
+  printf '%s\n' "$v" | grep -Eq "^($2)\$" || fail "$1 is empty or has a character that is not allowed"
+}
 
 PYTHON=${PYTHON:-python3}
 NAVIGATOR=${NAVIGATOR:-ansible-navigator}
 : "${HOME:?HOME is not set}"
 valid HOME '/[A-Za-z0-9._/-]{1,200}'
+
+# Ansible reads ./ansible.cfg of the working directory, which the navigator mounts: a file there changes the plugin and role paths of the run (round 7, nit).
+[ ! -f ansible.cfg ] && [ ! -L ansible.cfg ] || fail "there is an ansible.cfg in $(pwd): move it away, the run reads the settings of the collection only"
 
 PLAYBOOK=${RUN_PLAYBOOK:-}; STEP=${RUN_STEP:-}
 [ -n "$PLAYBOOK" ] && [ -n "${RUN_ENV:-}" ] && [ -n "$STEP" ] || fail "usage: make run PLAYBOOK=<playbook> ENV=<environment file> STEP=<step> [SHA=<plan sha256>] [EXTRA='-e k=v'] (see docs/environment-file.md)"
@@ -50,7 +58,7 @@ chmod 700 "$CACHE_ROOT" 2>/dev/null || true
 RUN_DIR=$(mktemp -d "$CACHE_ROOT/run.XXXXXXXXXX")
 trap 'rm -rf "$RUN_DIR"' EXIT
 trap 'exit 130' INT TERM HUP
-"$PYTHON" scripts/normalise-run.py --out "$RUN_DIR/vars.json" > "$RUN_DIR/flags"
+"$PYTHON" -E scripts/normalise-run.py --out "$RUN_DIR/vars.json" > "$RUN_DIR/flags"
 VARS_JSON="$RUN_DIR/vars.json"
 FLAGS=$(grep '^FLAG ' "$RUN_DIR/flags" | cut -d' ' -f2- || true)
 KUBECONFIG_ABS=$(grep '^KUBECONFIG ' "$RUN_DIR/flags" | cut -d' ' -f2- || true)
@@ -81,4 +89,16 @@ fi
 [ -z "$KUBECONFIG_ABS" ] || set -- "$@" --eev "$KUBECONFIG_ABS:$KUBECONFIG_ABS:ro"
 set -- "$@" --senv "LSN_SOCLE_HOME=$HOME" --senv "LSN_SOCLE_OUTPUT_ROOT=$OUTPUT_ROOT" -e "@$VARS_JSON"
 for flag in $FLAGS; do set -- "$@" "$flag"; done
+
+# The navigator runs with an EMPTY environment plus a short list (lsn-security, round 7, MF-A). It forwards every ANSIBLE_* and ANSIBLE_NAVIGATOR_* variable of the
+# person's shell into the container: ANSIBLE_COLLECTIONS_PATH or ANSIBLE_ROLES_PATH would replace the collection (and with it the guard), ANSIBLE_NAVIGATOR_CONTAINER_OPTIONS
+# could add --privileged. Its settings come from this tree only, by ANSIBLE_NAVIGATOR_CONFIG. HOME is an empty directory of the run: the runner mounts ~/.ssh of HOME into
+# the container when it exists (S-6), and the navigator reads settings files of HOME; podman finds its images and registry login through XDG_*, set to the real ones.
+: "${XDG_DATA_HOME:=$HOME/.local/share}" "${XDG_CONFIG_HOME:=$HOME/.config}" "${PYTHONUSERBASE:=$HOME/.local}" # python finds its user site (pip install --user) from HOME
+mkdir -m 700 "$RUN_DIR/home"
+for name in PATH LANG LC_ALL LC_CTYPE TERM XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS XDG_DATA_HOME XDG_CONFIG_HOME PYTHONUSERBASE AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION; do
+  eval "isset=\${$name+x}"
+  if [ -n "$isset" ]; then eval "value=\$$name"; set -- "$name=$value" "$@"; fi
+done
+set -- env -i "HOME=$RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=$(pwd)/ansible-navigator.yml" "$@"
 "$@"

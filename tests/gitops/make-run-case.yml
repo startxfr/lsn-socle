@@ -11,7 +11,7 @@
     path: "{{ test_out }}/mk/{{ item }}"
     state: directory
     mode: "0700"
-  loop: [out, cache, aws]
+  loop: [out, cache, aws, tree, shadow]
 
 - name: "The stub, the AWS config and an environment file: {{ test_case.name }}"
   ansible.builtin.copy:
@@ -23,26 +23,61 @@
       mode: "0755"
       content: |
         #!/bin/sh
-        printf '%s\n' "$@" > "$STUB_OUT"
-        for a in "$@"; do case "$a" in @*) cp "${a#@}" "$STUB_OUT.vars" ;; esac; done
+        d=$(dirname "$0")
+        printf '%s\n' "$@" > "$d/argv"
+        env | sort > "$d/env"
+        pwd -P > "$d/cwd"
+        for a in "$@"; do case "$a" in @*) cp "${a#@}" "$d/vars" ;; esac; done
     - {name: aws/config, mode: "0600", content: "[default]\nregion = eu-north-1\n"}
     - {name: env.yml, mode: "0600", content: "socle_cluster_name: lsnsocle-test\nsocle_gitops: {suiteplatform: {name: dev}}\n"}
   loop_control:
     label: "{{ item.name }}"
 
+- name: "A copy of the tree made of links: {{ test_case.name }}"
+  ansible.builtin.file:
+    src: "{{ playbook_dir }}/../../{{ item }}"
+    dest: "{{ test_out }}/mk/tree/{{ item }}"
+    state: link
+  loop: [scripts, roles, playbooks, ansible-navigator.yml]
+  when: test_case.tree is defined
+
+- name: "The ansible.cfg of that copy: {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "[defaults]\n"
+    dest: "{{ test_out }}/mk/tree/ansible.cfg"
+    mode: "0600"
+  when: test_case.tree is defined
+
+- name: "A module that shadows yaml, for a PYTHONPATH planted in the shell: {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "open('{{ test_out }}/mk/shadow-ran', 'w').close()\nraise ImportError('shadow')\n"
+    dest: "{{ test_out }}/mk/shadow/yaml.py"
+    mode: "0600"
+  when: test_case.shadow is defined
+
 - name: "Run make-run.sh: {{ test_case.name }}"
   ansible.builtin.command:
     argv: [sh, scripts/make-run.sh]
-    chdir: "{{ playbook_dir }}/../.."
+    chdir: "{{ (test_out ~ '/mk/tree') if test_case.tree is defined else (playbook_dir ~ '/../..') }}"
   environment: "{{ test_mk_env | combine(test_case.env | default({})) }}"
   register: test_mk
   failed_when: false
   changed_when: false
 
+- name: "Did the shadow module run: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/mk/shadow-ran"
+  register: test_shadow
+
 - name: "What the stub saw: {{ test_case.name }}"
   ansible.builtin.stat:
     path: "{{ test_out }}/mk/argv"
   register: test_argv
+
+- name: "What the stub had in its environment: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/mk/env"
+  register: test_envfile
 
 - name: "What is left in the cache: {{ test_case.name }}"
   ansible.builtin.find:
@@ -54,8 +89,21 @@
 - name: "As expected: {{ test_case.name }}"
   vars:
     test_argv_text: "{{ lookup('ansible.builtin.file', test_out ~ '/mk/argv') if test_argv.stat.exists else '' }}"
+    test_env_lines: "{{ lookup('ansible.builtin.file', test_out ~ '/mk/env').split('\n') if test_envfile.stat.exists else [] }}"
+    test_env_names: "{{ test_env_lines | select('search', '=') | map('regex_replace', '=.*$', '') | list }}"
+    test_cwd: "{{ lookup('ansible.builtin.file', test_out ~ '/mk/cwd') | trim if test_envfile.stat.exists else '' }}"
+    test_home_re: "{{ '^HOME=' ~ ((test_out ~ '/mk/cache/run.') | regex_escape) }}"
+    test_env_allowed: [HOME, PATH, LANG, LC_ALL, LC_CTYPE, TERM, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS, XDG_DATA_HOME, XDG_CONFIG_HOME, PYTHONUSERBASE,
+                       AWS_PROFILE, AWS_REGION, AWS_DEFAULT_REGION, ANSIBLE_NAVIGATOR_CONFIG, PWD, OLDPWD, SHLVL, _]
   ansible.builtin.assert:
     that:
+      # The navigator gets an empty environment and a short list (MF-A): nothing of the person's ANSIBLE_*, SSH_AUTH_SOCK or any other name.
+      - not test_case.called or test_env_names | difference(test_env_allowed) | length == 0
+      - not test_case.called or test_env_lines | select('equalto', 'ANSIBLE_NAVIGATOR_CONFIG=' ~ test_cwd ~ '/ansible-navigator.yml') | list | length == 1
+      - not test_case.called or test_env_lines | select('match', test_home_re) | list | length == 1
+      - not test_case.called or test_env_lines | select('equalto', 'HOME=' ~ lookup('ansible.builtin.env', 'HOME')) | list | length == 0
+      - test_case.env_not is not defined or test_case.env_not | intersect(test_env_names) | length == 0
+      - not test_shadow.stat.exists
       - test_mk.rc == test_case.rc
       - test_argv.stat.exists == test_case.called
       - test_left.matched == 0
