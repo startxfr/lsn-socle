@@ -28,6 +28,27 @@ class Refused(Exception):
     """A chart or the key is not what the pin says."""
 
 
+class StrictLoader(yaml.SafeLoader):
+    """safe_load keeps the last of two equal keys, and another reader (Go yaml, kubectl) may keep another one: a key given twice is refused, at any depth
+    (lsn-security, round 7). The same rule as scripts/normalise-run.py."""
+
+
+def _construct_strict_mapping(loader, node, deep=False):
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=True)
+        try:
+            if key in seen:
+                raise Refused('the rendering has a key given twice')
+            seen.add(key)
+        except TypeError:  # a key that cannot be hashed: yaml refuses it below
+            pass
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_strict_mapping)
+
+
 def run(*args, check=True):
     result = subprocess.run(args, capture_output=True, text=True, check=False)
     if check and result.returncode != 0:
@@ -106,7 +127,7 @@ def judge_rendered(rendered, application_namespace='openshift-gitops'):
     check), in the Argo CD namespace; an AppProject carries no sourceNamespaces, roles or destinationServiceAccounts; every Application must be a pinned
     Helm chart on the in-cluster server in an AppProject that the root renders (never `default`). The one project role of the pinned chart is accepted as it is.
     Returns (the sources of the children, the sorted namespaces of the children, the destinations of every AppProject)."""
-    docs = list(flatten(yaml.safe_load_all(rendered)))
+    docs = list(flatten(yaml.load_all(rendered, Loader=StrictLoader)))
     for doc in docs:
         if doc['kind'] not in ('Application', 'AppProject'):
             raise Refused(f"the root renders a {doc['kind'][:40]}: only Application and AppProject are judged, so nothing else is accepted")
@@ -132,7 +153,8 @@ def judge_rendered(rendered, application_namespace='openshift-gitops'):
             if not isinstance(destinations_of_project, list) or not all(isinstance(item, dict) for item in destinations_of_project):
                 raise Refused(f"{doc['metadata']['name']}: AppProject destinations that are not a list of mappings")
             for destination in destinations_of_project:
-                project_destinations.append({key: destination[key] for key in ('server', 'name', 'namespace') if key in destination})
+                project_destinations.append({**{key: destination[key] for key in ('server', 'name', 'namespace') if key in destination},
+                                             'project': doc['metadata']['name']})
     children = []
     destinations = set()
     for doc in docs:
@@ -165,7 +187,7 @@ def main(key_file, fingerprint, root_file, work, *extra):
     os.makedirs(work, exist_ok=True)
     keyring = make_keyring(key_file, fingerprint, work)
     with open(root_file, encoding='utf-8') as handle:
-        root = yaml.safe_load(handle)
+        root = yaml.load(handle, Loader=StrictLoader)
     # The precondition of the chart (lsn-security, helm E1 v7): the root Application has one source, and its helm block holds
     # valueFiles and a valuesObject of application.vars only, no parameters. Anything else could rewrite the AppProject.
     spec = root['spec']

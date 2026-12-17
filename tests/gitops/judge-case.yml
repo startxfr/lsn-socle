@@ -1,6 +1,6 @@
 ---
 # One case of the judgement of what the root renders (verify_charts.py --judge, no pull; lsn-security round 4, MF5 and S1):
-# test_case.docs is the rendering, test_case.rc the exit code, test_case.msg what the refusal names.
+# test_case.docs is the rendering, test_case.rc the exit code, test_case.msg what the refusal names, test_case.out_has what the answer on stdout holds.
 - name: "Write the rendering: {{ test_case.name }}"
   ansible.builtin.copy:
     dest: "{{ test_out }}/judge.yaml"
@@ -21,5 +21,6 @@
     that:
       - test_judged.rc == test_case.rc
       - test_case.msg is not defined or test_judged.stderr is search(test_case.msg)
+      - test_case.out_has is not defined or test_judged.stdout is search(test_case.out_has)
     fail_msg: "{{ test_case.name }}: rc {{ test_judged.rc }}, expected {{ test_case.rc }}: {{ test_judged.stderr }}"
     quiet: true

@@ -85,6 +85,9 @@
             test_project_destinations | selectattr('namespace', 'defined') | map(attribute='namespace')
             | reject('equalto', 'lasuite-*') | select('search', '[*?]') | list == []
           - test_project_destinations | rejectattr('server', 'defined') | rejectattr('name', 'defined') | list == []
+          - >-
+            test_project_destinations | selectattr('namespace', 'defined') | selectattr('namespace', 'equalto', 'lasuite-*')
+            | rejectattr('project', 'equalto', 'lasuite') | list == []
         fail_msg: "child destinations {{ test_child_destinations }}, project destinations {{ test_project_destinations }}"
 
     - name: The verifier refuses another fingerprint, and a key file that is not the pinned one

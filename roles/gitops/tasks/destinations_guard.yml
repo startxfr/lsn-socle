@@ -5,17 +5,38 @@
 # name that a self-provisioner can request. Only the in-cluster server is accepted.
 # Argo CD reads * ? [ ] ! { } in a destination as a glob (`kube-*` covers kube-system, `openshift-?` covers openshift-x): a destination that holds one of
 # them is refused whatever its prefix (lsn-security, round 4, MF3). It is the first rule, before the prefix rule below. Server, name and namespace.
-# One exception, read in cluster-argocd 21.3.477 (2026-12-16): the AppProject lasuite allows the namespace `lasuite-*`, the prefix of the Suite, which cannot
-# cover kube-system or openshift-config. Exactly that value, as the namespace of an AppProject destination, and nowhere else (not as a child, not as a
-# server or a name); a chart that renders another pattern is refused.
+# One exception, read in cluster-argocd 21.3.477 (2026-12-16): the AppProject `lasuite` allows the namespace `lasuite-*`, the prefix of the Suite, which cannot
+# cover kube-system or openshift-config. Exactly that value, as the namespace of a destination of the AppProject NAMED lasuite, and nowhere else (not in another
+# AppProject, not as a child, not as a server or a name); a chart that renders another pattern is refused (lsn-security, round 7, user decision of 2026-12-17).
+# Residual, accepted for v0.11 and stated in ADR-0007: it covers every namespace lasuite-<x>, also the ones that this role did not create or check.
+# Each destination carries `project`, the name of its AppProject (verify_charts.py).
+- name: Refuse an AppProject destination that has no namespace, or one that is not text
+  ansible.builtin.assert:
+    that:
+      - gitops_project_destinations | rejectattr('namespace', 'defined') | list | length == 0
+      - gitops_project_destinations | selectattr('namespace', 'defined') | rejectattr('namespace', 'string') | list | length == 0
+    fail_msg: >-
+      An AppProject of the verified root has a destination without a namespace, or whose namespace is not text. Every destination is judged by its namespace, so
+      a destination without one is refused (lsn-security, round 7). Nothing was applied to the cluster beyond the checks.
+    quiet: true
+
+- name: Name the namespaces of the AppProject destinations that are to be judged
+  ansible.builtin.set_fact:
+    gitops_dest_namespaces: >-
+      {{ (gitops_project_destinations | selectattr('namespace', 'defined') | rejectattr('namespace', 'equalto', 'lasuite-*')
+            | map(attribute='namespace') | list)
+         + (gitops_project_destinations | selectattr('namespace', 'defined') | selectattr('namespace', 'equalto', 'lasuite-*')
+            | selectattr('project', 'defined') | rejectattr('project', 'equalto', 'lasuite') | map(attribute='namespace') | list)
+         + (gitops_project_destinations | selectattr('namespace', 'defined') | selectattr('namespace', 'equalto', 'lasuite-*')
+            | rejectattr('project', 'defined') | map(attribute='namespace') | list) }}
+
 - name: Name the destinations that are globs
   ansible.builtin.set_fact:
     gitops_destinations_glob: >-
       {{ (gitops_child_destinations | select('search', '[*?\[\]!{}]') | list)
-         + (gitops_project_destinations | map('dict2items') | flatten | rejectattr('key', 'equalto', 'namespace') | map(attribute='value')
+         + (gitops_project_destinations | map('dict2items') | flatten | rejectattr('key', 'in', ['namespace', 'project']) | map(attribute='value')
             | select('search', '[*?\[\]!{}]') | list)
-         + (gitops_project_destinations | selectattr('namespace', 'defined') | map(attribute='namespace') | reject('equalto', 'lasuite-*')
-            | select('search', '[*?\[\]!{}]') | list) }}
+         + (gitops_dest_namespaces | select('search', '[*?\[\]!{}]') | list) }}
 
 - name: Refuse a root that deploys into a glob
   ansible.builtin.assert:
@@ -30,8 +51,7 @@
     gitops_destinations_open: >-
       {{ (gitops_child_destinations | reject('match', '^(openshift|kube)-') | reject('equalto', gitops_argocd_namespace)
           | difference(gitops_ns_targets) | list)
-         + (gitops_project_destinations | map(attribute='namespace') | reject('match', '^(openshift|kube)-') | reject('equalto', 'lasuite-*')
-            | reject('equalto', gitops_argocd_namespace) | difference(gitops_ns_targets) | list)
+         + (gitops_dest_namespaces | reject('match', '^(openshift|kube)-') | reject('equalto', gitops_argocd_namespace) | difference(gitops_ns_targets) | list)
          + (gitops_project_destinations | rejectattr('server', 'equalto', 'https://kubernetes.default.svc')
             | map(attribute='server') | map('regex_replace', '^.*$', 'server:other') | list)
          + (gitops_project_destinations | selectattr('name', 'defined') | rejectattr('name', 'equalto', 'in-cluster')

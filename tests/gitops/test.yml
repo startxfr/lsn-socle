@@ -441,9 +441,10 @@
           problems: ['differs: operation']
         - name: an automated operation with the options of a normal sync
           live: >-
-            {{ test_rr | combine({'operation': {'initiatedBy': {'automated': true}, 'retry': {'limit': 5}, 'sync': {'revision': '1.2.3', 'prune':
+            {{ test_rr | combine({'spec': {'syncPolicy': {'syncOptions': ['CreateNamespace=false']}},
+                                  'operation': {'initiatedBy': {'automated': true}, 'retry': {'limit': 5}, 'sync': {'revision': '1.2.3', 'prune':
             true, 'syncOptions': ['CreateNamespace=false'], 'syncStrategy': {'hook': {}}}}}, recursive=true) }}
-          rendered: "{{ test_rr }}"
+          rendered: "{{ test_rr | combine({'spec': {'syncPolicy': {'syncOptions': ['CreateNamespace=false']}}}, recursive=true) }}"
           problems: []
         - name: an operation that is null
           live: >-
@@ -471,6 +472,121 @@
             {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncStrategy': {'apply': {'force': true}}}}}, recursive=true) }}
           rendered: "{{ test_rr }}"
           problems: ['differs: operation']
+        # Round 7, MF-B: in Argo CD the hook strategy embeds the apply one and Force() falls back to hook.force.
+        - name: an operation that forces through the hook strategy
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncStrategy': {'hook': {'force': true}}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation with an apply strategy that holds anything, even force false
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncStrategy': {'apply': {'force': false}}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation with a hook strategy that holds anything, even force false
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncStrategy': {'hook': {'force': false}}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation with both strategies
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncStrategy': {'apply': {}, 'hook': {}}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation with a strategy that is null
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncStrategy': none}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation with an empty apply strategy
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncStrategy': {'apply': {}}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: []
+        - name: an operation with an empty hook strategy
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncStrategy': {'hook': {}}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: []
+        # Round 7, S-8: the sync options of an operation are among the ones of the root itself.
+        - name: an operation with server-side apply that the root does not have
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncOptions': ['ServerSideApply=true']}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation that does not fail on shared resources
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncOptions': ['FailOnSharedResource=false']}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation that creates namespaces, when the root does not
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncOptions': ['CreateNamespace=true']}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation with the sync options of the root
+          live: >-
+            {{ test_rr | combine({'spec': {'syncPolicy': {'syncOptions': ['CreateNamespace=true', 'PruneLast=true']}},
+                                  'operation': {'sync': {'revision': '1.2.3', 'syncOptions': ['PruneLast=true']}}}, recursive=true) }}
+          rendered: "{{ test_rr | combine({'spec': {'syncPolicy': {'syncOptions': ['CreateNamespace=true', 'PruneLast=true']}}}, recursive=true) }}"
+          problems: []
+        - name: an operation with a sync option that is not text
+          live: >-
+            {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'syncOptions': [{'a': 'b'}]}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: operation']
+        - name: an operation that replaces when the root itself says Replace=true
+          live: >-
+            {{ test_rr | combine({'spec': {'syncPolicy': {'syncOptions': ['Replace=true']}},
+                                  'operation': {'sync': {'revision': '1.2.3', 'syncOptions': ['Replace=true']}}}, recursive=true) }}
+          rendered: "{{ test_rr | combine({'spec': {'syncPolicy': {'syncOptions': ['Replace=true']}}}, recursive=true) }}"
+          problems: ['differs: operation']
+        - name: an operation that forces when the root itself says Force=true
+          live: >-
+            {{ test_rr | combine({'spec': {'syncPolicy': {'syncOptions': ['Force=true']}},
+                                  'operation': {'sync': {'revision': '1.2.3', 'syncOptions': ['Force=true']}}}, recursive=true) }}
+          rendered: "{{ test_rr | combine({'spec': {'syncPolicy': {'syncOptions': ['Force=true']}}}, recursive=true) }}"
+          problems: ['differs: operation']
+        # Round 7, S-7: the result of the last sync.
+        - name: a sync result that carries another revision
+          live: >-
+            {{ test_rr | combine({'status': {'operationState': {'syncResult': {'revision': '9.9.9'}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: syncResult']
+        - name: a sync result that carries another source
+          live: >-
+            {{ test_rr | combine({'status': {'operationState': {'syncResult': {'revision': '1.2.3',
+                                  'source': {'repoURL': 'https://x.example.invalid', 'chart': 'c', 'targetRevision': '1.2.3'}}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: syncResult']
+        - name: a sync result with revisions
+          live: >-
+            {{ test_rr | combine({'status': {'operationState': {'syncResult': {'revision': '1.2.3', 'revisions': ['9.9.9']}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: syncResult']
+        - name: a sync result with sources
+          live: >-
+            {{ test_rr | combine({'status': {'operationState': {'syncResult': {'revision': '1.2.3',
+                                  'sources': [{'repoURL': 'https://x.example.invalid'}]}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: syncResult']
+        - name: a sync result with a key that is not known
+          live: >-
+            {{ test_rr | combine({'status': {'operationState': {'syncResult': {'revision': '1.2.3',
+                                  'managedNamespaceMetadata': {'labels': {'a': 'b'}}}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: syncResult']
+        - name: a sync result that is null
+          live: >-
+            {{ test_rr | combine({'status': {'operationState': {'syncResult': none}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: ['differs: syncResult']
+        - name: a sync result that is normal
+          live: >-
+            {{ test_rr | combine({'status': {'operationState': {'syncResult': {'revision': '1.2.3', 'source': test_rr.spec.source,
+                                  'resources': [{'kind': 'Application', 'name': 'x', 'status': 'Synced'}]}}}}, recursive=true) }}
+          rendered: "{{ test_rr }}"
+          problems: []
         - name: an operation state that carries another revision
           live: >-
             {{ test_rr | combine({'status': {'operationState': {'operation': {'sync': {'revision': '9.9.9'}}}}}, recursive=true) }}
@@ -682,7 +798,62 @@
           vars:
             gitops_ns_targets: "{{ test_targets }}"
             gitops_child_destinations: [lasuite-dev]
-            gitops_project_destinations: [{server: "{{ test_in }}", namespace: lasuite-dev}, {server: "{{ test_in }}", namespace: "lasuite-*"}]
+            gitops_project_destinations: >-
+              {{ [{'server': test_in, 'namespace': 'lasuite-dev', 'project': 'lasuite'}, {'server': test_in, 'namespace': 'lasuite-*', 'project': 'lasuite'}] }}
+        # Round 7, user decision of 2026-12-17: the pattern is allowed in the AppProject named lasuite and in no other one.
+        - name: lasuite-* in another AppProject than lasuite
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: [lasuite-dev]
+            gitops_project_destinations: >-
+              {{ [{'server': test_in, 'namespace': 'lasuite-dev', 'project': 'lasuite'}, {'server': test_in, 'namespace': 'lasuite-*', 'project': 'other'}] }}
+          refused: true
+          msg: "pattern"
+        - name: lasuite-* in an AppProject whose name starts with lasuite
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: [lasuite-dev]
+            gitops_project_destinations: >-
+              {{ [{'server': test_in, 'namespace': 'lasuite-*', 'project': 'lasuite-x'}] }}
+          refused: true
+          msg: "pattern"
+        - name: lasuite-* with no project name
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: [lasuite-dev]
+            gitops_project_destinations: [{server: "{{ test_in }}", namespace: "lasuite-*"}]
+          refused: true
+          msg: "pattern"
+        - name: a destination in the AppProject lasuite that is not covered
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: [lasuite-dev]
+            gitops_project_destinations: >-
+              {{ [{'server': test_in, 'namespace': 'team-x', 'project': 'lasuite'}] }}
+          refused: true
+          msg: "team-x"
+        - name: an AppProject destination without a namespace
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: >-
+              {{ [{'server': test_in, 'name': 'in-cluster', 'project': 'lasuite'}] }}
+          refused: true
+          msg: "without a namespace"
+        - name: an AppProject destination whose namespace is not text
+          file: destinations_guard.yml
+          vars:
+            gitops_ns_targets: "{{ test_targets }}"
+            gitops_child_destinations: []
+            gitops_project_destinations: >-
+              {{ [{'server': test_in, 'namespace': ['lasuite-dev'], 'project': 'lasuite'}] }}
+          refused: true
+          msg: "without a namespace"
         - name: lasuite-* as the namespace of a child
           file: destinations_guard.yml
           vars:
@@ -1202,6 +1373,33 @@
               project: lasuite
               destination: {server: 'https://kubernetes.default.svc', namespace: lasuite-dev}
               source: {repoURL: 'https://h.example.invalid/stable', chart: c, targetRevision: 1.2.3}
+        - name: the destinations of an AppProject carry the name of their project
+          rc: 0
+          out_has: '"project": "other"'
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: other, namespace: openshift-gitops}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+        - name: a key given twice in the rendering
+          rc: 1
+          msg: "given twice"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite, namespace: openshift-gitops}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}], destinations: []}
+        - name: a key given twice in a nested mapping of the rendering
+          rc: 1
+          msg: "given twice"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite, namespace: openshift-gitops}
+            spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev, namespace: kube-system}]}
         - name: a List whose items is null
           rc: 1
           msg: "not a list"
