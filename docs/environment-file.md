@@ -148,7 +148,7 @@ of the helm-repository.
 
 | Key | Required | Meaning |
 |---|---|---|
-| `socle_gitops.argocd_chart_version` | no | The version of the chart `cluster-argocd` that ships `values-lasuite-gitops.yaml` and `values-aoa-lasuite.yaml`. Pinned, never a moving branch. Default `21.3.474` (its root installs `lsn-operator` v0.10.0, Suite release 2027.1.0-alpha.12). |
+| `socle_gitops.argocd_chart_version` | no | The version of the chart `cluster-argocd` that ships `values-lasuite-gitops.yaml` and `values-aoa-lasuite.yaml`. Pinned, never a moving branch. Default `21.3.477`; the versions of the operator and of the Suite that its root installs are read from the chart before a run. Its AppProject `lasuite` has one role, for the group `system:cluster-admins` only, and allows the namespace pattern `lasuite-*`: the role accepts exactly that, in that project only (a residual: it covers every namespace `lasuite-<x>`, also the ones the role did not create or check; accepted for v0.11, an exact list is asked of the chart). |
 | `socle_gitops.chart_repo_url` | no | The release index of the helm-repository. Default `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable`. |
 | `socle_gitops.operator_channel`, `operator_version` | no | The OpenShift GitOps operator, pinned. Defaults `gitops-1.22` and `v1.22.6` (starting CSV `openshift-gitops-operator.v1.22.6`, approval Automatic). It runs in the namespace `openshift-gitops-operator`, which the role creates. |
 | `socle_gitops.operator_infra_nodes` | no | Default `false`. `true` only on a cluster with infra nodes: on a single node or a compact cluster the operator would stay `Pending`. |
@@ -351,13 +351,23 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
 - A Jinja template (`{{`, `{%`, `{#`), a `#jinja2` header, a YAML tag (`!!omap`, `!!binary`, `!vault`...), an anchor or an alias, a control character, a number
   beyond 2^53, a NaN, or more than one YAML document. Ansible renders extra variables lazily, so a template can give one answer at a check and another at the
   write that follows, or run a command on the controller (`lookup('pipe', ...)`). Write the value itself. A file that is refused for one of these gives exit
-  code 1 (a file that cannot be read as one YAML document gives 2); the message names the place, never the value.
+  code 1, also a file with several YAML documents (a file that cannot be read as YAML gives 2); the message names the line, never the value or the name of a key. Also refused: a
+  key that starts with `__ansible`, a format, private-use or unassigned character (a right-to-left mark, a zero-width space, a byte-order mark inside a string), and
+  `socle_step`, `socle_kubeconfig` as keys (the checker sets them from `STEP` and `KUBECONFIG_FILE`; `EXTRA` cannot give them either, nor `tofu_apply_sha256`).
 - **How the file reaches Ansible.** `make run` does not give your file to Ansible. `scripts/normalise-run.py` parses it with a YAML loader that accepts no tag, judges it,
   and writes the **one** file of extra variables that Ansible gets (strict JSON, mode 0600, in a fresh directory of the cache root that is removed on exit), with
   `socle_step`, `tofu_apply_sha256` (from `SHA=`), `socle_kubeconfig` (from `KUBECONFIG_FILE=`) and the pairs of `EXTRA`. `scripts/make-run.sh` builds the command
   from validated words; `STEP` is `[a-z0-9-]` up to 40 characters, `SHA` is 64 hexadecimal digits, a path has no `..`, `EXTRA` has no quote, backslash, `$` or
   other shell character. **The only supported and checked path is `make run`.** A direct `ansible-playbook -e @file` gets the guard of the playbook and nothing
   else: templates and keys of its extra variables are NOT checked.
+- **The navigator gets an empty environment.** `ansible-navigator` forwards every `ANSIBLE_*` and `ANSIBLE_NAVIGATOR_*` variable of your shell into the container (a
+  `ANSIBLE_COLLECTIONS_PATH` would replace the collection, and with it the guard), so `scripts/make-run.sh` runs it with `env -i` and a short list: `PATH`, `LANG`, `LC_ALL`,
+  `LC_CTYPE`, `TERM`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME` (podman finds its images there), `PYTHONUSERBASE` (a navigator installed
+  with `pip install --user`), `AWS_PROFILE`, `AWS_REGION` and `AWS_DEFAULT_REGION`, plus `ANSIBLE_NAVIGATOR_CONFIG` set to the `ansible-navigator.yml` of the tree. Its `HOME` is an
+  empty directory of the run, so the runner mounts no `~/.ssh` into the container and the navigator reads no settings file of your home. `SSH_AUTH_SOCK` is not passed. The run
+  refuses to start when there is an `ansible.cfg` in the directory (Ansible would read it). `KUBECONFIG_FILE` must be an existing file (its real path is used); a missing
+  path, a directory or `~user` is refused. `make` itself never runs a command held in a value you type (`make run STEP='...'`): the variables you may give are made plain text
+  at the top of the Makefile.
 - A cloud credential, a pull secret, an SSH key, a token, a kubeconfig or a password. Give the **path** of
   the file in `~/.config/lsn/secrets/`, not its content. AWS credentials come from the AWS profile of the lab (`AWS_PROFILE`, `~/.config/lsn/aws/`), never from the file.
 - A value that depends on a run and belongs to the outputs: those go to the output directory.

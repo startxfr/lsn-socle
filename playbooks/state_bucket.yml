@@ -1,11 +1,11 @@
 ---
 # The OpenTofu state bucket of one environment (ADR-0003, WP-0001 T3). A person runs each step
 # (ADR-0004), once per environment, in this order:
-#   -e socle_step=bootstrap-plan    plan the bucket on a local state (outside every Git repository)
-#   -e socle_step=bootstrap-apply   apply that plan:  -e tofu_apply_sha256=<printed by the plan>
-#   -e socle_step=migrate           move the local state into the bucket itself
-# Later changes of the bucket: -e socle_step=plan, then apply, on the state in the bucket; state-list and
-# unlock (-e tofu_unlock_id=<id> -e tofu_unlock_confirm=<id>) for the state itself.
+#   STEP=bootstrap-plan    plan the bucket on a local state (outside every Git repository)
+#   STEP=bootstrap-apply   apply that plan:  SHA=<printed by the plan>
+#   STEP=migrate           move the local state into the bucket itself
+# Later changes of the bucket: STEP=plan, then apply, on the state in the bucket; state-list and
+# unlock (EXTRA='-e tofu_unlock_id=<id> -e tofu_unlock_confirm=<id>') for the state itself.
 #
 #   make run PLAYBOOK=state_bucket ENV=<environment>.yml STEP=bootstrap-plan   (the only supported path: a direct run gets the guard only)
 - name: State bucket of the environment

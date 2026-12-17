@@ -6,6 +6,20 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 7 of the lsn-security review (a9e6d3f..; two must-fix, nine should-fix, nits). `make run`: the navigator runs under `env -i` with a short list (`PATH`, `LANG`,
+  `LC_ALL`, `LC_CTYPE`, `TERM`, `XDG_*` for podman, `PYTHONUSERBASE`, `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`) and `ANSIBLE_NAVIGATOR_CONFIG` of the tree: the
+  navigator forwarded every `ANSIBLE_*` of the shell into the container (a `ANSIBLE_COLLECTIONS_PATH` replaced the collection and the guard, `ANSIBLE_NAVIGATOR_CONTAINER_OPTIONS=--privileged`
+  was applied; a stub podman showed it), and the runner mounted `~/.ssh` (its `HOME` is now an empty directory of the run, `SSH_AUTH_SOCK` is not passed). The run refuses an
+  `ansible.cfg` in the working directory. Make: every variable a person may give is made plain text at the top of the Makefile (14 of 20 variables ran a typed `$(shell ...)`
+  before, none now; checked on the host with make, not in the image, which has no make); `CACHE_ROOT` follows `XDG_CACHE_HOME`. `make-run.sh`: a value with a second line is refused;
+  the checker runs with `python -E` (`-I` also drops `/usr/local/.../site-packages`, where PyYAML is in the image). `normalise-run.py`: `socle_step`, `socle_kubeconfig` and `tofu_apply_sha256` cannot be given in the file or in `EXTRA`;
+  `KUBECONFIG_FILE` must be an existing file (its real path is used; a directory, `~` or a missing path is refused); a YAML tag that cannot read its scalar is a refusal
+  without the value; the file is read with a bound; a key counts as a node; several documents give exit 1; keys that start with `__ansible`, and format and private-use
+  characters, are refused; messages name a line, never a key or a value; the output file is never overwritten. `gitops`: the namespace `lasuite-*` is accepted only in the
+  AppProject named `lasuite` (residual, user decision of 2026-12-17: it covers every `lasuite-<x>`, stated in ADR-0007); the judge of the operation allows `syncStrategy` only as
+  `{}`, `apply: {}` or `hook: {}` (a `hook.force` forced the sync), the `syncOptions` of an operation must be among the ones of the root, and `status.operationState.syncResult`
+  is judged; the rendering judge refuses a key given twice; a destination without a namespace gets a clear refusal. Docs: the stale 21.3.474 defaults, the playbook headers.
+
 - Round 6 of the lsn-security review (85805c9..96a5a7b; MF12 to MF15 and the rest). **Breaking** for `make run`: **Ansible no longer gets your environment file.**
   `scripts/normalise-run.py` parses it (no YAML tag, anchor, alias, template, `#jinja2` header, control character, NaN or number beyond 2^53; `socle_*` keys only) and
   writes the one file of extra variables that Ansible gets, as strict JSON in a fresh directory of the cache root; `scripts/make-run.sh` builds the command from

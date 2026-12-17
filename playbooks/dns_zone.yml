@@ -1,9 +1,9 @@
 ---
 # The public DNS zone of one environment, base domain of its clusters (WP-0001 T4). Run once per
 # environment by a person (ADR-0004), after the state bucket:
-#   -e socle_step=plan     then read the plan text it names
-#   -e socle_step=apply    -e tofu_apply_sha256=<printed by the plan>
-#   -e socle_step=output   the name servers: add them as NS records of the zone in its parent,
+#   STEP=plan     then read the plan text it names
+#   STEP=apply    SHA=<printed by the plan>
+#   STEP=output   the name servers: add them as NS records of the zone in its parent,
 #                          unless socle_dns.parent_zone (the parent's name, in the same account) let
 #                          OpenTofu create the delegation, which is then its only record in the parent
 #

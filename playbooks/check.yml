@@ -1,5 +1,5 @@
 ---
-# Read-only checks of an OpenShift cluster for lsn-operator (WP-0001 T6): -e socle_step=cluster|day2.
+# Read-only checks of an OpenShift cluster for lsn-operator (WP-0001 T6): STEP=cluster|day2.
 # For a cluster that aws_ipi did not install, give its kubeconfig (mounted read-only):
 #   make run PLAYBOOK=check ENV=<environment file> STEP=day2 KUBECONFIG_FILE=<path>
 - name: Read-only checks

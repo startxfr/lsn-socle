@@ -76,8 +76,11 @@ Chosen option 2.
   `CatalogSource` of `lsn-operator` is pinned by digest, which fixes its version.
 - **Licence:** the GPL charts are consumed at run time; their templates are never copied into
   lsn-socle, whose code stays MIT.
-- **Versions** (helm-repository, signed): `cluster-argocd` 21.3.474, the default of the role since
-  2026-12-13: its root installs `lsn-operator` v0.10.0 (catalog `@sha256:5154782b…`) and the Suite release 2027.1.0-alpha.12,
+- **Versions** (helm-repository, signed): `cluster-argocd` 21.3.477, the default of the role since 2026-12-16: its AppProject `lasuite` has one role (group
+  `system:cluster-admins` only) and allows the namespace pattern `lasuite-*`; the versions of the operator and of the Suite are read from the chart before a run.
+  **Residual accepted for v0.11** (user decision of 2026-12-17, lsn-security round 7): the role accepts that pattern only as a destination namespace of the
+  AppProject named `lasuite`, so it covers every namespace `lasuite-<x>`, also the ones that this role did not create or check; an exact list is asked of the
+  chart for a later version. Before it, `cluster-argocd` 21.3.474, the default of 2026-12-13 (the version of the first run): its root installs `lsn-operator` v0.10.0 (catalog `@sha256:5154782b…`) and the Suite release 2027.1.0-alpha.12,
   `cluster-lasuite` 21.3.474 inside. Before it 21.3.473 (same operator, Suite alpha.11) and
   21.3.471 of 2026-12-12 (it labels the La Suite namespaces `argocd.argoproj.io/managed-by` and fixes the SCC of `cluster-opensearch`,
   after the first real run; before it 21.3.467 of 2026-12-11, 21.3.440 with `lsn-operator` v0.8.0, and 21.3.438, the same content as the

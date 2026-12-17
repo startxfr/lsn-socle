@@ -1,15 +1,15 @@
 ---
-# OpenShift IPI on AWS (WP-0001 T4): one step per run, chosen with -e socle_step=<step> (ADR-0002).
+# OpenShift IPI on AWS (WP-0001 T4): one step per run, chosen with STEP=<step> of make run (ADR-0002).
 # A person runs every step that calls AWS (ADR-0004). In order:
 #   plan, apply           OpenTofu root targets/aws-ipi: checks the DNS zone, creates the suite buckets
-#                         (apply needs -e tofu_apply_sha256=<printed by plan>)
+#                         (apply needs SHA=<printed by plan>)
 #   install-config        writes install-config.yaml from local files only; read it
 #   install               openshift-install create cluster (about 40 to 60 minutes)
 #   gitops-render, gitops Argo CD and the root Application on helm-repository charts (ADR-0007, WP-0001 T5)
 #   check-cluster, check  read-only checks of the cluster, then also of day 2 (WP-0001 T6)
 #   port25-render, port25-apply, port25-read, port25-delete
 #                         throwaway test of inbound port 25 through the NLB (WP-0002); apply needs
-#                         -e socle_test_source_cidr=<your public IP>/32
+#                         EXTRA='-e socle_test_source_cidr=<your public IP>/32'
 #   destroy-cluster       openshift-install destroy cluster (-e openshift_install_confirm_destroy=<cluster>)
 #   destroy-plan, destroy-apply   remove the OpenTofu resources of the run
 #   teardown-check        read-only: nothing of the cluster left, the environment zone and its delegation intact

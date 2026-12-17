@@ -1,5 +1,5 @@
 ---
-# Day 2 on an existing OpenShift or OKD cluster (ADR-0007): -e socle_step=render|apply, with
+# Day 2 on an existing OpenShift or OKD cluster (ADR-0007): STEP=render|apply, with
 # socle_kubeconfig (a path) in the environment file when the cluster was not installed by aws_ipi.
 #   make run PLAYBOOK=gitops ENV=<environment file> STEP=render
 - name: Day 2 through Argo CD
