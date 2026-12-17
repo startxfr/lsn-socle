@@ -1757,7 +1757,10 @@
 
     - name: The copy is made before the checks, the manifests and the writes of apply
       vars:
-        test_names: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/main.yml') | from_yaml | map(attribute='name') | list }}"
+        test_main_tasks: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/main.yml') | from_yaml }}"
+        test_names: "{{ test_main_tasks | map(attribute='name') | list }}"
+        test_copy_task: >-
+          {{ test_main_tasks | selectattr('name', 'equalto', 'Copy once the values that the checks, the manifests and the writes share') | first }}
       ansible.builtin.assert:
         that:
           - test_names.index('Copy once the values that the checks, the manifests and the writes share') < test_names.index('Check the inputs')
@@ -1765,6 +1768,8 @@
           - >-
             test_names.index('Copy once the values that the checks, the manifests and the writes share')
             < test_names.index('Judge the inputs that decide the namespaces')
+          - test_copy_task.when == "gitops_action == 'apply'"
+          - test_copy_task['ansible.builtin.include_tasks'] == 'values_freeze.yml'
         quiet: true
 
     # The inputs are judged again on the copies (MF7): a value that was a namespace of the suite when main.yml judged it, and is not when it is copied, stops
