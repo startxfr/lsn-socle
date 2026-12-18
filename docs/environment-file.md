@@ -52,7 +52,7 @@ socle_suite_s3:                      # the external S3 of the suite (optional)
       bucket_prefix: example-lsnsocle-t1   # buckets <prefix>-docs, -drive, -messages
   force_destroy: true                # a throwaway run: the teardown may delete non-empty buckets
 socle_gitops:                        # day 2 through Argo CD (optional)
-  # argocd_chart_version: "21.3.477" # the default: cluster-argocd as published
+  # argocd_chart_version: "21.3.502" # the default: cluster-argocd as published
   secrets:
     - name: lasuite-s3
       namespace: lasuite-dev
@@ -143,13 +143,13 @@ it in `~/.config/lsn/secrets/` ([ADR-0004](adr/ADR-0004-secrets-and-who-runs-wha
 Day 2 on OpenShift goes through the role `gitops` (on OKD, `render` works and `apply` is refused until the OKD variants of the charts exist: [ADR-0010](adr/ADR-0010-compact-cluster-and-okd-on-aws.md))
 ([ADR-0007](adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)): `lsn-socle` installs Argo CD and one root
 `Application`, and Argo CD installs the operators and `lsn-operator` from the charts of the STARTX helm-repository.
-The block `socle_gitops` is optional for the other playbooks. The defaults follow the charts published with tag 21.3.477
+The block `socle_gitops` is optional for the other playbooks. The defaults follow the charts published with tag 21.3.502
 of the helm-repository.
 
 | Key | Required | Meaning |
 |---|---|---|
-| `socle_gitops.argocd_chart_version` | no | The version of the chart `cluster-argocd` that ships `values-lasuite-gitops.yaml` and `values-aoa-lasuite.yaml`. Pinned, never a moving branch. Default `21.3.477`; the versions of the operator and of the Suite that its root installs are read from the chart before a run. Its AppProject `lasuite` has one role, for the group `system:cluster-admins` only, and allows the namespace pattern `lasuite-*`: the role accepts exactly that, in that project only (a residual: it covers every namespace `lasuite-<x>`, also the ones the role did not create or check; accepted for v0.11, an exact list is asked of the chart). |
-| `socle_gitops.chart_repo_url` | no | The release index of the helm-repository. Default `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable`. |
+| `socle_gitops.argocd_chart_version` | no | The version of the chart `cluster-argocd` that ships `values-lasuite-gitops.yaml` and `values-aoa-lasuite.yaml`. Pinned, never a moving branch. Default `21.3.502`; the versions of the operator and of the Suite that its root installs are read from the chart before a run. Its AppProject `lasuite` has one role, for the group `system:cluster-admins` only, and allows the namespace pattern `lasuite-*`: the role accepts exactly that, in that project only (a residual: it covers every namespace `lasuite-<x>`, also the ones the role did not create or check; accepted for v0.11, an exact list is asked of the chart). |
+| `socle_gitops.chart_repo_url` | no | The release index of the helm-repository. Default `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/21`, the repository of the line 21, which never loses a version: `stable` keeps only the two latest versions of each chart (since 2026-12-17), so a pin there stops working when `stable` rotates. |
 | `socle_gitops.operator_channel`, `operator_version` | no | The OpenShift GitOps operator, pinned. Defaults `gitops-1.22` and `v1.22.6` (starting CSV `openshift-gitops-operator.v1.22.6`, approval Automatic). It runs in the namespace `openshift-gitops-operator`, which the role creates. |
 | `socle_gitops.operator_infra_nodes` | no | Default `false`. `true` only on a cluster with infra nodes: on a single node or a compact cluster the operator would stay `Pending`. |
 | `socle_gitops.argocd_values` | no | More values for `cluster-argocd`, merged last into both passes. |
@@ -164,7 +164,7 @@ of the helm-repository.
 | `socle_gitops.s3_secret_name` | no | The name of the S3 Secret of the suite. Default `lasuite-s3`. |
 | `socle_gitops.domain` | no | The apps domain. Default `apps.<cluster>.<base domain>`. |
 | `socle_gitops.cnpg_source` | no | The catalog of CloudNativePG: `certified-operators` (default) or `community-operators` (default on OKD); any other value is refused. |
-| `socle_gitops.s3_region`, `s3_endpoint`, `bucket_prefix` | no | The object storage of the suite. Defaults: the region of `socle_aws`, `https://s3.<region>.amazonaws.com`, and the prefix of the first set of `socle_suite_s3`. An empty value is not passed. `s3_endpoint` must be `https://` followed by a host name (no `http`, no IP address, no credentials): the role refuses anything else before the chart sees it. |
+| `socle_gitops.s3_region`, `s3_endpoint`, `bucket_prefix` | no | The object storage of the suite. Defaults: the region of `socle_aws`, `https://s3.<region>.amazonaws.com` (derived from the buckets that `socle_suite_s3` provisions), and the prefix of the first set of `socle_suite_s3`. **The endpoint is required** by `cluster-argocd` 21.3.502: when no bucket is provisioned here (a store on premises), set `s3_endpoint`; when buckets are provisioned and `s3_endpoint` differs from the derived endpoint, the run stops (one source of truth). `s3_endpoint` must be `https://` followed by a DNS name of at least three labels (no `http`, no IP address, no credentials, no path, query or fragment, no `localhost`, `*.local`, `*.internal`, `*.svc`, `*.cluster` or `*.pod` name): the role refuses anything else before the chart sees it. |
 | `socle_gitops.root_values` | removed | Refused if set. The chart declares exactly the vars that the role sets from the keys above, and refuses any other (helm E1 v7), so a free-form value could only bypass the checks or break the root. The root Application carries `application.vars` and nothing else, so no key can reach the AppProject of the Suite. Every value of `application.vars` is `A-Za-z0-9._:/-` only. |
 | `socle_gitops.secrets` | no | The Secrets that Argo CD must never carry: a list of `{name, namespace, env_file}`. `env_file` is the **path** of a file of `KEY=VALUE` lines (blank lines and `#` comments are skipped, a value may contain `=`); its content is read on the controller and never logged. For example `lasuite-s3`, from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. |
 | `socle_gitops.suiteplatform.name` | no | The `SuitePlatform` to wait for at the end. It is **cluster-scoped, so it has no namespace**. Empty: no wait. |

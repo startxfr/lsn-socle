@@ -37,10 +37,30 @@
         gitops_s3_endpoint | length == 0
         or (gitops_s3_endpoint | length <= 253 and gitops_s3_endpoint == (gitops_s3_endpoint | trim)
             and gitops_s3_endpoint is match(gitops_s3_endpoint_pattern)
+            and gitops_s3_endpoint is not search(gitops_s3_endpoint_local_names)
             and ((gitops_s3_endpoint | regex_findall(':([0-9]+)$') | first | default('1')) | int) <= 65535)
     fail_msg: >-
-      socle_gitops.s3_endpoint must be https://<host name>[:<port>] (no http, no IP address or hex host, no user, no path, a port up to 65535):
-      the chart cluster-argocd refuses anything else. The value is not printed: it may hold a password.
+      socle_gitops.s3_endpoint must be https://<DNS name of at least three labels>[:<port>] (no http, no IP address or hex host, no user, no path,
+      query or fragment, no local or cluster name, a port up to 65535): the chart cluster-argocd refuses anything else.
+      The value is not printed: it may hold a password.
+    quiet: true
+
+# cluster-argocd 21.3.502 refuses a root without s3Endpoint. The role derives it from the object storage that it provisions; a value of
+# socle_gitops.s3_endpoint is for another store, and when the buckets are provisioned here the two must be the same (one source of truth, lsn-main, 2026-12-17).
+- name: Require an S3 endpoint
+  ansible.builtin.assert:
+    that: gitops_s3_endpoint | length > 0
+    fail_msg: >-
+      The S3 endpoint is required by the chart cluster-argocd 21.3.502 and there is none: the role derives it from the buckets that it provisions
+      (socle_suite_s3 and the region of socle_aws); for a store that it does not provision, set socle_gitops.s3_endpoint.
+    quiet: true
+
+- name: Refuse two sources for the S3 endpoint
+  ansible.builtin.assert:
+    that: gitops_s3_endpoint_given | length == 0 or gitops_s3_endpoint_derived | length == 0 or gitops_s3_endpoint_given == gitops_s3_endpoint_derived
+    fail_msg: >-
+      socle_gitops.s3_endpoint differs from the endpoint of the buckets that this role provisions (socle_suite_s3, region of socle_aws): there is one
+      source of truth. Remove socle_gitops.s3_endpoint, or do not provision the buckets here. The values are not printed.
     quiet: true
 
 # socle_gitops.root_values is gone (lsn-security M1, E1 v7): the chart declares exactly the vars that the role sets from its own checked keys, and

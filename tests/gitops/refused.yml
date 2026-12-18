@@ -12,6 +12,7 @@
         gitops_distribution: "{{ test_case.vars.gitops_distribution | default('ocp') }}"
         gitops_output_dir: "{{ test_case.vars.gitops_output_dir | default(socle_output_dir) }}"
         socle_gitops: "{{ test_case.vars.socle_gitops | default(test_socle_gitops) }}"
+        socle_suite_s3: "{{ test_case.vars.socle_suite_s3 | default(test_suite_s3) }}"
 
     - name: Not reached
       ansible.builtin.fail:

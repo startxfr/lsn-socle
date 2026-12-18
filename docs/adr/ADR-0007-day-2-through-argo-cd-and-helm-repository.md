@@ -66,7 +66,7 @@ Chosen option 2.
      (`certified-operators`, `community-operators` on OKD);
   4. wait for health: every `Application` `Healthy`, then the `SuitePlatform` `Available`.
 - **Charts** (helm-repository, GPL-3.0, written by the user's helm-repository session, not by
-  lsn-socle), from its release index `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable`:
+  lsn-socle), from its release index `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/21` (the repository of the line 21: `stable` keeps only the two latest versions of each chart since 2026-12-17 and 21.3.477 was dropped from it, `/21` never loses a version, with the `.tgz` and the `.prov` of each):
   the existing `cluster-argocd`, `cluster-certmanager`, `cluster-cloudnativedb` and `cluster-rhbk`;
   new ones: `cluster-opensearch` (operator, SCC `lsn-opensearch`, Tuned profile), `cluster-lasuite`
   (the `CatalogSource` and `Subscription` of `lsn-operator`, optionally a `SuitePlatform` and a
@@ -76,8 +76,11 @@ Chosen option 2.
   `CatalogSource` of `lsn-operator` is pinned by digest, which fixes its version.
 - **Licence:** the GPL charts are consumed at run time; their templates are never copied into
   lsn-socle, whose code stays MIT.
-- **Versions** (helm-repository, signed): `cluster-argocd` 21.3.477, the default of the role since 2026-12-16: its AppProject `lasuite` has one role (group
-  `system:cluster-admins` only) and allows the namespace pattern `lasuite-*`; the versions of the operator and of the Suite are read from the chart before a run.
+- **Versions** (helm-repository, signed): `cluster-argocd` 21.3.502, the default of the role since 2026-12-18 (21.3.477, the default of 2026-12-16, was dropped from
+  the `stable` index on 2026-12-17): each Application of its La Suite root is frozen whole by the chart (only `application.vars` and the order are free) and
+  `s3Endpoint` is a required variable (derived by the role from the object storage that it provisions, or `socle_gitops.s3_endpoint` for another store; the two may
+  not differ). Its AppProject `lasuite` has one role (group `system:cluster-admins` only) and still allows the namespace pattern `lasuite-*` (read in 21.3.502, as
+  in 21.3.477); the versions of the operator and of the Suite are read from the chart before a run.
   **Residual accepted for v0.11** (user decision of 2026-12-17, lsn-security round 7): the role accepts that pattern only as a destination namespace of the
   AppProject named `lasuite`, so it covers every namespace `lasuite-<x>`, also the ones that this role did not create or check; an exact list is asked of the
   chart for a later version. Before it, `cluster-argocd` 21.3.474, the default of 2026-12-13 (the version of the first run): its root installs `lsn-operator` v0.10.0 (catalog `@sha256:5154782b…`) and the Suite release 2027.1.0-alpha.12,

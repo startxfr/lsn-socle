@@ -8,14 +8,16 @@ gitops_output_dir: "{{ socle_output_dir | default('~/.local/share/lsn-socle/clus
 gitops_kubeconfig: "{{ socle_kubeconfig | default(gitops_output_dir ~ '/installer/auth/kubeconfig') }}"
 
 # The STARTX helm-repository release index, charts pinned at exact versions.
-gitops_chart_repo_url: "{{ socle_gitops.chart_repo_url | default('https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable') }}"
+gitops_chart_repo_url: "{{ socle_gitops.chart_repo_url | default('https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/21') }}"
 gitops_argocd_chart: cluster-argocd
 # The version that ships values-lasuite-gitops.yaml and values-aoa-lasuite.yaml (also the root chart below):
-# published and signed with tag 21.3.477 of the helm-repository (2026-12-15, E1 v10 and E1b v2): its AppProject lasuite has one role, admin, for the group
-# system:cluster-admins only (the 21.3.474 one also gave it to a group called admin, and is refused: verify_charts.py). The versions of the operator and of
-# the Suite that it installs are read from the chart before a run, not from here. 21.3.474 was the one of the run of 2026-12-13.
+# published and signed with tag 21.3.502 of the helm-repository (2026-12-17, E1c v10): each Application of the La Suite root is frozen whole by the chart (only
+# application.vars and the order are free) and s3Endpoint is a required variable. Its AppProject lasuite has one role, admin, for the group
+# system:cluster-admins only (the 21.3.474 one also gave it to a group called admin, and is refused: verify_charts.py), and still the destination pattern
+# lasuite-*. The versions of the operator and of the Suite that it installs are read from the chart before a run, not from here. 21.3.477 (the default
+# until 2026-12-18) was dropped from the stable index on 2026-12-17; 21.3.474 was the one of the run of 2026-12-13.
 # Never override the version of one Application of the root: move this default.
-gitops_argocd_chart_version: "{{ socle_gitops.argocd_chart_version | default('21.3.477') }}"
+gitops_argocd_chart_version: "{{ socle_gitops.argocd_chart_version | default('21.3.502') }}"
 gitops_argocd_release: lsn-socle-argocd
 # Provenance of the charts (ADR-0009): the public key of the helm-repository ("Startx DevTeam", docs/pgp_keys.asc of
 # startxfr/helm-repository, identical to the copy at helm-repository.readthedocs.io), shipped in files/, and its pinned
@@ -82,7 +84,7 @@ gitops_root_name: lsn-socle-root
 gitops_root_chart: "{{ socle_gitops.root_chart | default(gitops_argocd_chart) }}"
 gitops_root_chart_version: "{{ socle_gitops.root_chart_version | default(gitops_argocd_chart_version) }}" # required by apply
 gitops_root_value_files: "{{ socle_gitops.root_value_files | default(['values-aoa-lasuite.yaml']) }}"
-# The six required parameters of the stack, application.vars of values-aoa-lasuite.yaml (21.3.477).
+# The required parameters of the stack, application.vars of values-aoa-lasuite.yaml (21.3.502: six, with s3Endpoint).
 gitops_platform_name: "{{ socle_gitops.suiteplatform.name | default('') }}"
 gitops_platform_namespace: "{{ socle_gitops.platform_namespace | default('lasuite-dev') }}"
 gitops_suite_namespace: "{{ socle_gitops.suite_namespace | default('lasuite-dev-allinone') }}"
@@ -120,13 +122,22 @@ gitops_cnpg_source: >-
 # Optional: the object storage of the Suite (buckets <prefix>-docs, -drive, -messages), from the
 # suite_s3 settings of the aws_ipi target, else from socle_gitops. Empty values are not passed.
 gitops_s3_region: "{{ socle_gitops.s3_region | default(socle_aws.region | default('')) }}"
-gitops_s3_endpoint: "{{ socle_gitops.s3_endpoint | default(('https://s3.' ~ gitops_s3_region ~ '.amazonaws.com') if gitops_s3_region else '') }}"
+# s3Endpoint is REQUIRED by cluster-argocd 21.3.502 (E1c: no default, a placeholder would be rendered). One source of truth: by default it is
+# derived from the object storage that this repository provisions (the buckets of socle_suite_s3 in the region of socle_aws, the regional AWS endpoint);
+# socle_gitops.s3_endpoint is for a store that it does not provision (on premises) and must then pass the same rule; when the buckets are provisioned
+# and the two differ, the run stops (lsn-main guidance of 2026-12-17, to be reviewed by lsn-security).
+gitops_s3_provisioned: "{{ (socle_suite_s3.sets | default({})) | length > 0 and gitops_s3_region | length > 0 }}"
+gitops_s3_endpoint_derived: "{{ ('https://s3.' ~ gitops_s3_region ~ '.amazonaws.com') if gitops_s3_provisioned | bool else '' }}"
+gitops_s3_endpoint_given: "{{ socle_gitops.s3_endpoint | default('') }}"
+gitops_s3_endpoint: "{{ gitops_s3_endpoint_given if gitops_s3_endpoint_given | length > 0 else gitops_s3_endpoint_derived }}"
 gitops_bucket_prefix: >-
   {{ socle_gitops.bucket_prefix | default((socle_suite_s3.sets | default({})).values()
      | map(attribute='bucket_prefix') | first | default('')) }}
-# The S3 endpoint of the chart (helm-hachley, E1 v6): https, a host name whose last label starts with a letter, an optional port.
-gitops_s3_endpoint_pattern: "^https://([A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?[.])*\
+# The S3 endpoint of the chart (helm-hachley, E1c): https, a DNS name of at least three labels whose last label starts with a letter, an optional port, no
+# path, query or fragment, and no local or cluster name (localhost, local, localdomain, internal, svc, cluster, pod, home.arpa).
+gitops_s3_endpoint_pattern: "^https://([A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?[.]){2,}\
   [A-Za-z]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?(:[1-9][0-9]{0,4})?$"
+gitops_s3_endpoint_local_names: "(^|[.])(localhost|local|localdomain|internal|svc|cluster|pod|home[.]arpa)(:[0-9]+)?$"
 gitops_root_vars: >-
   {{ {'domain': gitops_apps_domain, 'platformNamespace': gitops_platform_namespace,
       'suiteNamespace': gitops_suite_namespace, 'platformName': gitops_platform_name,

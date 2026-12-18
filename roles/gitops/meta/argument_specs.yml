@@ -19,7 +19,7 @@ argument_specs:
       gitops_argocd_chart_version:
         type: str
         description: >-
-          Exact version of that chart (default C(21.3.477), with values-lasuite-gitops.yaml and values-aoa-lasuite.yaml); required by C(apply).
+          Exact version of that chart (default C(21.3.502), with values-lasuite-gitops.yaml and values-aoa-lasuite.yaml); required by C(apply).
       gitops_argocd_release: {type: str, default: lsn-socle-argocd, description: Helm release name.}
       gitops_argocd_release_namespace: {type: str, description: Namespace of the Helm release.}
       gitops_argocd_values: {type: dict, description: "More values for both passes, merged last (C(socle_gitops.argocd_values))."}
@@ -69,7 +69,10 @@ argument_specs:
       gitops_apps_domain: {type: str, description: "Apps domain (C(socle_gitops.domain), default apps.<cluster>.<base domain>)."}
       gitops_cnpg_source: {type: str, description: "CatalogSource of CloudNativePG: certified-operators, community-operators on OKD."}
       gitops_s3_region: {type: str, description: "Region of the Suite buckets (C(socle_gitops.s3_region), else C(socle_aws.region))."}
-      gitops_s3_endpoint: {type: str, description: "S3 endpoint (C(socle_gitops.s3_endpoint), else the AWS one of the region)."}
+      gitops_s3_endpoint:
+        type: str
+        description: >-
+          S3 endpoint, required by the chart (the AWS one of the region when the buckets are provisioned here, else C(socle_gitops.s3_endpoint)).
       gitops_bucket_prefix:
         type: str
         description: >-

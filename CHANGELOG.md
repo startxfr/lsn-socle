@@ -6,6 +6,15 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- `gitops`: **cluster-argocd 21.3.502 is the default** (2026-12-18). It carries E1c: each Application of the La Suite root is frozen whole by the chart (only
+  `application.vars` and the order are free) and `s3Endpoint` is a required variable (https, a DNS name of at least three labels, no path, query or fragment, no
+  local or cluster name). The role derives it from the object storage that it provisions (`socle_suite_s3` in the region of `socle_aws`); `socle_gitops.s3_endpoint`
+  is for a store that it does not provision, passes the same rule, and when the buckets are provisioned here and the two differ the run stops. The AppProject
+  `lasuite` of 21.3.502 is the one of 21.3.477 (one role for `system:cluster-admins`, the destination pattern `lasuite-*`): the residual noted in ADR-0007 holds.
+  The default `chart_repo_url` is now the repository of the line 21, `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/21`, not `stable`: since 2026-12-17
+  `stable` keeps only the two latest versions of each chart and dropped 21.3.477, `/21` never loses a version and holds the `.tgz` and the `.prov` of each
+  (the signature is checked with the pinned key on that URL). `make test-gitops-chart` passes on the real 21.3.502.
+
 - Round 7 of the lsn-security review (a9e6d3f..; two must-fix, nine should-fix, nits). `make run`: the navigator runs under `env -i` with a short list (`PATH`, `LANG`,
   `LC_ALL`, `LC_CTYPE`, `TERM`, `XDG_*` for podman, `PYTHONUSERBASE`, `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`) and `ANSIBLE_NAVIGATOR_CONFIG` of the tree: the
   navigator forwarded every `ANSIBLE_*` of the shell into the container (a `ANSIBLE_COLLECTIONS_PATH` replaced the collection and the guard, `ANSIBLE_NAVIGATOR_CONTAINER_OPTIONS=--privileged`

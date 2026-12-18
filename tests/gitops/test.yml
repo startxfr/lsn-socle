@@ -12,6 +12,7 @@
     socle_dns: {base_domain: socle.example.invalid}
     socle_aws: {region: eu-north-1}
     socle_suite_s3: {sets: {suite: {bucket_prefix: example-lsnsocle-test}}}
+    test_suite_s3: {sets: {suite: {bucket_prefix: example-lsnsocle-test}}}
     test_socle_gitops:
       argocd_chart_version: 0.0.0-test
       suiteplatform: {name: dev}
@@ -53,7 +54,7 @@
           - test_root.spec.source.chart == 'cluster-argocd'
           - test_root.spec.source.targetRevision == '0.0.0-test'
           - test_root.spec.source.helm.valueFiles == ['values-aoa-lasuite.yaml']
-          - test_root.spec.source.repoURL == 'https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/stable'
+          - test_root.spec.source.repoURL == 'https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/21'
           - test_root.spec.source.helm.valuesObject.application.vars.operatorNamespace is not defined
           - test_root.spec.source.helm.valuesObject.keys() | list == ['application']
           - test_root.spec.source.helm.valuesObject.application.keys() | list == ['vars']
@@ -1763,7 +1764,26 @@
         test_default_root: "{{ lookup('ansible.builtin.file', test_out ~ '/default/gitops/root-application.yaml') | from_yaml }}"
       ansible.builtin.assert:
         that:
-          - test_default_root.spec.source.targetRevision == '21.3.477'
+          - test_default_root.spec.source.targetRevision == '21.3.502'
+          # s3Endpoint is required by the chart: here it is the one derived from the buckets that are provisioned, in the region of socle_aws.
+          - test_default_root.spec.source.helm.valuesObject.application.vars.s3Endpoint == 'https://s3.eu-north-1.amazonaws.com'
+        quiet: true
+
+    - name: Render for a store that is not provisioned here, with its own endpoint
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+      vars:
+        gitops_action: render
+        socle_output_dir: "{{ test_out }}/onprem"
+        socle_suite_s3: {}
+        socle_gitops: {suiteplatform: {name: dev}, s3_endpoint: 'https://minio.example.invalid'}
+
+    - name: The root carries that endpoint
+      vars:
+        test_onprem_root: "{{ lookup('ansible.builtin.file', test_out ~ '/onprem/gitops/root-application.yaml') | from_yaml }}"
+      ansible.builtin.assert:
+        that:
+          - test_onprem_root.spec.source.helm.valuesObject.application.vars.s3Endpoint == 'https://minio.example.invalid'
         quiet: true
 
     - name: Refusals
@@ -1836,6 +1856,60 @@
         - name: an S3 endpoint with a port above 65535
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://s3.example.invalid:99999'}) }}"
+          msg: must be https
+        # cluster-argocd 21.3.502 (E1c): s3Endpoint is required, a DNS name of at least three labels, no local or cluster name, one source of truth.
+        - name: no S3 endpoint when no bucket is provisioned here
+          vars:
+            socle_suite_s3: {}
+          msg: S3 endpoint is required
+        - name: an S3 endpoint that is empty when no bucket is provisioned here
+          vars:
+            socle_suite_s3: {}
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': ''}) }}"
+          msg: S3 endpoint is required
+        - name: an S3 endpoint that differs from the buckets that are provisioned here
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://minio.example.invalid'}) }}"
+          msg: differs from the endpoint
+        - name: an S3 endpoint of two labels
+          vars:
+            socle_suite_s3: {}
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://s3.example'}) }}"
+          msg: must be https
+        - name: an S3 endpoint in .internal
+          vars:
+            socle_suite_s3: {}
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://minio.example.internal'}) }}"
+          msg: must be https
+        - name: an S3 endpoint in .local
+          vars:
+            socle_suite_s3: {}
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://minio.example.local'}) }}"
+          msg: must be https
+        - name: an S3 endpoint in .svc
+          vars:
+            socle_suite_s3: {}
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://minio.ns.svc'}) }}"
+          msg: must be https
+        - name: an S3 endpoint in .cluster
+          vars:
+            socle_suite_s3: {}
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://minio.ns.cluster'}) }}"
+          msg: must be https
+        - name: an S3 endpoint in home.arpa
+          vars:
+            socle_suite_s3: {}
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://minio.corp.home.arpa'}) }}"
+          msg: must be https
+        - name: an S3 endpoint with a query
+          vars:
+            socle_suite_s3: {}
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://s3.example.invalid?x=y'}) }}"
+          msg: must be https
+        - name: an S3 endpoint with a fragment
+          vars:
+            socle_suite_s3: {}
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://s3.example.invalid#x'}) }}"
           msg: must be https
         - name: a root chart version that adds a key to the manifest
           vars:
