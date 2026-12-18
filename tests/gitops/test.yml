@@ -844,7 +844,7 @@
             gitops_project_destinations: >-
               {{ [{'server': test_in, 'name': 'in-cluster', 'project': 'lasuite'}] }}
           refused: true
-          msg: "without a namespace"
+          msg: "judged by its namespace"
         - name: an AppProject destination whose namespace is not text
           file: destinations_guard.yml
           vars:
@@ -853,7 +853,7 @@
             gitops_project_destinations: >-
               {{ [{'server': test_in, 'namespace': ['lasuite-dev'], 'project': 'lasuite'}] }}
           refused: true
-          msg: "without a namespace"
+          msg: "judged by its namespace"
         - name: lasuite-* as the namespace of a child
           file: destinations_guard.yml
           vars:
