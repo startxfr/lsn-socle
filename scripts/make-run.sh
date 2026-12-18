@@ -58,7 +58,10 @@ chmod 700 "$CACHE_ROOT" 2>/dev/null || true
 RUN_DIR=$(mktemp -d "$CACHE_ROOT/run.XXXXXXXXXX")
 trap 'rm -rf "$RUN_DIR"' EXIT
 trap 'exit 130' INT TERM HUP
-"$PYTHON" -E scripts/normalise-run.py --out "$RUN_DIR/vars.json" > "$RUN_DIR/flags"
+# -E: no PYTHON* variable of the shell; -P (3.11 and later): the directory of the script is not on the import path (the script also removes it itself).
+PYFLAGS=-E
+"$PYTHON" -E -P -c 0 2>/dev/null && PYFLAGS="-E -P"
+"$PYTHON" $PYFLAGS scripts/normalise-run.py --out "$RUN_DIR/vars.json" > "$RUN_DIR/flags"
 VARS_JSON="$RUN_DIR/vars.json"
 FLAGS=$(grep '^FLAG ' "$RUN_DIR/flags" | cut -d' ' -f2- || true)
 KUBECONFIG_ABS=$(grep '^KUBECONFIG ' "$RUN_DIR/flags" | cut -d' ' -f2- || true)

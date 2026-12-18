@@ -29,6 +29,38 @@
     mode: "0600"
   when: test_case.kube_make is defined
 
+# test_case.shadow: modules that must never be imported are planted next to a copy of the script (s), or in the working directory (c) for `cwd`, and
+# the script runs as `python -E script` (`link`: through a link to its directory; `pythonpath`: without -E, with PYTHONPATH on that link, so the entry
+# that must go is a symlink and only a real-path comparison finds it; `cwd`: as a module, runpy, from the directory c, where '' is on the path).
+- name: "A copy of the script, and modules that shadow the ones it imports: {{ test_case.name }}"
+  when: test_case.shadow is defined
+  block:
+    - name: "The directories: {{ test_case.name }}"
+      ansible.builtin.file:
+        path: "{{ test_out }}/run/{{ item }}"
+        state: directory
+        mode: "0700"
+      loop: [s, c]
+
+    - name: "The script: {{ test_case.name }}"
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../scripts/normalise-run.py"
+        dest: "{{ test_out }}/run/s/normalise-run.py"
+        mode: "0600"
+
+    - name: "The modules that must never be imported (yaml, and the standard ones the script uses): {{ test_case.name }}"
+      ansible.builtin.copy:
+        content: "open('{{ test_out }}/run/shadow-ran', 'w').close()\nraise ImportError('shadow')\n"
+        dest: "{{ test_out }}/run/{{ 'c' if test_case.shadow == 'cwd' else 's' }}/{{ item }}.py"
+        mode: "0600"
+      loop: [yaml, json, re, math, unicodedata]
+
+    - name: "The same directory under a link: {{ test_case.name }}"
+      ansible.builtin.file:
+        src: "{{ test_out }}/run/s"
+        dest: "{{ test_out }}/run/link"
+        state: link
+
 - name: "Environment file: {{ test_case.name }}"
   ansible.builtin.copy:
     content: "{{ test_case.file | default('socle_a: 1\n') }}"
@@ -36,8 +68,18 @@
     mode: "0600"
 
 - name: "Normalise: {{ test_case.name }}"
+  vars:
+    test_script: "{{ test_out }}/run/{{ 'link' if test_case.shadow | default('') in ['link', 'pythonpath'] else 's' }}/normalise-run.py"
+    test_runpy: "import runpy, sys; p = sys.argv[1]; sys.argv = [p, '--out', sys.argv[2]]; runpy.run_path(p, run_name='__main__')"
+    test_plain: ['{{ ansible_playbook_python }}', '-E', '{{ playbook_dir }}/../../scripts/normalise-run.py', '--out', '{{ test_out }}/run/vars.json']
   ansible.builtin.command:
-    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/../../scripts/normalise-run.py", --out, "{{ test_out }}/run/vars.json"]
+    argv: >-
+      {{ test_plain if test_case.shadow is not defined
+         else [ansible_playbook_python, '-E', '-c', test_runpy, test_script, test_out ~ '/run/vars.json'] if test_case.shadow == 'cwd'
+         else ['env', 'PYTHONPATH=' ~ test_out ~ '/run/link', ansible_playbook_python, test_script, '--out', test_out ~ '/run/vars.json']
+              if test_case.shadow == 'pythonpath'
+         else [ansible_playbook_python, '-E', test_script, '--out', test_out ~ '/run/vars.json'] }}
+    chdir: "{{ test_out ~ '/run/c' if test_case.shadow | default('') == 'cwd' else omit }}"
   environment:
     HOME: "{{ lookup('ansible.builtin.env', 'HOME') }}"
     RUN_ENV: "{{ test_case.env_path | default(test_out ~ '/run/env.yml') }}"
@@ -54,9 +96,15 @@
     path: "{{ test_out }}/run/vars.json"
   register: test_vars
 
+- name: "Did the shadow module run: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/run/shadow-ran"
+  register: test_shadow
+
 - name: "As expected: {{ test_case.name }}"
   ansible.builtin.assert:
     that:
+      - not test_shadow.stat.exists
       - test_norm.rc == test_case.rc
       - (test_vars.stat.exists | bool) == (test_case.rc == 0 or test_case.pre_out is defined)
       - test_case.pre_out is not defined or lookup('ansible.builtin.file', test_out ~ '/run/vars.json') == 'PRE'

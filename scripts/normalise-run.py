@@ -16,12 +16,19 @@ It prints the validated flags, one per line, and nothing else on stdout; message
 usage: normalise-run.py --out <json file>      (reads RUN_ENV, RUN_STEP, RUN_SHA, RUN_KUBECONFIG_FILE, RUN_EXTRA and HOME from the environment)
        normalise-run.py --check-file <yaml>    (judges one file only, for the tests)
 """
-import json
-import math
 import os
-import re
 import sys
-import unicodedata
+
+# Python puts the directory of the script first in sys.path: a yaml.py, json.py or re.py planted next to this file would be imported in place of the real module
+# (lsn-security, round 7, the import-planting vector). `python -P` does the same on 3.11 and later; this works on every version, and it runs before any module
+# that is not already loaded at start-up (os and sys are). Every entry that is the current directory ('') or the directory of this file, by its real path, goes.
+_HERE = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:] = [entry for entry in sys.path if entry != '' and os.path.realpath(entry) != _HERE]
+
+import json  # noqa: E402
+import math  # noqa: E402
+import re  # noqa: E402
+import unicodedata  # noqa: E402
 
 MAX_BYTES = 1 << 20
 MAX_NODES = 5000

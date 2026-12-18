@@ -219,6 +219,18 @@
       rc: 1
       msg: "path"
     # Round 7 of the review (S-1, S-2, S-3 and the mutants of the reviewer): one case for each guard of the normaliser.
+    - name: "a module called yaml next to the script is not imported"
+      shadow: true
+      rc: 0
+    - name: "the same, when the script is run through a link to its directory"
+      shadow: link
+      rc: 0
+    - name: "the same, when a link to that directory is on the import path (a real-path comparison)"
+      shadow: pythonpath
+      rc: 0
+    - name: "the same, when the modules are in the current directory of a run as a module"
+      shadow: cwd
+      rc: 0
     - name: "a lone surrogate"
       file: "socle_a: \"\\udc00\"\n"
       rc: 1
@@ -732,7 +744,9 @@
       - test_makefile | regex_findall('(?m)^override export RUN_[A-Z_]+ :=') | length == 7
       - test_makefile is not search('(?m)^export RUN_[A-Z_]+ :=')
       - test_script_text is search('(?m)^set -- env -i "HOME=[$]RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=[$][(]pwd[)]/ansible-navigator.yml" "[$]@"$')
-      - test_script_text is search('"[$]PYTHON" -E scripts/normalise-run.py --out')
+      - test_script_text is search('(?m)^"[$]PYTHON" [$]PYFLAGS scripts/normalise-run.py --out')
+      - test_script_text is search('(?m)^PYFLAGS=-E$')
+      - test_script_text is search('(?m)^"[$]PYTHON" -E -P -c 0 2>/dev/null && PYFLAGS="-E -P"$')
       - test_script_text is search('(?m)^mkdir -m 700 "[$]RUN_DIR/home"$')
       - test_script_text is search('(?m)^[\\[] ! -f ansible.cfg [\\]] && [\\[] ! -L ansible.cfg [\\]] [|][|] fail')
       - test_script_text is not search('SSH_AUTH_SOCK=')
