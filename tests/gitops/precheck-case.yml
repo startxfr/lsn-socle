@@ -12,7 +12,7 @@
     path: "{{ test_out }}/pre/{{ item }}"
     state: directory
     mode: "0700"
-  loop: [bin, answers]
+  loop: [bin, answers, cwd]
 
 - name: "The stub aws: {{ test_case.name }}"
   ansible.builtin.copy:
@@ -20,7 +20,9 @@
       #!/bin/sh
       d=$(dirname "$0")/..
       printf '%s\n' "$*" >> "$d/calls"
+      env | sort > "$d/env"
       [ -f "$d/fail" ] && exit 255
+      shift 6
       cat "$d/answers/$1-$2.json"
     dest: "{{ test_out }}/pre/bin/aws"
     mode: "0755"
@@ -33,10 +35,12 @@
 
 - name: "The canned answers: {{ test_case.name }}"
   ansible.builtin.copy:
-    content: "{{ (test_case.json | default({})).get(item, test_pre_empty[item]) | to_json }}"
+    content: "{{ (test_case.json | default({})).get(item, test_pre_empty[item]) | to_json if (test_case.raw | default({})).get(item) is none
+                 else test_case.raw[item] }}"
     dest: "{{ test_out }}/pre/answers/{{ item }}.json"
     mode: "0600"
-  loop: [ec2-describe-instances, ec2-describe-addresses, ec2-describe-vpcs, ec2-describe-nat-gateways, elbv2-describe-load-balancers]
+  loop: [ec2-describe-instances, ec2-describe-addresses, ec2-describe-vpcs, ec2-describe-nat-gateways, elbv2-describe-load-balancers, elbv2-describe-tags,
+         elb-describe-load-balancers, elb-describe-tags]
   vars:
     test_pre_empty:
       ec2-describe-instances: {Reservations: []}
@@ -44,6 +48,17 @@
       ec2-describe-vpcs: {Vpcs: []}
       ec2-describe-nat-gateways: {NatGateways: []}
       elbv2-describe-load-balancers: {LoadBalancers: []}
+      elbv2-describe-tags: {TagDescriptions: []}
+      elb-describe-load-balancers: {LoadBalancerDescriptions: []}
+      elb-describe-tags: {TagDescriptions: []}
+
+- name: "Modules planted in the directory the check is run from (round 10, N6): {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "open('{{ test_out }}/pre/planted-ran', 'w').close()\nraise ImportError('planted')\n"
+    dest: "{{ test_out }}/pre/cwd/{{ item }}.py"
+    mode: "0600"
+  loop: [json, re, subprocess]
+  when: test_case.cwd_plant | default(false)
 
 - name: "The call that fails: {{ test_case.name }}"
   ansible.builtin.copy:
@@ -56,12 +71,24 @@
   ansible.builtin.command:
     # Ansible sets PATH itself in the environment of a module: it is given through env, and the image holds a real aws that the stub must come before
     argv: >-
-      {{ ['env', 'PATH=' ~ test_out ~ '/pre/bin:/usr/local/bin:/usr/bin:/bin', 'AWS_PROFILE=' ~ (test_case.profile | default('lab')),
-          'sh', 'scripts/no-other-cluster.sh'] + (test_case.args | default([])) }}
-    chdir: "{{ playbook_dir }}/../.."
+      {{ ['env', '-i', 'PATH=' ~ test_out ~ '/pre/bin:/usr/local/bin:/usr/bin:/bin', 'HOME=' ~ test_out ~ '/pre']
+         + ([] if test_case.profile | default('lab') == '' else ['AWS_PROFILE=' ~ test_case.profile | default('lab')])
+         + test_case.env | default([]) + ['sh', playbook_dir ~ '/../../scripts/no-other-cluster.sh']
+         + test_case.args | default(['--keep-cluster', 'labsno']) }}
+    chdir: "{{ test_out ~ '/pre/cwd' if test_case.cwd_plant | default(false) else playbook_dir ~ '/../..' }}"
   register: test_pre
   failed_when: false
   changed_when: false
+
+- name: "What the stub had in its environment: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/pre/env"
+  register: test_pre_env
+
+- name: "Did a planted module run: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/pre/planted-ran"
+  register: test_pre_planted
 
 - name: "What the stub was called with: {{ test_case.name }}"
   ansible.builtin.stat:
@@ -72,6 +99,7 @@
   vars:
     test_pre_log: "{{ lookup('ansible.builtin.file', test_out ~ '/pre/calls') if test_pre_calls.stat.exists else '' }}"
     test_pre_text: "{{ test_pre.stdout ~ '\n' ~ test_pre.stderr }}"
+    test_pre_envtext: "{{ lookup('ansible.builtin.file', test_out ~ '/pre/env') if test_pre_env.stat.exists else '' }}"
   ansible.builtin.assert:
     that:
       - test_pre.rc == test_case.rc
@@ -80,7 +108,11 @@
       - (test_pre_log | length > 0) == (test_case.called | default(false))
       - >-
         test_pre_log.splitlines()
-        | reject('match', '^(ec2 describe-(instances|addresses|vpcs|nat-gateways)|elbv2 describe-load-balancers) --region [a-z0-9-]+ --output json$')
+        | reject('match', '^--profile [A-Za-z0-9._@-]+ --region [a-z0-9-]+ --output json (ec2|elbv2|elb) describe-[a-z-]+( [^ ]+)*$')
         | list | length == 0
+      - test_pre.stdout is not search('[^ -~\n]')
+      - test_case.env_not | default([]) | select('in', test_pre_envtext) | list | length == 0
+      - test_case.env_has | default([]) | reject('in', test_pre_envtext) | list | length == 0
+      - not test_pre_planted.stat.exists
     fail_msg: "{{ test_case.name }}: rc {{ test_pre.rc }}; {{ test_pre_text }}; calls: {{ test_pre_log }}"
     quiet: true

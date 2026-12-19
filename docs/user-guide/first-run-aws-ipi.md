@@ -176,16 +176,22 @@ resource in the parent zone, and the state of this root holds nothing else of th
 
   You need 20 free vCPU of standard instances (16 for the node, 4 for the bootstrap machine during
   the install), 3 free Elastic IPs (one NAT gateway per zone) and one free VPC.
-- No other cluster of this repository in the region (the first step of every cluster run). Run, with your AWS profile:
+- No other cluster in the region (the first step of every cluster run). Run, with your AWS profile and the exact name of the
+  cluster that may stay (the lab cluster, if one runs in that region):
 
   ```sh
-  AWS_PROFILE=<profile> sh scripts/no-other-cluster.sh eu-north-1
+  sh scripts/no-other-cluster.sh --dry-run --keep-cluster <name> eu-north-1      # prints the calls, runs none
+  AWS_PROFILE=<profile> sh scripts/no-other-cluster.sh --keep-cluster <name> eu-north-1
   ```
 
-  It only reads (`describe-*` calls of EC2 and ELBv2; `--dry-run` prints them without running them) and lists the
-  instances, load balancers, Elastic IPs, VPCs and NAT gateways of a cluster named `lsnsocle-*`, with the random
-  suffix masked and no identifier. It exits 1 and the run does not start when it finds one: destroy that cluster
-  first (B7). The lab SNO (`lsnsno-*`) and the other resources of the account are not counted.
+  It only reads (`describe-*` calls of EC2, ELBv2 and ELB, with `--profile` and `--region`, `aws` run with an empty
+  environment) and counts as another cluster every instance, Elastic IP, NAT gateway, VPC or load balancer that carries a
+  `kubernetes.io/cluster/*` tag key, the `lsn-socle` tag key or a Name that starts with `lsnsocle-`, and every VPC that is
+  not the default one. Only the cluster named by `--keep-cluster` is spared, by its exact name (`<name>-b` still counts);
+  without it every cluster counts. A reserved Elastic IP or an instance without those tags is not a cluster. It prints
+  names filtered and masked, never an identifier or an address. Exit 0 `PASS`, 1 `REFUSED` (destroy that cluster first,
+  B7), 2 when it could not judge (no profile, a failed call, an answer that is empty, truncated or of an unknown shape):
+  only a `PASS` lets the run start.
 - Inputs in `~/.config/lsn/secrets/` (directory 700, files 600):
   - `pull-secret.json`, from the Red Hat console;
   - an SSH key: `ssh-keygen -t ed25519 -N '' -f ~/.config/lsn/secrets/lsn-socle-ssh`.

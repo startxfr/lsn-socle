@@ -607,104 +607,236 @@
       AWS_SSO_CACHE: "{{ test_out }}/mk/sso"
       SECRETS_DIR: "{{ test_out }}/mk/secrets"
 
-# The first step of a cluster run: no other cluster of this repository may exist (scripts/no-other-cluster.sh, user condition of 2026-12-19). The identifiers
-# below are made up for the test and are not printed by the script.
+# The first step of a cluster run: no other cluster may exist (scripts/no-other-cluster.sh, user condition of 2026-12-19, round 10 of lsn-security: it fails
+# closed). The identifiers below are made up for the test and are not printed by the script; the cluster kept is a made-up name, labsno.
 - name: What no-other-cluster.sh says, with a stub in place of aws
+  tags: [precheck]
   ansible.builtin.include_tasks:
     file: precheck-case.yml
     apply: {tags: [precheck]}
-  tags: [precheck]
-  vars:
-    test_pre_id: "{{ 'i-' ~ ('0' * 17) }}"
-    test_pre_acct: "{{ '1' * 12 }}"
   loop:
-    - {name: "nothing in the region", rc: 0, called: true, says: "PASS: no instance"}
-    - name: "a cluster lsnsocle-* instance by its Name tag"
+    - {name: "nothing in the region", rc: 0, called: true, says: "PASS [(]region eu-north-1, profile lab, kept: cluster labsno[)]"}
+    - name: "the default VPC and the kept cluster are not counted"
+      rc: 0
+      called: true
+      says: "PASS"
+      json:
+        ec2-describe-vpcs:
+          Vpcs:
+            - {VpcId: "vpc-00000000000000000", IsDefault: true, State: available}
+            - {VpcId: "vpc-00000000000000001", IsDefault: false, State: available, Tags: [{Key: "kubernetes.io/cluster/labsno-abcde", Value: owned}]}
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: "kubernetes.io/cluster/labsno-abcde", Value: owned}]}
+        ec2-describe-addresses:
+          Addresses: [{PublicIp: "203.0.113.7", Tags: [{Key: Name, Value: "a-reserved-address"}]}, {PublicIp: "203.0.113.8"}]
+    - name: "without a cluster to keep, the lab cluster counts"
+      args: []
       rc: 1
       called: true
-      says: "(?s)REFUSED: 1 resource.*instance: lsnsocle-compact-<xxxxx>-master-0 [(]running[)]"
-      says_not: ["i-0000", "abcde"]
+      says: "(?s)REFUSED [(]region eu-north-1, profile lab, kept: none[)].*instance: cluster labsno-<xxxxx> [(]running[)]"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: "kubernetes.io/cluster/labsno-abcde", Value: owned}]}
+    - name: "a cluster whose name only starts like the kept one counts"
+      rc: 1
+      called: true
+      says: "instance: cluster labsno-b-<xxxxx>"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: "kubernetes.io/cluster/labsno-b-qwxyz", Value: owned}]}
+    - name: "a cluster of another name counts, and a hyphenated name is masked"
+      rc: 1
+      called: true
+      says: "vpc: cluster my-other-test-<xxxxx> [(]available[)]"
+      says_not: ["qwxyz"]
+      json:
+        ec2-describe-vpcs:
+          Vpcs: [{VpcId: "vpc-00000000000000000", IsDefault: false, State: available, Tags: [{Key: "kubernetes.io/cluster/my-other-test-qwxyz", Value: owned}]}]
+    - name: "a resource with the tag of this repository counts"
+      rc: 1
+      called: true
+      says: "nat-gateway: lsn-socle compact [(]available[)]"
+      json:
+        ec2-describe-nat-gateways:
+          NatGateways: [{NatGatewayId: "nat-00000000000000000", State: available, Tags: [{Key: lsn-socle, Value: compact}]}]
+    - name: "a VPC that is not the default one counts, even without tags"
+      rc: 1
+      called: true
+      says: "vpc: not the default VPC"
+      json:
+        ec2-describe-vpcs:
+          Vpcs: [{VpcId: "vpc-00000000000000000", IsDefault: false, State: available}]
+    - name: "a cluster instance by its Name tag only"
+      rc: 1
+      called: true
+      says: "instance: a Name lsnsocle-[.][.][.] [(]running[)]"
+      says_not: ["abcde", "master", "compact"]
       json:
         ec2-describe-instances:
           Reservations:
             - Instances:
                 - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: Name, Value: "lsnsocle-compact-abcde-master-0"}]}
-    - name: "a cluster found only by the tag key of the installer"
+    - name: "a load balancer found by its tags, whatever its name"
       rc: 1
       called: true
-      says: "vpc: lsnsocle-test-<xxxxx> [(]available[)]"
-      says_not: ["abcde"]
-      json:
-        ec2-describe-vpcs:
-          Vpcs:
-            - {VpcId: "vpc-00000000000000000", State: available, Tags: [{Key: "kubernetes.io/cluster/lsnsocle-test-abcde", Value: owned}]}
-    - name: "the cluster tag of the lab SNO is not counted"
-      rc: 0
-      called: true
-      says: "PASS: no instance"
-      json:
-        ec2-describe-vpcs:
-          Vpcs: [{VpcId: "vpc-00000000000000000", State: available, Tags: [{Key: "kubernetes.io/cluster/lsnsno-abcde", Value: owned}]}]
-    - name: "an account number inside a name is masked"
-      rc: 1
-      called: true
-      says: "instance: lsnsocle-test-<xxxxx>-<acct>-0 [(]running[)]"
-      says_not: ["111111111111"]
-      json:
-        ec2-describe-instances:
-          Reservations:
-            - Instances:
-                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: Name, Value: "lsnsocle-test-abcde-111111111111-0"}]}
-    - name: "a load balancer"
-      rc: 1
-      called: true
-      says: "load-balancer: lsnsocle-test-<xxxxx>-ext [(]active[)]"
+      says: "load-balancer: cluster other-<xxxxx> [(]active[)]"
+      says_not: ["111111111111", "arn:"]
       json:
         elbv2-describe-load-balancers:
           LoadBalancers:
-            - LoadBalancerName: "lsnsocle-test-abcde-ext"
+            - LoadBalancerName: "a0000000000000000000000000000000"
               State: {Code: active}
               LoadBalancerArn: "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/net/x/y"
-      says_not: ["111111111111", "arn:"]
-    - name: "an Elastic IP and a NAT gateway"
+        elbv2-describe-tags:
+          TagDescriptions:
+            - ResourceArn: "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/net/x/y"
+              Tags: [{Key: "kubernetes.io/cluster/other-qwxyz", Value: owned}]
+    - name: "a classic load balancer found by its tags"
       rc: 1
       called: true
-      says: "(?s)REFUSED: 2 resource.*elastic-ip: lsnsocle-test.*nat-gateway: lsnsocle-test"
+      says: "classic-load-balancer: cluster other-<xxxxx>"
+      json:
+        elb-describe-load-balancers:
+          LoadBalancerDescriptions: [{LoadBalancerName: "a0000000000000000000000000000000"}]
+        elb-describe-tags:
+          TagDescriptions: [{LoadBalancerName: "a0000000000000000000000000000000", Tags: [{Key: "kubernetes.io/cluster/other-qwxyz", Value: owned}]}]
+    - name: "a load balancer without its tags in the answer judges nothing"
+      rc: 2
+      called: true
+      says: "has no tags in the answer"
+      says_not: ["PASS"]
+      json:
+        elbv2-describe-load-balancers:
+          LoadBalancers:
+            - {LoadBalancerName: "x", State: {Code: active}, LoadBalancerArn: "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/net/x/y"}
+    - name: "an Elastic IP and a NAT gateway of a cluster"
+      rc: 1
+      called: true
+      says: "(?s)REFUSED [(][^)]*[)]: 2 resource.*elastic-ip: cluster other-<xxxxx>.*nat-gateway: cluster other-<xxxxx>"
       says_not: ["203.0.113"]
       json:
         ec2-describe-addresses:
-          Addresses: [{PublicIp: "203.0.113.7", AllocationId: "eipalloc-00000000000000000", Tags: [{Key: Name, Value: "lsnsocle-test-abcde-eip"}]}]
+          Addresses: [{PublicIp: "203.0.113.7", AllocationId: "eipalloc-00000000000000000", Tags: [{Key: "kubernetes.io/cluster/other-qwxyz", Value: owned}]}]
         ec2-describe-nat-gateways:
-          NatGateways: [{NatGatewayId: "nat-00000000000000000", State: available, Tags: [{Key: Name, Value: "lsnsocle-test-abcde-nat"}]}]
-    - name: "the lab SNO and the other resources are not counted"
-      rc: 0
-      called: true
-      says: "PASS: no instance"
-      json:
-        ec2-describe-instances:
-          Reservations: [{Instances: [{InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: Name, Value: "lsnsno-abcde-master-0"}]}]}]
-        ec2-describe-addresses:
-          Addresses: [{PublicIp: "203.0.113.7", Tags: [{Key: Name, Value: "lsn-mail-aio-mx"}]}, {PublicIp: "203.0.113.8"}]
-        elbv2-describe-load-balancers:
-          LoadBalancers: [{LoadBalancerName: "lsnsno-abcde-ext", State: {Code: active}}]
+          NatGateways: [{NatGatewayId: "nat-00000000000000000", State: available, Tags: [{Key: "kubernetes.io/cluster/other-qwxyz", Value: owned}]}]
     - name: "a cluster already destroyed is not counted"
       rc: 0
       called: true
-      says: "PASS: no instance"
+      says: "PASS"
       json:
         ec2-describe-instances:
           Reservations:
             - Instances:
-                - {InstanceId: "i-00000000000000000", State: {Name: terminated}, Tags: [{Key: Name, Value: "lsnsocle-test-abcde-master-0"}]}
+                - {InstanceId: "i-00000000000000000", State: {Name: terminated}, Tags: [{Key: "kubernetes.io/cluster/other-qwxyz", Value: owned}]}
         ec2-describe-nat-gateways:
-          NatGateways: [{State: deleted, Tags: [{Key: Name, Value: "lsnsocle-test-abcde-nat"}]}]
+          NatGateways: [{State: deleted, Tags: [{Key: "kubernetes.io/cluster/other-qwxyz", Value: owned}]}]
+    - name: "a Name with control characters, an address and an account number is never printed (round 10, N7)"
+      rc: 1
+      called: true
+      says: "instance: a Name lsnsocle-[.][.][.] [(]running[)]"
+      says_not: ["10.1.2.3", "111111111111", "\x1b", "\r", "31m", "10_1"]
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: Name, Value: "lsnsocle-x\e[31m\r10.1.2.3-111111111111"}]}
+    - name: "empty answers judge nothing"
+      rc: 2
+      called: true
+      says: "did not answer a list Reservations"
+      says_not: ["PASS"]
+      raw: {ec2-describe-instances: "{}"}
+    - name: "a truncated answer judges nothing"
+      rc: 2
+      called: true
+      says: "answered one page only"
+      says_not: ["PASS"]
+      raw: {ec2-describe-vpcs: '{"Vpcs": [], "NextToken": "x"}'}
+    - name: "an answer that is not JSON judges nothing"
+      rc: 2
+      called: true
+      says: "did not answer JSON"
+      raw: {ec2-describe-addresses: "not json"}
+    - name: "an answer of an unforeseen shape judges nothing, without a traceback"
+      rc: 2
+      called: true
+      says: "a reservation holds instances that are not a list"
+      says_not: ["Traceback"]
+      raw: {ec2-describe-instances: '{"Reservations": [{"Instances": {"x": 1}}]}'}
+    - name: "a state of an unforeseen type judges nothing, without a traceback"
+      rc: 2
+      called: true
+      says: "a shape that the check does not know"
+      says_not: ["Traceback", "PASS"]
+      raw: {ec2-describe-instances: '{"Reservations": [{"Instances": [{"State": "running"}]}]}'}
+    - name: "tags of an unforeseen shape judge nothing"
+      rc: 2
+      called: true
+      says: "tags that are not a list of keys"
+      raw: {ec2-describe-addresses: '{"Addresses": [{"Tags": "x"}]}'}
+    - name: "an endpoint in the shell is refused (round 10)"
+      rc: 2
+      env: ["AWS_ENDPOINT_URL=http://other.example.invalid"]
+      says: "AWS_ENDPOINT_URL is set in the shell"
+      says_not: ["PASS"]
+    - name: "credentials in the shell are refused"
+      rc: 2
+      env: ["AWS_ACCESS_KEY_ID=planted"]
+      says: "AWS_ACCESS_KEY_ID is set in the shell"
+    - name: "the region, the Python path and the profile of the shell do not reach aws, the files of the profile do"
+      rc: 0
+      called: true
+      env: ["AWS_REGION=us-east-1", "PYTHONPATH=/planted", "AWS_CONFIG_FILE={{ test_out }}/pre/answers/ec2-describe-vpcs.json"]
+      env_not: ["AWS_REGION", "PYTHONPATH", "AWS_PROFILE"]
+      env_has: ["AWS_CONFIG_FILE={{ test_out }}/pre/answers/ec2-describe-vpcs.json"]
+      says: "PASS [(]region eu-north-1"
+    - name: "modules planted in the current directory are not imported (round 10, N6)"
+      cwd_plant: true
+      rc: 1
+      called: true
+      says: "instance: cluster lsnsocle-t1-<xxxxx> [(]running[)]"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: "kubernetes.io/cluster/lsnsocle-t1-abcde", Value: owned}]}
+    - name: "a hyphenated name of this repository with a longer suffix is masked by position, and its key is preferred"
+      rc: 1
+      called: true
+      says: "vpc: cluster lsnsocle-my-lab-<xxxxx> [(]available[)]"
+      says_not: ["x7k2pq", "cluster other-"]
+      json:
+        ec2-describe-vpcs:
+          Vpcs:
+            - VpcId: "vpc-00000000000000000"
+              IsDefault: false
+              State: available
+              Tags: [{Key: "kubernetes.io/cluster/other-qwxyz", Value: shared}, {Key: "kubernetes.io/cluster/lsnsocle-my-lab-x7k2pq", Value: owned}]
+    - name: "the Name of a resource counted by its cluster key is not printed"
+      rc: 1
+      called: true
+      says: "elastic-ip: cluster other-<xxxxx> [(]unassociated[)]"
+      says_not: ["10.1.2.3", "eip"]
+      json:
+        ec2-describe-addresses:
+          Addresses: [{PublicIp: "203.0.113.9", Tags: [{Key: Name, Value: "eip 10.1.2.3"}, {Key: "kubernetes.io/cluster/other-qwxyz", Value: owned}]}]
+    - {name: "no profile judges nothing", rc: 2, profile: "", says: "AWS_PROFILE is required", says_not: ["PASS"]}
     - {name: "a call that fails judges nothing", rc: 2, called: true, aws_fails: true, says: "Nothing was judged", says_not: ["PASS"]}
     - {name: "a region that is not a region", rc: 2, args: ["eu-north-1; id"], says: "not a region name"}
+    - {name: "a cluster to keep that is not a name", rc: 2, args: ["--keep-cluster", "x y"], says: "not a cluster name"}
     - {name: "a profile with a character that is not allowed", rc: 2, profile: "lab;id", says: "AWS_PROFILE has a character"}
-    - name: "dry run calls nothing"
+    - {name: "a profile with a letter that is not ASCII", rc: 2, profile: "lab\u00e9", says: "AWS_PROFILE has a character"}
+    - name: "dry run calls nothing, and needs no profile"
       rc: 0
-      args: ["--dry-run", "eu-west-3"]
-      says: "(?s)dry run: nothing is called.*aws ec2 describe-instances"
+      profile: ""
+      args: ["--dry-run", "--keep-cluster", "labsno", "eu-west-3"]
+      says: "(?s)dry run: nothing is called.*aws --profile <profile> --region eu-west-3 --output json ec2 describe-instances.*keeps: labsno"
       says_not: ["PASS"]
     - {name: "help calls nothing", rc: 0, args: ["--help"], says: "usage: AWS_PROFILE"}
   loop_control:
@@ -716,13 +848,17 @@
   vars:
     test_pre_script: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../scripts/no-other-cluster.sh') }}"
     test_pre_decl: "{{ test_pre_script | regex_findall('(?m)^CALLS=.*$') }}"
+    test_pre_called: "{{ test_pre_script | regex_findall('call[(]\"([a-z0-9]+)\", \"([a-z-]+)\"') }}"
   ansible.builtin.assert:
     that:
       - test_pre_decl | length == 1
-      - test_pre_decl[0].split("'")[1].split('|') | reject('search', '^(ec2|elbv2) describe-[a-z-]+$') | list | length == 0
-      - test_pre_script | regex_findall('(?m)^ *aws "[$]service"') | length == 1
-      - test_pre_script is not search('(create|delete|modify|release|terminate|run|put|tag)-')
-    fail_msg: "{{ test_pre_decl }}"
+      - test_pre_decl[0].split("'")[1].split('|') | reject('search', '^(ec2|elbv2|elb) describe-[a-z-]+$') | list | length == 0
+      - test_pre_called | length == 8
+      - test_pre_called | map('last') | reject('match', '^describe-') | list | length == 0
+      - test_pre_script | regex_findall('argv = [[]aws, ') | length == 1
+      - test_pre_script is search('exec env -i HOME=')
+      - test_pre_script is not search('(create|delete|modify|release|terminate|run|put)-[a-z]')
+    fail_msg: "{{ test_pre_called | to_json }}"
     quiet: true
 
 - name: What make-run.sh does with the same payloads, with a stub in place of the navigator

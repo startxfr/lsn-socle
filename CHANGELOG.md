@@ -11,10 +11,13 @@ it is written by hand until git-cliff is configured, with the first release.
   `apply`) and `tests/gitops/run-path-driver.yml` runs it alone, so a mutant of one script runs in minutes, on the whole driver only if it survives. Run the mutants of
   the protections a change adds or alters, before a security review, not on every commit.
 
-- `scripts/no-other-cluster.sh`: the first step of every cluster run (user condition of 2026-12-19: no other `lsnsocle-*` cluster may run at the same time). A person
-  runs it with the AWS profile of the lab; it only reads (`describe-*` of EC2 and ELBv2, `--dry-run` and `--help` call nothing), lists the instances, load balancers,
-  Elastic IPs, VPCs and NAT gateways of a cluster `lsnsocle-*` with the installer suffix masked and no identifier, and exits 1 when there is one (2 when it could not judge).
-  The lab SNO `lsnsno-*` is not counted. Tests with a stub `aws`; documented in the first-run guide, B1.
+- `scripts/no-other-cluster.sh`: the first step of every cluster run (user condition of 2026-12-19: no other cluster may run at the same time). A person runs
+  it with an AWS profile; it only reads (`describe-*` of EC2, ELBv2 and ELB). Round 10 of lsn-security: it **fails closed**. `AWS_PROFILE` is required and
+  passed as `--profile`, `aws` runs with an empty environment (an `AWS_ENDPOINT_URL` of the shell is not used), an answer that is not the expected list, a
+  truncated answer (`NextToken`, `NextMarker`), a failed call or any error is exit 2, never a `PASS`. Another cluster is any resource with a
+  `kubernetes.io/cluster/*` tag key, the `lsn-socle` tag key or a `lsnsocle-` Name, load balancers judged by their tags, and any VPC but the default one;
+  only the cluster named by `--keep-cluster` is spared, by its exact name. The output is filtered to `[a-z0-9-]` with suffixes, numbers, identifiers and
+  addresses masked, and names the region, the profile and the cluster kept. Tests with a stub `aws`; documented in the first-run guide, B1.
 
 - Round 8 of the lsn-security review (round 9 of the work, on top of the 21.3.502 commit: 2 must-fix, 5 should-fix, nits). `make run`: the **real path of
   `KUBECONFIG_FILE`** is checked again after the links are resolved (the typed path was, the target was not: a link to a file in a directory named `{{ ... }}` or with
