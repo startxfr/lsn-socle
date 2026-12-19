@@ -9,7 +9,11 @@
 # from the environment, the ones that `make run` reads. A default of this Makefile is not touched (the test is on the origin).
 # Residual, stated in docs/environment-file.md: GNU make reads MAKEFLAGS and MAKEFILES of the environment at start-up, and the other variables of the environment
 # are expanded as make always does; whoever sets the environment of the person already runs code as the person.
-RUN_INPUTS := PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_PUBLISHED EE_LOCAL ENGINE NAVIGATOR NAVIGATOR_LOG PYTHON HOME XDG_CACHE_HOME AWS_PROFILE \
+# The origins of the two names that choose the image of make run, read before the loops below turn every origin into `override` (round 9, N3: read after them,
+# EE_IMAGE of the command line was never seen). `override` here: a command-line ORIGIN_EE_IMAGE=command cannot replace them.
+override ORIGIN_EE_IMAGE := $(origin EE_IMAGE)
+override ORIGIN_EE_IMAGE_OVERRIDE := $(origin LSN_SOCLE_EE_IMAGE_OVERRIDE)
+RUN_INPUTS := PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_LOCAL ENGINE NAVIGATOR NAVIGATOR_LOG PYTHON HOME XDG_CACHE_HOME AWS_PROFILE \
               OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE LSN_SOCLE_EE_IMAGE_OVERRIDE \
               RUN_PLAYBOOK RUN_ENV RUN_STEP RUN_SHA RUN_EXTRA RUN_KUBECONFIG_FILE RUN_EE_IMAGE RUN_EE_IMAGE_OVERRIDE
 $(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
@@ -29,8 +33,9 @@ TOFU_DIRS        = $(sort $(dir $(wildcard extensions/tofu/*/*.tf extensions/tof
 ENGINE          ?= podman
 BUILDER         ?= ansible-builder
 NAVIGATOR       ?= ansible-navigator
-# The published image pinned by digest, read from ansible-navigator.yml (one place to change): what make run uses.
-EE_PUBLISHED    := $(shell sed -n 's/^ *image: *//p' ansible-navigator.yml)
+# The published image pinned by digest, read from ansible-navigator.yml (one place to change): what make run uses. Never from the command line or the
+# environment (round 9, N3: EE_PUBLISHED=<other image> of the environment was run).
+override EE_PUBLISHED := $(shell sed -n 's/^ *image: *//p' ansible-navigator.yml)
 EE_IMAGE        ?= $(EE_PUBLISHED)
 # The image built from the tree by make ee-build: what the tests use (make run EE_IMAGE=$(EE_LOCAL) tries a change).
 EE_LOCAL        ?= localhost/lsn-socle-ee:dev
@@ -164,15 +169,25 @@ override export RUN_STEP := $(value STEP)
 override export RUN_SHA := $(value SHA)
 override export RUN_EXTRA := $(value EXTRA)
 override export RUN_KUBECONFIG_FILE := $(value KUBECONFIG_FILE)
-# EE_IMAGE has a default that is an expression: raw only when the person gave it.
-override export RUN_EE_IMAGE := $(if $(filter command%,$(origin EE_IMAGE)),$(value EE_IMAGE),$(EE_PUBLISHED))
-override export RUN_EE_IMAGE_OVERRIDE := $(value LSN_SOCLE_EE_IMAGE_OVERRIDE)
-$(if $(filter environment%,$(origin EE_IMAGE)),$(warning EE_IMAGE of the environment is ignored: give it on the command line, with LSN_SOCLE_EE_IMAGE_OVERRIDE=yes))
+# The image: the pinned one, or the one the person typed on the command line, raw; the word that confirms another image: from the command line only. Both are
+# ignored, with a warning, when they come from the environment (round 9, N3); make-run.sh refuses another image without the word.
+override export RUN_EE_IMAGE := $(if $(filter command%,$(ORIGIN_EE_IMAGE)),$(value EE_IMAGE),$(EE_PUBLISHED))
+override export RUN_EE_IMAGE_OVERRIDE := $(if $(filter command%,$(ORIGIN_EE_IMAGE_OVERRIDE)),$(value LSN_SOCLE_EE_IMAGE_OVERRIDE),)
+$(if $(filter environment%,$(ORIGIN_EE_IMAGE)),$(warning EE_IMAGE of the environment is ignored: give it on the command line, with LSN_SOCLE_EE_IMAGE_OVERRIDE=yes))
+$(if $(filter environment%,$(ORIGIN_EE_IMAGE_OVERRIDE)),$(warning LSN_SOCLE_EE_IMAGE_OVERRIDE of the environment is ignored: give it on the command line))
 export OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE NAVIGATOR PYTHON
 
 .PHONY: run
 run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|tofu> ENV=<file> STEP=<step> [SHA=<sha256>]
 	@sh scripts/make-run.sh
+
+.PHONY: run-image
+run-image: ## Print the image and the confirming word that make run would use, raw, and run nothing
+	@printf 'RUN_EE_IMAGE=%s\nRUN_EE_IMAGE_OVERRIDE=%s\n' "$$RUN_EE_IMAGE" "$$RUN_EE_IMAGE_OVERRIDE"
+
+.PHONY: test-make
+test-make: ## Host test of what make itself does with typed and inherited values (the image gate, plain text; needs make, runs no playbook)
+	sh tests/make/test-make.sh
 
 # The tests run the playbooks of tests/ in the image built from the tree (make ee-build first): the
 # collection comes from that image; ansible-navigator mounts the working tree (with its .git, for the refusal tests).

@@ -374,9 +374,11 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   can write (owner, no group or world write): a link to a file in a directory that someone else named is refused. `OUTPUT_ROOT`, `CACHE_ROOT`, `SECRETS_DIR`, `AWS_DIR` and
   `AWS_SSO_CACHE` may not be your home directory, a directory above it, or inside `.ssh` or `.gnupg`. The checker's answer is read as a protocol: a line other than
   `FLAG --check`, `FLAG --diff` or one `KUBECONFIG <absolute path>` stops the run.
-- **The image.** `EE_IMAGE` comes from the command line only (the variable of your environment is ignored, with a warning). The image pinned by digest in
-  `ansible-navigator.yml` is the default; another one, for example the one built from your tree, runs only with `LSN_SOCLE_EE_IMAGE_OVERRIDE=yes` next to it, and the image
-  is printed: it is another collection, without the guard of this one.
+- **The image.** The image pinned by digest in `ansible-navigator.yml` is the default, and `EE_PUBLISHED` is always read from that file. Another image, for
+  example the one built from your tree, runs only when **both** `EE_IMAGE` and `LSN_SOCLE_EE_IMAGE_OVERRIDE=yes` are on the make command line
+  (`make run ... EE_IMAGE=localhost/lsn-socle-ee:dev LSN_SOCLE_EE_IMAGE_OVERRIDE=yes`), and the image is printed: it is another collection, without the guard of
+  this one. The same names in your environment are ignored, with a warning. `make run-image` prints what `make run` would use, and runs nothing; `make test-make`
+  tests this on the host with the real make.
 - **What make does with what you type.** Every variable given **on the make command line** is made plain text at the top of the Makefile, so that make never runs a
   command held in it (`make run STEP='...'`, `TOFU='...'`), and so are the names that `make run` reads when they come from the environment. **Residual:** GNU make reads
   `MAKEFLAGS` and `MAKEFILES` of the environment at start-up, and expands the other variables of the environment as it always does: whoever can set the environment of

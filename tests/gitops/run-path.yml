@@ -1226,7 +1226,7 @@
     test_script_text: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../scripts/make-run.sh') }}"
     test_inputs_block: "{{ test_makefile | regex_search('(?s)RUN_INPUTS := .*?RUN_EE_IMAGE_OVERRIDE') }}"
     test_inputs_words: "{{ test_inputs_block | regex_findall('[A-Z_]{2,}') }}"
-    test_need: [PLAYBOOK, ENV, STEP, SHA, EXTRA, KUBECONFIG_FILE, EE_IMAGE, EE_PUBLISHED, EE_LOCAL, ENGINE, NAVIGATOR, NAVIGATOR_LOG, PYTHON, HOME,
+    test_need: [PLAYBOOK, ENV, STEP, SHA, EXTRA, KUBECONFIG_FILE, EE_IMAGE, EE_LOCAL, ENGINE, NAVIGATOR, NAVIGATOR_LOG, PYTHON, HOME,
                 XDG_CACHE_HOME, AWS_PROFILE, OUTPUT_ROOT, CACHE_ROOT, SECRETS_DIR, AWS_DIR, AWS_SSO_CACHE, RUN_PLAYBOOK, RUN_ENV, RUN_STEP, RUN_SHA, RUN_EXTRA,
                 RUN_KUBECONFIG_FILE, RUN_EE_IMAGE, RUN_EE_IMAGE_OVERRIDE, LSN_SOCLE_EE_IMAGE_OVERRIDE]
   ansible.builtin.assert:
@@ -1235,9 +1235,17 @@
       - '"$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))" in test_makefile'
       - '"$(foreach v,$(RUN_INPUTS),$(if $(filter environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))" in test_makefile'
       - test_makefile | regex_findall('(?m)^override export RUN_[A-Z_]+ :=') | length == 8
+      # the image (round 10, N3; the behaviour is tested with the real make on the host: make test-make): the origins are read before the loops make every
+      # typed value plain text, EE_PUBLISHED is never taken from outside, the confirming word comes from the command line only
       - >-
-        test_makefile is search('override export RUN_EE_IMAGE := [$][(]if [$][(]filter command%,[$][(]origin EE_IMAGE[)][)],'
+        test_makefile is search('override export RUN_EE_IMAGE := [$][(]if [$][(]filter command%,[$][(]ORIGIN_EE_IMAGE[)][)],'
         ~ '[$][(]value EE_IMAGE[)],[$][(]EE_PUBLISHED[)][)]')
+      - test_makefile.index('override ORIGIN_EE_IMAGE := $(origin EE_IMAGE)') < test_makefile.index('$(foreach v,$(filter-out MAKE% .%')
+      - >-
+        test_makefile.index('override ORIGIN_EE_IMAGE_OVERRIDE := $(origin LSN_SOCLE_EE_IMAGE_OVERRIDE)')
+        < test_makefile.index('$(foreach v,$(filter-out MAKE% .%')
+      - test_makefile is search('(?m)^override EE_PUBLISHED := [$][(]shell ')
+      - "'EE_PUBLISHED' not in test_inputs_words"
       - test_makefile is not search('(?m)^export RUN_[A-Z_]+ :=')
       - test_script_text is search('(?m)^set -- env -i "HOME=[$]RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=[$][(]pwd[)]/ansible-navigator.yml" "[$]@"$')
       - test_script_text is search('(?m)^  "[$]PYTHON" [$]PYFLAGS scripts/normalise-run.py --out')
