@@ -361,13 +361,26 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   other shell character. **The only supported and checked path is `make run`.** A direct `ansible-playbook -e @file` gets the guard of the playbook and nothing
   else: templates and keys of its extra variables are NOT checked.
 - **The navigator gets an empty environment.** `ansible-navigator` forwards every `ANSIBLE_*` and `ANSIBLE_NAVIGATOR_*` variable of your shell into the container (a
-  `ANSIBLE_COLLECTIONS_PATH` would replace the collection, and with it the guard), so `scripts/make-run.sh` runs it with `env -i` and a short list: `PATH`, `LANG`, `LC_ALL`,
-  `LC_CTYPE`, `TERM`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME` (podman finds its images there), `PYTHONUSERBASE` (a navigator installed
-  with `pip install --user`), `AWS_PROFILE`, `AWS_REGION` and `AWS_DEFAULT_REGION`, plus `ANSIBLE_NAVIGATOR_CONFIG` set to the `ansible-navigator.yml` of the tree. Its `HOME` is an
-  empty directory of the run, so the runner mounts no `~/.ssh` into the container and the navigator reads no settings file of your home. `SSH_AUTH_SOCK` is not passed. The run
-  refuses to start when there is an `ansible.cfg` in the directory (Ansible would read it). `KUBECONFIG_FILE` must be an existing file (its real path is used); a missing
-  path, a directory or `~user` is refused. `make` itself never runs a command held in a value you type (`make run STEP='...'`): the variables you may give are made plain text
-  at the top of the Makefile.
+  `ANSIBLE_COLLECTIONS_PATH` would replace the collection, and with it the guard) and writes the variables it is given as lines of the environment file of podman, so
+  `scripts/make-run.sh` runs it with `env -i` and a short list, each value on one line and checked: `LANG`, `LC_ALL`, `LC_CTYPE`, `TERM`, `AWS_PROFILE`, `AWS_REGION` and
+  `AWS_DEFAULT_REGION` (validated in every mode, or left out when empty), `PATH` (absolute directories only), and, **derived from your home directory, never taken
+  from your shell**: `XDG_CONFIG_HOME`, `XDG_DATA_HOME` (podman finds its images there), `PYTHONUSERBASE`, `XDG_RUNTIME_DIR` (`/run/user/<uid>`, when it exists) and
+  `DBUS_SESSION_BUS_ADDRESS` (its `bus`, when it exists); plus `ANSIBLE_NAVIGATOR_CONFIG` set to the `ansible-navigator.yml` of the tree. Its `HOME` is an empty directory
+  of the run, so the runner mounts no `~/.ssh` into the container and the navigator reads no settings file of your home. `SSH_AUTH_SOCK` is not passed. **Residual:** podman
+  still reads your own `~/.config/containers/containers.conf` (volumes, environment, another engine): it is yours, as are the files that podman and the navigator find in
+  your home. The checker runs under `env -i` too, with `HOME`, `PATH` and the `RUN_*` it reads, and `python -E` (and `-P` where Python has it).
+  The run refuses to start when there is an `ansible.cfg` in the directory (Ansible would read it).
+- **What is mounted.** `KUBECONFIG_FILE` must be an existing file whose **real path** (links resolved) is made of `[A-Za-z0-9._/~-]` only, in a directory that only you
+  can write (owner, no group or world write): a link to a file in a directory that someone else named is refused. `OUTPUT_ROOT`, `CACHE_ROOT`, `SECRETS_DIR`, `AWS_DIR` and
+  `AWS_SSO_CACHE` may not be your home directory, a directory above it, or inside `.ssh` or `.gnupg`. The checker's answer is read as a protocol: a line other than
+  `FLAG --check`, `FLAG --diff` or one `KUBECONFIG <absolute path>` stops the run.
+- **The image.** `EE_IMAGE` comes from the command line only (the variable of your environment is ignored, with a warning). The image pinned by digest in
+  `ansible-navigator.yml` is the default; another one, for example the one built from your tree, runs only with `LSN_SOCLE_EE_IMAGE_OVERRIDE=yes` next to it, and the image
+  is printed: it is another collection, without the guard of this one.
+- **What make does with what you type.** Every variable given **on the make command line** is made plain text at the top of the Makefile, so that make never runs a
+  command held in it (`make run STEP='...'`, `TOFU='...'`), and so are the names that `make run` reads when they come from the environment. **Residual:** GNU make reads
+  `MAKEFLAGS` and `MAKEFILES` of the environment at start-up, and expands the other variables of the environment as it always does: whoever can set the environment of
+  your shell already runs code as you.
 - A cloud credential, a pull secret, an SSH key, a token, a kubeconfig or a password. Give the **path** of
   the file in `~/.config/lsn/secrets/`, not its content. AWS credentials come from the AWS profile of the lab (`AWS_PROFILE`, `~/.config/lsn/aws/`), never from the file.
 - A value that depends on a run and belongs to the outputs: those go to the output directory.

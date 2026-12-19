@@ -22,6 +22,34 @@
     mode: "0644"
   when: test_case.pre_out is defined
 
+- name: "A kubeconfig reached through a link, in a directory that someone else named: {{ test_case.name }}"
+  when: test_case.link_dir is defined
+  block:
+    - name: "The directory: {{ test_case.name }}"
+      ansible.builtin.file:
+        path: "{{ test_out }}/run/{{ test_case.link_dir }}"
+        state: directory
+        mode: "{{ test_case.link_mode | default('0700') }}"
+        owner: "{{ test_case.link_owner | default(omit) }}"
+
+    - name: "The file: {{ test_case.name }}"
+      ansible.builtin.copy:
+        content: "kubeconfig stand-in\n"
+        dest: "{{ test_out }}/run/{{ test_case.link_dir }}/kc"
+        mode: "0600"
+
+    - name: "The link: {{ test_case.name }}"
+      ansible.builtin.file:
+        src: "{{ test_out }}/run/{{ test_case.link_dir }}/kc"
+        dest: "{{ test_out }}/run/kubelink"
+        state: link
+
+    - name: "The mode of the directory, as it must be: {{ test_case.name }}"
+      ansible.builtin.file:
+        path: "{{ test_out }}/run/{{ test_case.link_dir }}"
+        mode: "{{ test_case.link_mode | default('0700') }}"
+        owner: "{{ test_case.link_owner | default(omit) }}"
+
 - name: "A kubeconfig file: {{ test_case.name }}"
   ansible.builtin.copy:
     content: "kubeconfig stand-in\n"

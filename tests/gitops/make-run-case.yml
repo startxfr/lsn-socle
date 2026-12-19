@@ -33,6 +33,43 @@
   loop_control:
     label: "{{ item.name }}"
 
+- name: "A checker that answers what the case says: {{ test_case.name }}"
+  when: test_case.py_answer is defined
+  block:
+    - name: "The answer: {{ test_case.name }}"
+      ansible.builtin.copy:
+        content: "{{ test_case.py_answer }}"
+        dest: "{{ test_out }}/mk/answer"
+        mode: "0600"
+
+    - name: "The checker: {{ test_case.name }}"
+      ansible.builtin.copy:
+        content: |
+          #!/bin/sh
+          d=$(dirname "$0")
+          case "$*" in *"-c 0"*) exit 0 ;; esac
+          while [ $# -gt 0 ]; do case "$1" in --out) out=$2; shift ;; esac; shift; done
+          printf '{}' > "$out"
+          cat "$d/answer"
+        dest: "{{ test_out }}/mk/pystub.sh"
+        mode: "0755"
+
+- name: "The places of that user site: {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/mk/ub/lib/python{{ item }}/site-packages"
+    state: directory
+    mode: "0700"
+  loop: ["3.9", "3.11", "3.12", "3.13", "3.14"]
+  when: test_case.userbase is defined
+
+- name: "A user site that would run code, for a PYTHONUSERBASE planted in the shell: {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "open('{{ test_out }}/mk/userbase-ran', 'w').close()\n"
+    dest: "{{ test_out }}/mk/ub/lib/python{{ item }}/site-packages/usercustomize.py"
+    mode: "0600"
+  loop: ["3.9", "3.11", "3.12", "3.13", "3.14"]
+  when: test_case.userbase is defined
+
 - name: "A copy of the tree made of links: {{ test_case.name }}"
   ansible.builtin.file:
     src: "{{ playbook_dir }}/../../{{ item }}"
@@ -57,7 +94,7 @@
 
 - name: "Run make-run.sh: {{ test_case.name }}"
   ansible.builtin.command:
-    argv: [sh, scripts/make-run.sh]
+    argv: "{{ (['env'] + test_case.argv_env + ['sh', 'scripts/make-run.sh']) if test_case.argv_env is defined else ['sh', 'scripts/make-run.sh'] }}"
     chdir: "{{ (test_out ~ '/mk/tree') if test_case.tree is defined else (playbook_dir ~ '/../..') }}"
   environment: "{{ test_mk_env | combine(test_case.env | default({})) }}"
   register: test_mk
@@ -68,6 +105,11 @@
   ansible.builtin.stat:
     path: "{{ test_out }}/mk/shadow-ran"
   register: test_shadow
+
+- name: "Did the user site run: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/mk/userbase-ran"
+  register: test_userbase
 
 - name: "What the stub saw: {{ test_case.name }}"
   ansible.builtin.stat:
@@ -103,6 +145,11 @@
       - not test_case.called or test_env_lines | select('match', test_home_re) | list | length == 1
       - not test_case.called or test_env_lines | select('equalto', 'HOME=' ~ lookup('ansible.builtin.env', 'HOME')) | list | length == 0
       - test_case.env_not is not defined or test_case.env_not | intersect(test_env_names) | length == 0
+      # What the navigator gets is derived from the home, or is one of the lines that the case names (round 8, SF-1, SF-2, MF-2).
+      - test_case.env_is is not defined or test_case.env_is | difference(test_env_lines) | length == 0
+      - test_case.env_lines_not is not defined or test_case.env_lines_not | intersect(test_env_lines) | length == 0
+      - not test_case.path_clean | default(false) or (test_env_lines | select('match', '^PATH=') | first) is match('^PATH=(/[^:]+)(:/[^:]+)*$')
+      - not test_userbase.stat.exists
       - not test_shadow.stat.exists
       - test_mk.rc == test_case.rc
       - test_argv.stat.exists == test_case.called

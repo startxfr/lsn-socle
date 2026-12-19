@@ -6,6 +6,28 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- `tests/mutation/`: the mutation harness of the run path and of the role, now in the repository (`run.py`, the 99 mutants in `mutants.py`, a README). A mutant removes
+  one protection on a copy of the tree and a test must fail. `tests/gitops/run-path.yml` carries a tag per part (`normalise`, `makerun`, `precheck`, `static`, `guard`,
+  `apply`) and `tests/gitops/run-path-driver.yml` runs it alone, so a mutant of one script runs in minutes, on the whole driver only if it survives. Run the mutants of
+  the protections a change adds or alters, before a security review, not on every commit.
+
+- `scripts/no-other-cluster.sh`: the first step of every cluster run (user condition of 2026-12-19: no other `lsnsocle-*` cluster may run at the same time). A person
+  runs it with the AWS profile of the lab; it only reads (`describe-*` of EC2 and ELBv2, `--dry-run` and `--help` call nothing), lists the instances, load balancers,
+  Elastic IPs, VPCs and NAT gateways of a cluster `lsnsocle-*` with the installer suffix masked and no identifier, and exits 1 when there is one (2 when it could not judge).
+  The lab SNO `lsnsno-*` is not counted. Tests with a stub `aws`; documented in the first-run guide, B1.
+
+- Round 8 of the lsn-security review (round 9 of the work, on top of the 21.3.502 commit: 2 must-fix, 5 should-fix, nits). `make run`: the **real path of
+  `KUBECONFIG_FILE`** is checked again after the links are resolved (the typed path was, the target was not: a link to a file in a directory named `{{ ... }}` or with
+  a line break reopened MF12 and let a line of the checker's answer become a flag), in a directory that only you can write, and `make-run.sh` reads the checker's answer
+  as a protocol (`FLAG --check`, `FLAG --diff`, one `KUBECONFIG /abs/path`, nothing else). `AWS_PROFILE`, `AWS_REGION`, `AWS_DEFAULT_REGION` and the other variables that
+  the navigator is given are validated in every mode (the navigator writes them as lines of podman's env-file: `AWS_REGION=$'x\nANSIBLE_COLLECTIONS_PATH=...'` put a
+  variable of Ansible back into the container); `PATH` keeps its absolute entries; `XDG_*`, `PYTHONUSERBASE`, `XDG_RUNTIME_DIR` and the bus are derived from the checked home, no longer taken
+  from the shell (a planted containers.conf, a planted user base); the checker runs under `env -i`. A mount that is the home directory, above it, or in `.ssh` or `.gnupg`
+  is refused; `EE_IMAGE` is taken from the command line only and another image than the pinned one needs `LSN_SOCLE_EE_IMAGE_OVERRIDE=yes`. Make: every variable of the command line is
+  made plain text (`TOFU='$(shell ...)'` ran; 7 names ran with the previous Makefile, none now), the claim is narrowed in the docs. Rendering judge: a merge key is refused.
+  Docs: the stale defaults, the playbook headers and role messages name `STEP`, `SHA` and `EXTRA`, the `lasuite-*` residual is in the role README, and WP-0002 has the task for the
+  exact list (T11).
+
 - `gitops`: **cluster-argocd 21.3.502 is the default** (2026-12-18). It carries E1c: each Application of the La Suite root is frozen whole by the chart (only
   `application.vars` and the order are free) and `s3Endpoint` is a required variable (https, a DNS name of at least three labels, no path, query or fragment, no
   local or cluster name). The role derives it from the object storage that it provisions (`socle_suite_s3` in the region of `socle_aws`); `socle_gitops.s3_endpoint`

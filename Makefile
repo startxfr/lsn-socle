@@ -3,13 +3,17 @@
 # - The execution environment (ee-build, ee-check) and every playbook run (run, test-*), through
 #   ansible-navigator only (ADR-0006). Nothing here calls a cloud API, except `make run`, which a person runs.
 
-# The variables a person may give (on the command line or in the environment) are made plain text first. A command-line variable is recursive: make would run
-# a command substitution held in it every time it expands or exports it, whatever the recipe does (lsn-security, round 7, S-5). `override X := $(value X)` keeps
-# the text and expands nothing; a default of this Makefile is not touched (the test is on the origin). The RUN_* names are covered too.
+# What a person types is made plain text first. A command-line variable is recursive: make would run a command substitution held in it every time it expands or
+# exports it, whatever the recipe does (lsn-security, round 7, S-5; round 8, SF-4: TOFU='...' ran). `override X := $(value X)` keeps the text and expands nothing.
+# Two lists: EVERY variable given on the command line (the names that make itself uses, MAKE* and the special ones, are left alone), and these names when they come
+# from the environment, the ones that `make run` reads. A default of this Makefile is not touched (the test is on the origin).
+# Residual, stated in docs/environment-file.md: GNU make reads MAKEFLAGS and MAKEFILES of the environment at start-up, and the other variables of the environment
+# are expanded as make always does; whoever sets the environment of the person already runs code as the person.
 RUN_INPUTS := PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_PUBLISHED EE_LOCAL ENGINE NAVIGATOR NAVIGATOR_LOG PYTHON HOME XDG_CACHE_HOME AWS_PROFILE \
-              OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE \
-              RUN_PLAYBOOK RUN_ENV RUN_STEP RUN_SHA RUN_EXTRA RUN_KUBECONFIG_FILE RUN_EE_IMAGE
-$(foreach v,$(RUN_INPUTS),$(if $(filter command% environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
+              OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE LSN_SOCLE_EE_IMAGE_OVERRIDE \
+              RUN_PLAYBOOK RUN_ENV RUN_STEP RUN_SHA RUN_EXTRA RUN_KUBECONFIG_FILE RUN_EE_IMAGE RUN_EE_IMAGE_OVERRIDE
+$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
+$(foreach v,$(RUN_INPUTS),$(if $(filter environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
 
 COLLECTION_NS   := startx
 COLLECTION_NAME := lasuite_socle
@@ -161,7 +165,9 @@ override export RUN_SHA := $(value SHA)
 override export RUN_EXTRA := $(value EXTRA)
 override export RUN_KUBECONFIG_FILE := $(value KUBECONFIG_FILE)
 # EE_IMAGE has a default that is an expression: raw only when the person gave it.
-override export RUN_EE_IMAGE := $(if $(filter command% environment%,$(origin EE_IMAGE)),$(value EE_IMAGE),$(EE_IMAGE))
+override export RUN_EE_IMAGE := $(if $(filter command%,$(origin EE_IMAGE)),$(value EE_IMAGE),$(EE_PUBLISHED))
+override export RUN_EE_IMAGE_OVERRIDE := $(value LSN_SOCLE_EE_IMAGE_OVERRIDE)
+$(if $(filter environment%,$(origin EE_IMAGE)),$(warning EE_IMAGE of the environment is ignored: give it on the command line, with LSN_SOCLE_EE_IMAGE_OVERRIDE=yes))
 export OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE NAVIGATOR PYTHON
 
 .PHONY: run

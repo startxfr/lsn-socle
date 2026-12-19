@@ -34,7 +34,7 @@
           - socle_state.bucket is defined and socle_state.region is defined
           - socle_aws.account_id is defined
         fail_msg: >-
-          Give -e socle_step=<{{ state_bucket_steps | join('|') }}> and an environment file with
+          Give STEP=<{{ state_bucket_steps | join('|') }}> and an environment file with
           socle_environment, socle_state.bucket, socle_state.region and socle_aws.account_id.
         quiet: true
     - name: Check the AWS account ID (12 digits, as AWS prints it)

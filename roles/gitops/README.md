@@ -14,7 +14,7 @@ lsn-socle bootstraps Argo CD and one root Application; Argo CD installs the oper
 - **Root Application:** `cluster-argocd` again, with `values-aoa-lasuite.yaml` and six
   `application.vars` (domain, platformNamespace, suiteNamespace, platformName, s3SecretName,
   cnpgSource). Its own AppProject `lsn-socle-root` scopes it alone: the chart defines `lasuite` for
-  the other Applications. Default chart version `21.3.502` (the operator and the Suite release that its root installs are read from the chart before a run); `apply` refuses to run
+  the other Applications. **Residual (accepted for v0.11, ADR-0007):** the AppProject `lasuite` of the chart allows the destination pattern `lasuite-*`, which the judge accepts only there and only as a destination namespace; it covers every `lasuite-<x>` namespace, also the ones that the role did not create or check. Default chart version `21.3.502` (the operator and the Suite release that its root installs are read from the chart before a run); `apply` refuses to run
   without a pinned chart version. `make test-gitops-chart` pulls that chart and renders both passes
   and the root as the role does: pass 2 changes nothing of pass 1 but adds the `ArgoCD`, and the root
   is the AppProject `lasuite` and 15 Applications, all in `openshift-gitops`.

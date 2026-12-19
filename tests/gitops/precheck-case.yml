@@ -1,0 +1,86 @@
+---
+# One case of scripts/no-other-cluster.sh with a stub `aws` that answers canned JSON and writes every call it gets to a log (the check only reads: the log
+# must hold describe-* calls). test_case.json maps "<service>-<command>" to the answer, test_case.args are the arguments of the script, test_case.rc the
+# exit code.
+- name: "Reset: {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/pre"
+    state: absent
+
+- name: "The places: {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/pre/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: [bin, answers]
+
+- name: "The stub aws: {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: |
+      #!/bin/sh
+      d=$(dirname "$0")/..
+      printf '%s\n' "$*" >> "$d/calls"
+      [ -f "$d/fail" ] && exit 255
+      cat "$d/answers/$1-$2.json"
+    dest: "{{ test_out }}/pre/bin/aws"
+    mode: "0755"
+
+- name: "A python3 on the path of the stub, as on a workstation (the image has only python3.14): {{ test_case.name }}"
+  ansible.builtin.file:
+    src: "{{ ansible_playbook_python }}"
+    dest: "{{ test_out }}/pre/bin/python3"
+    state: link
+
+- name: "The canned answers: {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "{{ (test_case.json | default({})).get(item, test_pre_empty[item]) | to_json }}"
+    dest: "{{ test_out }}/pre/answers/{{ item }}.json"
+    mode: "0600"
+  loop: [ec2-describe-instances, ec2-describe-addresses, ec2-describe-vpcs, ec2-describe-nat-gateways, elbv2-describe-load-balancers]
+  vars:
+    test_pre_empty:
+      ec2-describe-instances: {Reservations: []}
+      ec2-describe-addresses: {Addresses: []}
+      ec2-describe-vpcs: {Vpcs: []}
+      ec2-describe-nat-gateways: {NatGateways: []}
+      elbv2-describe-load-balancers: {LoadBalancers: []}
+
+- name: "The call that fails: {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ test_out }}/pre/fail"
+    mode: "0600"
+  when: test_case.aws_fails | default(false)
+
+- name: "Run no-other-cluster.sh: {{ test_case.name }}"
+  ansible.builtin.command:
+    # Ansible sets PATH itself in the environment of a module: it is given through env, and the image holds a real aws that the stub must come before
+    argv: >-
+      {{ ['env', 'PATH=' ~ test_out ~ '/pre/bin:/usr/local/bin:/usr/bin:/bin', 'AWS_PROFILE=' ~ (test_case.profile | default('lab')),
+          'sh', 'scripts/no-other-cluster.sh'] + (test_case.args | default([])) }}
+    chdir: "{{ playbook_dir }}/../.."
+  register: test_pre
+  failed_when: false
+  changed_when: false
+
+- name: "What the stub was called with: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/pre/calls"
+  register: test_pre_calls
+
+- name: "As expected: {{ test_case.name }}"
+  vars:
+    test_pre_log: "{{ lookup('ansible.builtin.file', test_out ~ '/pre/calls') if test_pre_calls.stat.exists else '' }}"
+    test_pre_text: "{{ test_pre.stdout ~ '\n' ~ test_pre.stderr }}"
+  ansible.builtin.assert:
+    that:
+      - test_pre.rc == test_case.rc
+      - test_pre_text is search(test_case.says)
+      - test_case.says_not | default([]) | select('in', test_pre_text) | list | length == 0
+      - (test_pre_log | length > 0) == (test_case.called | default(false))
+      - >-
+        test_pre_log.splitlines()
+        | reject('match', '^(ec2 describe-(instances|addresses|vpcs|nat-gateways)|elbv2 describe-load-balancers) --region [a-z0-9-]+ --output json$')
+        | list | length == 0
+    fail_msg: "{{ test_case.name }}: rc {{ test_pre.rc }}; {{ test_pre_text }}; calls: {{ test_pre_log }}"
+    quiet: true

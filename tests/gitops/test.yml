@@ -1383,6 +1383,17 @@
             kind: AppProject
             metadata: {name: other, namespace: openshift-gitops}
             spec: {destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]}
+        - name: a merge key in the rendering
+          rc: 1
+          msg: "merge key"
+          docs: |
+            ---
+            apiVersion: argoproj.io/v1alpha1
+            kind: AppProject
+            metadata: {name: lasuite, namespace: openshift-gitops}
+            spec:
+              <<: {destinations: [{server: 'https://kubernetes.default.svc', namespace: kube-system}]}
+              destinations: [{server: 'https://kubernetes.default.svc', namespace: lasuite-dev}]
         - name: a key given twice in the rendering
           rc: 1
           msg: "given twice"

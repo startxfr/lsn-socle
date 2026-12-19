@@ -1,8 +1,8 @@
 # ADR-0010: The compact cluster and OKD on AWS: sizing, sourcing, and what is not known yet
 
-- Status: proposed
-- Date: 2026-12-12
-- Deciders: lsn-socle (design for lsn-main, who reviews); the user (acceptance after the first real runs)
+- Status: accepted (2026-12-19, decided by the user, asked by lsn-main; the full `allinone` measure stays an open point, see below)
+- Date: 2026-12-12 (proposed), accepted 2026-12-19
+- Deciders: lsn-socle (design for lsn-main, who reviews); the user (acceptance, 2026-12-19, after the first real run of 2026-12-13)
 - Related: [WP-0002](../wp/WP-0002-okd-sno-and-compact-cluster.md), [ADR-0007](ADR-0007-day-2-through-argo-cd-and-helm-repository.md),
   [ADR-0009](ADR-0009-argo-cd-rights-for-la-suite.md), lsn-startx-context WP-0012 (the pointer WP) and WP-0003 (the suite budget)
 
@@ -422,3 +422,7 @@ re-test of the fixes of 2026-12-11 on OpenShift, in this order:
 - Follow-up: record the measured figures here (allocated requests, the release image of OKD, the catalog packages) at
   the runs, turn the estimates into measures, then accept this ADR.
   Done on 2026-12-13 for the compact allocated requests (above); still to record: the full lab `allinone` measure on the next compact run.
+- Acceptance (2026-12-19, the user, asked by lsn-main): the sizing `3 × m6i.2xlarge` (47.3 % of the CPU requested and 40.4 % of the memory, measured on the
+  platform and the GitOps Suite on 2026-12-13) is accepted. **Open point, kept:** the lab Suite `allinone` was not in that measure; it is taken on the next compact run,
+  and the fallback to `m6i.4xlarge` still applies if the CPU requests pass 85 %. Nothing else of this ADR is closed: the OKD day 2 stays refused until the catalog
+  listing and the OKD chart variants exist.

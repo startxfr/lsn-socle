@@ -1,0 +1,45 @@
+---
+# Only the run path of the tests (tests/gitops/run-path.yml): what `make run` gives to Ansible, the refusals of the guard, the first step of a cluster run.
+# test.yml includes the same file. Used by the mutation harness (tests/mutation) and to rerun a part alone, with --tags:
+#   normalise (scripts/normalise-run.py), makerun (scripts/make-run.sh), precheck (scripts/no-other-cluster.sh), static (the text of the Makefile and of the
+#   scripts), guard (the guard of the playbooks), apply (the refusals of apply). No cluster, no network.
+- name: The run path of the tests
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    test_out: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test-gitops', true) }}"
+    socle_cluster_name: lsnsocle-test
+    socle_output_dir: "{{ test_out }}/cluster"
+    socle_dns: {base_domain: socle.example.invalid}
+    socle_aws: {region: eu-north-1}
+    socle_suite_s3: {sets: {suite: {bucket_prefix: example-lsnsocle-test}}}
+    test_socle_gitops:
+      argocd_chart_version: 0.0.0-test
+      suiteplatform: {name: dev}
+    socle_gitops: "{{ test_socle_gitops }}"
+  tasks:
+    - name: The directory of the tests
+      tags: [always]
+      ansible.builtin.file:
+        path: "{{ test_out }}"
+        state: directory
+        mode: "0700"
+
+    - name: The environment file of the nested runs
+      tags: [always]
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/internals-env.yml"
+        mode: "0600"
+        content: |
+          socle_cluster_name: lsnsocle-test
+          socle_output_dir: {{ test_out }}/internals
+          socle_dns: {base_domain: socle.example.invalid}
+          socle_aws: {region: eu-north-1}
+          socle_suite_s3: {sets: {suite: {bucket_prefix: example-lsnsocle-test}}}
+          socle_gitops: {argocd_chart_version: 0.0.0-test, suiteplatform: {name: dev}}
+          socle_step: render
+
+    - name: The run path
+      ansible.builtin.include_tasks: run-path.yml
+      tags: [always]

@@ -176,6 +176,16 @@ resource in the parent zone, and the state of this root holds nothing else of th
 
   You need 20 free vCPU of standard instances (16 for the node, 4 for the bootstrap machine during
   the install), 3 free Elastic IPs (one NAT gateway per zone) and one free VPC.
+- No other cluster of this repository in the region (the first step of every cluster run). Run, with your AWS profile:
+
+  ```sh
+  AWS_PROFILE=<profile> sh scripts/no-other-cluster.sh eu-north-1
+  ```
+
+  It only reads (`describe-*` calls of EC2 and ELBv2; `--dry-run` prints them without running them) and lists the
+  instances, load balancers, Elastic IPs, VPCs and NAT gateways of a cluster named `lsnsocle-*`, with the random
+  suffix masked and no identifier. It exits 1 and the run does not start when it finds one: destroy that cluster
+  first (B7). The lab SNO (`lsnsno-*`) and the other resources of the account are not counted.
 - Inputs in `~/.config/lsn/secrets/` (directory 700, files 600):
   - `pull-secret.json`, from the Red Hat console;
   - an SSH key: `ssh-keygen -t ed25519 -N '' -f ~/.config/lsn/secrets/lsn-socle-ssh`.

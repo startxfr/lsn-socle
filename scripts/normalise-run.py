@@ -249,6 +249,15 @@ def run(out):
         kube = os.path.realpath(absolute(kubeconfig, home))
         if not os.path.isfile(kube):  # a missing path or a directory (~ is the whole home) would be mounted into the container as it is
             raise Refused('the kubeconfig is not a file')
+        # The typed path was checked, the path that a link resolves to was not: its name is someone else's text (an extracted archive, a shared folder). It goes
+        # into the file of extra variables, which the roles render, and into a mount specification (lsn-security, round 8, MF-1). The same rule as the typed one,
+        # which also bans `:`, `,` and a line break, and the same check of any character.
+        if not PATH.fullmatch(kube) or kube == '/' or '..' in kube.split('/'):
+            raise Refused('the kubeconfig resolves to a path with a character that is not allowed: [A-Za-z0-9._/~-] only')
+        check_string(kube, 'the real path of the kubeconfig')
+        folder = os.stat(os.path.dirname(kube))
+        if folder.st_uid != os.getuid() or folder.st_mode & 0o022:  # a file there could be replaced between this check and the mount
+            raise Refused('the directory of the kubeconfig is not yours alone to write: owner, group or world write')
         merged['socle_kubeconfig'] = kube
         lines.append(f'KUBECONFIG {kube}')
     for key, value in pairs.items():

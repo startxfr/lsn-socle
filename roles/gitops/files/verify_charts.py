@@ -34,6 +34,9 @@ class StrictLoader(yaml.SafeLoader):
 
 
 def _construct_strict_mapping(loader, node, deep=False):
+    # A merge key (<<) is expanded after this check and can add or override a key that was counted once: it is refused (lsn-security, round 8, nit).
+    if any(key_node.tag == 'tag:yaml.org,2002:merge' for key_node, _ in node.value):
+        raise Refused('the rendering has a merge key')
     seen = set()
     for key_node, _ in node.value:
         key = loader.construct_object(key_node, deep=True)

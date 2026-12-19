@@ -2,7 +2,10 @@
 # The run path (lsn-security, rounds 4 to 6: MF2, MF7, MF8, MF12, MF13, MF14, S1): what `make run` gives to Ansible, what the guard refuses, and the plugin that
 # the guard reads. Included by test.yml; every case runs the real script or playbook, in the image, through a command.
 - name: What the normaliser accepts and refuses
-  ansible.builtin.include_tasks: normalise-case.yml
+  ansible.builtin.include_tasks:
+    file: normalise-case.yml
+    apply: {tags: [normalise]}
+  tags: [normalise]
   loop:
     - name: "a good file"
       file: "socle_gitops: {argocd_chart_version: 0.0.0-test}\nsocle_d: 2026-12-15\nsocle_n: {a: [1, 2.5, true, null, x]}\n"
@@ -385,6 +388,60 @@
       kube: "~root/x"
       rc: 1
       msg: "only ~"
+    # Round 8, MF-1: the typed path is plain, the path that a link resolves to is someone else's text.
+    - name: "a link to a kubeconfig in a directory named like a template"
+      link_dir: !unsafe "{{ lookup('pipe', 'id') }}"
+      kube: "{{ test_out }}/run/kubelink"
+      rc: 1
+      msg: "resolves to a path"
+      secret: "lookup"
+    - name: "a link to a kubeconfig in a directory with line breaks, a flag and a mount in its name"
+      link_dir: !unsafe "a\nFLAG --co=--privileged --eev /etc:/hostetc:ro -e @/tmp/x.json\nb"
+      kube: "{{ test_out }}/run/kubelink"
+      rc: 1
+      msg: "resolves to a path"
+      secret: "privileged"
+    - name: "a link to a kubeconfig in a directory with a colon"
+      link_dir: "a:b"
+      kube: "{{ test_out }}/run/kubelink"
+      rc: 1
+      msg: "resolves to a path"
+    - name: "a link to a kubeconfig in a directory with a comma"
+      link_dir: "a,b"
+      kube: "{{ test_out }}/run/kubelink"
+      rc: 1
+      msg: "resolves to a path"
+    - name: "a link to a kubeconfig in a directory with a space"
+      link_dir: "a b"
+      kube: "{{ test_out }}/run/kubelink"
+      rc: 1
+      msg: "resolves to a path"
+    - name: "a link to a kubeconfig in a directory that anyone can write"
+      link_dir: "open"
+      link_mode: "0777"
+      kube: "{{ test_out }}/run/kubelink"
+      rc: 1
+      msg: "alone to write"
+    - name: "a link to a kubeconfig in a directory that the group can write"
+      link_dir: "shared"
+      link_mode: "0775"
+      kube: "{{ test_out }}/run/kubelink"
+      rc: 1
+      msg: "alone to write"
+    # The tests run in the execution environment, as the root of the container (a user of the host that the container maps): that user may give a
+    # directory to another user, and the mutant MJ4 (the owner check removed) accepts a directory that is not the one of the user who runs.
+    - name: "a link to a kubeconfig in a directory that another user owns"
+      link_dir: "alien"
+      link_owner: "1"
+      kube: "{{ test_out }}/run/kubelink"
+      rc: 1
+      msg: "alone to write"
+    - name: "a link to a kubeconfig in a plain directory is followed, and the real path is what is used"
+      link_dir: "plain"
+      kube: "{{ test_out }}/run/kubelink"
+      rc: 0
+      json: {"socle_a": 1, "socle_step": "plan", "socle_kubeconfig": "{{ test_out }}/run/plain/kc"}
+      out: "KUBECONFIG {{ test_out }}/run/plain/kc"
     - name: "a kubeconfig file"
       kube: "{{ test_out }}/run/kube"
       kube_make: true
@@ -533,6 +590,7 @@
     label: "{{ test_case.name }}"
 
 - name: The places of the make run cases
+  tags: [always]
   ansible.builtin.set_fact:
     test_mk_env:
       HOME: "{{ lookup('ansible.builtin.env', 'HOME') }}"
@@ -542,14 +600,136 @@
       RUN_ENV: "{{ test_out }}/mk/env.yml"
       RUN_STEP: render
       RUN_EE_IMAGE: localhost/lsn-socle-ee:dev
+      RUN_EE_IMAGE_OVERRIDE: "yes"
       OUTPUT_ROOT: "{{ test_out }}/mk/out"
       CACHE_ROOT: "{{ test_out }}/mk/cache"
       AWS_DIR: "{{ test_out }}/mk/aws"
       AWS_SSO_CACHE: "{{ test_out }}/mk/sso"
       SECRETS_DIR: "{{ test_out }}/mk/secrets"
 
+# The first step of a cluster run: no other cluster of this repository may exist (scripts/no-other-cluster.sh, user condition of 2026-12-19). The identifiers
+# below are made up for the test and are not printed by the script.
+- name: What no-other-cluster.sh says, with a stub in place of aws
+  ansible.builtin.include_tasks:
+    file: precheck-case.yml
+    apply: {tags: [precheck]}
+  tags: [precheck]
+  vars:
+    test_pre_id: "{{ 'i-' ~ ('0' * 17) }}"
+    test_pre_acct: "{{ '1' * 12 }}"
+  loop:
+    - {name: "nothing in the region", rc: 0, called: true, says: "PASS: no instance"}
+    - name: "a cluster lsnsocle-* instance by its Name tag"
+      rc: 1
+      called: true
+      says: "(?s)REFUSED: 1 resource.*instance: lsnsocle-compact-<xxxxx>-master-0 [(]running[)]"
+      says_not: ["i-0000", "abcde"]
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: Name, Value: "lsnsocle-compact-abcde-master-0"}]}
+    - name: "a cluster found only by the tag key of the installer"
+      rc: 1
+      called: true
+      says: "vpc: lsnsocle-test-<xxxxx> [(]available[)]"
+      says_not: ["abcde"]
+      json:
+        ec2-describe-vpcs:
+          Vpcs:
+            - {VpcId: "vpc-00000000000000000", State: available, Tags: [{Key: "kubernetes.io/cluster/lsnsocle-test-abcde", Value: owned}]}
+    - name: "the cluster tag of the lab SNO is not counted"
+      rc: 0
+      called: true
+      says: "PASS: no instance"
+      json:
+        ec2-describe-vpcs:
+          Vpcs: [{VpcId: "vpc-00000000000000000", State: available, Tags: [{Key: "kubernetes.io/cluster/lsnsno-abcde", Value: owned}]}]
+    - name: "an account number inside a name is masked"
+      rc: 1
+      called: true
+      says: "instance: lsnsocle-test-<xxxxx>-<acct>-0 [(]running[)]"
+      says_not: ["111111111111"]
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: Name, Value: "lsnsocle-test-abcde-111111111111-0"}]}
+    - name: "a load balancer"
+      rc: 1
+      called: true
+      says: "load-balancer: lsnsocle-test-<xxxxx>-ext [(]active[)]"
+      json:
+        elbv2-describe-load-balancers:
+          LoadBalancers:
+            - LoadBalancerName: "lsnsocle-test-abcde-ext"
+              State: {Code: active}
+              LoadBalancerArn: "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/net/x/y"
+      says_not: ["111111111111", "arn:"]
+    - name: "an Elastic IP and a NAT gateway"
+      rc: 1
+      called: true
+      says: "(?s)REFUSED: 2 resource.*elastic-ip: lsnsocle-test.*nat-gateway: lsnsocle-test"
+      says_not: ["203.0.113"]
+      json:
+        ec2-describe-addresses:
+          Addresses: [{PublicIp: "203.0.113.7", AllocationId: "eipalloc-00000000000000000", Tags: [{Key: Name, Value: "lsnsocle-test-abcde-eip"}]}]
+        ec2-describe-nat-gateways:
+          NatGateways: [{NatGatewayId: "nat-00000000000000000", State: available, Tags: [{Key: Name, Value: "lsnsocle-test-abcde-nat"}]}]
+    - name: "the lab SNO and the other resources are not counted"
+      rc: 0
+      called: true
+      says: "PASS: no instance"
+      json:
+        ec2-describe-instances:
+          Reservations: [{Instances: [{InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: Name, Value: "lsnsno-abcde-master-0"}]}]}]
+        ec2-describe-addresses:
+          Addresses: [{PublicIp: "203.0.113.7", Tags: [{Key: Name, Value: "lsn-mail-aio-mx"}]}, {PublicIp: "203.0.113.8"}]
+        elbv2-describe-load-balancers:
+          LoadBalancers: [{LoadBalancerName: "lsnsno-abcde-ext", State: {Code: active}}]
+    - name: "a cluster already destroyed is not counted"
+      rc: 0
+      called: true
+      says: "PASS: no instance"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: terminated}, Tags: [{Key: Name, Value: "lsnsocle-test-abcde-master-0"}]}
+        ec2-describe-nat-gateways:
+          NatGateways: [{State: deleted, Tags: [{Key: Name, Value: "lsnsocle-test-abcde-nat"}]}]
+    - {name: "a call that fails judges nothing", rc: 2, called: true, aws_fails: true, says: "Nothing was judged", says_not: ["PASS"]}
+    - {name: "a region that is not a region", rc: 2, args: ["eu-north-1; id"], says: "not a region name"}
+    - {name: "a profile with a character that is not allowed", rc: 2, profile: "lab;id", says: "AWS_PROFILE has a character"}
+    - name: "dry run calls nothing"
+      rc: 0
+      args: ["--dry-run", "eu-west-3"]
+      says: "(?s)dry run: nothing is called.*aws ec2 describe-instances"
+      says_not: ["PASS"]
+    - {name: "help calls nothing", rc: 0, args: ["--help"], says: "usage: AWS_PROFILE"}
+  loop_control:
+    loop_var: test_case
+    label: "{{ test_case.name }}"
+
+- name: The check only reads, and says so in the script
+  tags: [precheck]
+  vars:
+    test_pre_script: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../scripts/no-other-cluster.sh') }}"
+    test_pre_decl: "{{ test_pre_script | regex_findall('(?m)^CALLS=.*$') }}"
+  ansible.builtin.assert:
+    that:
+      - test_pre_decl | length == 1
+      - test_pre_decl[0].split("'")[1].split('|') | reject('search', '^(ec2|elbv2) describe-[a-z-]+$') | list | length == 0
+      - test_pre_script | regex_findall('(?m)^ *aws "[$]service"') | length == 1
+      - test_pre_script is not search('(create|delete|modify|release|terminate|run|put|tag)-')
+    fail_msg: "{{ test_pre_decl }}"
+    quiet: true
+
 - name: What make-run.sh does with the same payloads, with a stub in place of the navigator
-  ansible.builtin.include_tasks: make-run-case.yml
+  ansible.builtin.include_tasks:
+    file: make-run-case.yml
+    apply: {tags: [makerun]}
+  tags: [makerun]
   loop:
     - name: "a run"
       env:
@@ -676,6 +856,179 @@
       rc: 2
       called: false
       msg: "ansible.cfg"
+    # Round 8 (MF-2, SF-1 to SF-3): what the navigator is given, and what the checker answers.
+    - name: "a region with a variable of Ansible behind a line break"
+      env:
+        AWS_REGION: "eu-west-3\nANSIBLE_COLLECTIONS_PATH=/planted/coll\nANSIBLE_CONFIG=/planted/ansible.cfg"
+      rc: 2
+      called: false
+      msg: "AWS_REGION"
+    - name: "a default region with a line break"
+      env:
+        AWS_DEFAULT_REGION: "eu-west-3\nANSIBLE_ROLES_PATH=/planted/roles"
+      rc: 2
+      called: false
+      msg: "AWS_DEFAULT_REGION"
+    - name: "a profile with a line break, in check mode"
+      env:
+        AWS_PROFILE: "lab\nANSIBLE_ROLES_PATH=/planted/roles"
+        RUN_EXTRA: "--check"
+      rc: 2
+      called: false
+      msg: "AWS_PROFILE"
+    - name: "a profile with a space"
+      env:
+        AWS_PROFILE: "lab x"
+        RUN_EXTRA: "--check"
+      rc: 2
+      called: false
+      msg: "AWS_PROFILE"
+    - name: "a region in capitals"
+      env:
+        AWS_REGION: "EU-WEST-3"
+      rc: 2
+      called: false
+      msg: "AWS_REGION"
+    - name: "a language with a line break"
+      argv_env: ["LANG=C\nANSIBLE_CONFIG=/planted/ansible.cfg"]
+      rc: 2
+      called: false
+      msg: "LANG"
+    - name: "a terminal with a line break"
+      env:
+        TERM: "xterm\nANSIBLE_CONFIG=/planted/ansible.cfg"
+      rc: 2
+      called: false
+      msg: "TERM"
+    - name: "a PATH with a line break"
+      env:
+        PATH: "{{ lookup('ansible.builtin.env', 'PATH') }}:/x\nANSIBLE_CONFIG=/planted/ansible.cfg"
+      rc: 2
+      called: false
+      msg: "PATH"
+    - name: "a PATH with empty and relative entries is cleaned"
+      env:
+        PATH: "{{ lookup('ansible.builtin.env', 'PATH') }}::rel/bin:./x:"
+      rc: 0
+      called: true
+      path_clean: true
+    - name: "the places that podman and python read are derived from the home, not from the shell"
+      env:
+        XDG_CONFIG_HOME: "/planted/xdg-config"
+        XDG_DATA_HOME: "/planted/xdg-data"
+        XDG_RUNTIME_DIR: "/planted/runtime"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/planted/bus"
+        PYTHONUSERBASE: "/planted/userbase"
+      rc: 0
+      called: true
+      env_is:
+        - "XDG_CONFIG_HOME={{ lookup('ansible.builtin.env', 'HOME') }}/.config"
+        - "XDG_DATA_HOME={{ lookup('ansible.builtin.env', 'HOME') }}/.local/share"
+        - "PYTHONUSERBASE={{ lookup('ansible.builtin.env', 'HOME') }}/.local"
+      env_lines_not: ["XDG_CONFIG_HOME=/planted/xdg-config", "XDG_DATA_HOME=/planted/xdg-data", "XDG_RUNTIME_DIR=/planted/runtime",
+                      "DBUS_SESSION_BUS_ADDRESS=unix:path=/planted/bus", "PYTHONUSERBASE=/planted/userbase"]
+    - name: "a planted user base does not run code in the checker"
+      argv_env: ["PYTHONUSERBASE={{ test_out }}/mk/ub"]
+      userbase: true
+      rc: 0
+      called: true
+    - name: "the home directory as the cache"
+      env:
+        CACHE_ROOT: "{{ lookup('ansible.builtin.env', 'HOME') }}"
+      rc: 2
+      called: false
+      msg: "home directory"
+    - name: "the home directory as the output"
+      env:
+        OUTPUT_ROOT: "{{ lookup('ansible.builtin.env', 'HOME') }}"
+      rc: 2
+      called: false
+      msg: "home directory"
+    - name: "the ssh keys as the secrets"
+      env:
+        SECRETS_DIR: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh"
+      rc: 2
+      called: false
+      msg: "[.]ssh"
+    - name: "a directory inside .gnupg as the SSO cache"
+      env:
+        AWS_SSO_CACHE: "{{ lookup('ansible.builtin.env', 'HOME') }}/.gnupg/x"
+      rc: 2
+      called: false
+      msg: "[.]gnupg"
+    - name: "an image that is not the pinned one, without the confirmation"
+      env:
+        RUN_EE_IMAGE_OVERRIDE: ""
+      rc: 2
+      called: false
+      msg: "not the image pinned"
+    - name: "an image that is not the pinned one, with another word than yes"
+      env:
+        RUN_EE_IMAGE_OVERRIDE: "true"
+      rc: 2
+      called: false
+      msg: "not the image pinned"
+    - name: "the pinned image needs no confirmation"
+      env:
+        RUN_EE_IMAGE: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/../../ansible-navigator.yml') | regex_search('(?m)^ *image: *(\\S+)', '\\1'))[0] }}"
+        RUN_EE_IMAGE_OVERRIDE: ""
+      rc: 0
+      called: true
+    - name: "an image that starts with a dash"
+      env:
+        RUN_EE_IMAGE: "--privileged"
+      rc: 2
+      called: false
+      msg: "EE_IMAGE"
+    - name: "a checker that answers a flag of its own"
+      env:
+        PYTHON: "{{ test_out }}/mk/pystub.sh"
+      py_answer: "FLAG --co=--privileged\n"
+      rc: 2
+      called: false
+      msg: "not a flag"
+    - name: "a checker whose kubeconfig path holds a line break and a flag"
+      env:
+        PYTHON: "{{ test_out }}/mk/pystub.sh"
+      py_answer: "KUBECONFIG /a\nFLAG --co=--privileged --eev /etc:/hostetc:ro\n"
+      rc: 2
+      called: false
+      msg: "not a flag"
+    - name: "a checker that names two kubeconfig files"
+      env:
+        PYTHON: "{{ test_out }}/mk/pystub.sh"
+      py_answer: "KUBECONFIG /a\nKUBECONFIG /b\n"
+      rc: 2
+      called: false
+      msg: "two kubeconfig"
+    - name: "a checker whose kubeconfig path is relative"
+      env:
+        PYTHON: "{{ test_out }}/mk/pystub.sh"
+      py_answer: "KUBECONFIG a/b\n"
+      rc: 2
+      called: false
+      msg: "not a flag"
+    - name: "a checker whose kubeconfig path holds a colon"
+      env:
+        PYTHON: "{{ test_out }}/mk/pystub.sh"
+      py_answer: "KUBECONFIG /a:/etc:ro\n"
+      rc: 2
+      called: false
+      msg: "KUBECONFIG_ABS"
+    - name: "a checker whose kubeconfig path is in .ssh"
+      env:
+        PYTHON: "{{ test_out }}/mk/pystub.sh"
+      py_answer: "KUBECONFIG /home/x/.ssh/id\n"
+      rc: 2
+      called: false
+      msg: "[.]ssh"
+    - name: "a checker that answers what it should"
+      env:
+        PYTHON: "{{ test_out }}/mk/pystub.sh"
+      py_answer: "FLAG --check\nFLAG --diff\nKUBECONFIG /home/x/k.yaml\n"
+      rc: 0
+      called: true
+      argv_has: ["--check", "--diff", "/home/x/k.yaml:/home/x/k.yaml:ro"]
     - name: "an image with a quote"
       env:
         RUN_EE_IMAGE: "x\"y"
@@ -706,10 +1059,12 @@
 
 # The recipe of make run is one line that calls the script: no -e, and no make variable of the person is pasted into it (MF14).
 - name: Read the Makefile
+  tags: [static]
   ansible.builtin.set_fact:
     test_makefile: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../Makefile') }}"
 
 - name: The recipe of run holds no user text and no extra variable
+  tags: [static]
   vars:
     test_run_block: "{{ test_makefile | regex_search('(?s)\\.PHONY: run\\nrun:.*?\\n\\n') }}"
     test_run_lines: "{{ test_run_block.split('\n') | select('match', '^\\t') | list }}"
@@ -730,23 +1085,31 @@
 # The dynamic proof (a command substitution typed in each of 20 variables that creates a marker file: 14 ran with the old Makefile, none with this one) needs
 # make, which the image does not have: it was run on the host, see the CHANGELOG. Here the text of the Makefile and of the script is held.
 - name: The Makefile neutralises the variables a person gives, and the script isolates the navigator
+  tags: [static]
   vars:
     test_script_text: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../scripts/make-run.sh') }}"
-    test_inputs_block: "{{ test_makefile | regex_search('(?s)RUN_INPUTS := .*?RUN_EE_IMAGE') }}"
+    test_inputs_block: "{{ test_makefile | regex_search('(?s)RUN_INPUTS := .*?RUN_EE_IMAGE_OVERRIDE') }}"
     test_inputs_words: "{{ test_inputs_block | regex_findall('[A-Z_]{2,}') }}"
     test_need: [PLAYBOOK, ENV, STEP, SHA, EXTRA, KUBECONFIG_FILE, EE_IMAGE, EE_PUBLISHED, EE_LOCAL, ENGINE, NAVIGATOR, NAVIGATOR_LOG, PYTHON, HOME,
                 XDG_CACHE_HOME, AWS_PROFILE, OUTPUT_ROOT, CACHE_ROOT, SECRETS_DIR, AWS_DIR, AWS_SSO_CACHE, RUN_PLAYBOOK, RUN_ENV, RUN_STEP, RUN_SHA, RUN_EXTRA,
-                RUN_KUBECONFIG_FILE, RUN_EE_IMAGE]
+                RUN_KUBECONFIG_FILE, RUN_EE_IMAGE, RUN_EE_IMAGE_OVERRIDE, LSN_SOCLE_EE_IMAGE_OVERRIDE]
   ansible.builtin.assert:
     that:
       - test_need | reject('in', test_inputs_words) | list == []
-      - '"$(foreach v,$(RUN_INPUTS),$(if $(filter command% environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))" in test_makefile'
-      - test_makefile | regex_findall('(?m)^override export RUN_[A-Z_]+ :=') | length == 7
+      - '"$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))" in test_makefile'
+      - '"$(foreach v,$(RUN_INPUTS),$(if $(filter environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))" in test_makefile'
+      - test_makefile | regex_findall('(?m)^override export RUN_[A-Z_]+ :=') | length == 8
+      - >-
+        test_makefile is search('override export RUN_EE_IMAGE := [$][(]if [$][(]filter command%,[$][(]origin EE_IMAGE[)][)],'
+        ~ '[$][(]value EE_IMAGE[)],[$][(]EE_PUBLISHED[)][)]')
       - test_makefile is not search('(?m)^export RUN_[A-Z_]+ :=')
       - test_script_text is search('(?m)^set -- env -i "HOME=[$]RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=[$][(]pwd[)]/ansible-navigator.yml" "[$]@"$')
-      - test_script_text is search('(?m)^"[$]PYTHON" [$]PYFLAGS scripts/normalise-run.py --out')
+      - test_script_text is search('(?m)^  "[$]PYTHON" [$]PYFLAGS scripts/normalise-run.py --out')
       - test_script_text is search('(?m)^PYFLAGS=-E$')
-      - test_script_text is search('(?m)^"[$]PYTHON" -E -P -c 0 2>/dev/null && PYFLAGS="-E -P"$')
+      - test_script_text is search('(?m)^env -i "HOME=[$]HOME" "PATH=[$]PATH" "[$]PYTHON" -E -P -c 0 2>/dev/null && PYFLAGS="-E -P"$')
+      - test_script_text is search('(?m)^env -i "HOME=[$]HOME" "PATH=[$]PATH" "RUN_ENV=')
+      - test_script_text is search('"PYTHONUSERBASE=[$]HOME/[.]local"')
+      - test_script_text is not search(':=[$]HOME')
       - test_script_text is search('(?m)^mkdir -m 700 "[$]RUN_DIR/home"$')
       - test_script_text is search('(?m)^[\\[] ! -f ansible.cfg [\\]] && [\\[] ! -L ansible.cfg [\\]] [|][|] fail')
       - test_script_text is not search('SSH_AUTH_SOCK=')
@@ -754,6 +1117,7 @@
     quiet: true
 
 - name: The script of make run has no -e other than the one file, and no make text
+  tags: [static]
   vars:
     test_script_text: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../scripts/make-run.sh') }}"
     test_dash_e: "{{ test_script_text.split('\n') | select('search', '(^|[ ])-e[ ]') | reject('match', '^#') | list }}"
@@ -767,6 +1131,7 @@
 
 # The guard, run first by every playbook, takes no variable and judges every role (MF13). Through ansible-playbook -e, as a direct run would.
 - name: The guard refuses the names that a role sets itself, and its own
+  tags: [guard]
   ansible.builtin.command:
     argv:
       - ansible-playbook
@@ -802,6 +1167,7 @@
   changed_when: false
 
 - name: The probe refuses with the names, and nothing else
+  tags: [guard]
   ansible.builtin.assert:
     that:
       - test_guard.results | map(attribute='rc') | list == test_guard.results | map(attribute='test_case.rc') | list
@@ -812,6 +1178,7 @@
     quiet: true
 
 - name: The real playbooks start with the guard
+  tags: [guard]
   ansible.builtin.command:
     argv:
       - ansible-playbook
@@ -836,6 +1203,7 @@
   changed_when: false
 
 - name: Each of them stops at the guard
+  tags: [guard]
   ansible.builtin.assert:
     that:
       - test_playbooks.results | map(attribute='rc') | unique | list == [2]
@@ -847,11 +1215,13 @@
 
 # The plugin the guard reads (MF13): every role, the options as declared, the prefixes, no term, the guard role excluded.
 - name: The options and the prefixes of the roles
+  tags: [guard]
   ansible.builtin.set_fact:
     test_options: "{{ query('startx.lasuite_socle.role_options') }}"
     test_prefixes: "{{ query('startx.lasuite_socle.role_options', prefixes=true) }}"
 
 - name: They are what the argument specs declare
+  tags: [guard]
   ansible.builtin.assert:
     that:
       - test_prefixes == ['check_', 'gitops_', 'lb_test_', 'openshift_install_', 'teardown_check_', 'tofu_']
@@ -862,6 +1232,7 @@
     quiet: true
 
 - name: A term is refused
+  tags: [guard]
   block:
     - name: Ask for a path
       ansible.builtin.set_fact:
@@ -877,6 +1248,7 @@
 
 # The refusals of the action apply, through the real playbook (apply copies its values once: the facts must not reach the other cases of the play).
 - name: Environment files of two refusals of apply
+  tags: [apply]
   ansible.builtin.copy:
     dest: "{{ test_out }}/apply-{{ item.name }}.yml"
     mode: "0600"
@@ -894,6 +1266,7 @@
     label: "{{ item.name }}"
 
 - name: Apply on OKD, and apply without a pinned root chart
+  tags: [apply]
   ansible.builtin.command:
     argv:
       - ansible-playbook
@@ -913,6 +1286,7 @@
   changed_when: false
 
 - name: Both are refused with their reason
+  tags: [apply]
   ansible.builtin.assert:
     that:
       - test_apply_refused.results | map(attribute='rc') | unique | list == [2]

@@ -25,7 +25,7 @@
           - socle_aws.account_id is defined
           - socle_dns.base_domain is defined
         fail_msg: >-
-          Give -e socle_step=<plan|apply|output|state-list|unlock> and an environment file with socle_environment,
+          Give STEP=<plan|apply|output|state-list|unlock> and an environment file with socle_environment,
           socle_state, socle_aws.account_id and socle_dns.base_domain.
         quiet: true
     - name: Check the AWS account ID (12 digits, as AWS prints it)

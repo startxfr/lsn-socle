@@ -10,7 +10,7 @@
 #   port25-render, port25-apply, port25-read, port25-delete
 #                         throwaway test of inbound port 25 through the NLB (WP-0002); apply needs
 #                         EXTRA='-e socle_test_source_cidr=<your public IP>/32'
-#   destroy-cluster       openshift-install destroy cluster (-e openshift_install_confirm_destroy=<cluster>)
+#   destroy-cluster       openshift-install destroy cluster (EXTRA='-e openshift_install_confirm_destroy=<cluster>')
 #   destroy-plan, destroy-apply   remove the OpenTofu resources of the run
 #   teardown-check        read-only: nothing of the cluster left, the environment zone and its delegation intact
 #   tofu-state-list, tofu-unlock   the OpenTofu state of the run: list it, or remove a stale lock
@@ -60,7 +60,7 @@
           - socle_openshift.version is defined
           - socle_state.bucket is defined and socle_state.region is defined
         fail_msg: >-
-          Give -e socle_step=<{{ aws_ipi_steps.keys() | join('|') }}> and an
+          Give STEP=<{{ aws_ipi_steps.keys() | join('|') }}> and an
           environment file with socle_cluster_name, socle_environment, socle_aws (account_id, region),
           socle_dns.base_domain, socle_openshift.version and socle_state (docs/environment-file.md).
         quiet: true

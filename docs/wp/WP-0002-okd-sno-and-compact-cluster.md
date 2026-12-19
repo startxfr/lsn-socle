@@ -3,7 +3,7 @@
 - Status: draft (target 2027-02-19, two weeks before the lsn-operator `v0.12` gate of 2027-03-05)
 - Owner: lsn-socle (Claude session, coordinated by lsn-main); cloud runs by Christophe Larue
 - Created: 2026-12-10 · Updated: 2026-12-13 (T6: the compact run of `lsnsocle-c3`)
-- Design: [ADR-0010](../adr/ADR-0010-compact-cluster-and-okd-on-aws.md) (2026-12-12): sizing, cost, sourcing, and what is not known.
+- Design: [ADR-0010](../adr/ADR-0010-compact-cluster-and-okd-on-aws.md) (2026-12-12, accepted by the user on 2026-12-19, the `allinone` measure stays open): sizing, cost, sourcing, and what is not known.
 - Related: [WP-0001](WP-0001-aws-ipi-sno-and-prerequisites.md), [ADR-0005](../adr/ADR-0005-openshift-baseline-from-lsn-startx-context.md),
   [ADR-0007](../adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md),
   lsn-startx-context [WP-0012](https://github.com/startxfr/lsn-startx-context/blob/main/docs/wp/WP-0012-openshift-baseline-compact-okd.md)
@@ -141,6 +141,11 @@ the WP-0003 figures of the single node):
       Suite. Until then the control is on the caller side: the `gitops` role renders only `application.vars` and its test fails on any
       other key, and the chart README states it as a precondition (accepted by helm-security for E1 v7). *(lsn-socle design, the policy
       after lsn-security's review; also the sibling check of the survival test on the next cluster)*
+- [ ] T11 (v0.12 backlog, lsn-security round 8, 2026-12-18) Drop the residual of the destination pattern `lasuite-*`. The AppProject `lasuite` of `cluster-argocd`
+      21.3.477 and 21.3.502 allows `lasuite-*`, which covers every namespace `lasuite-<x>`, also the ones that this role did not create or check (accepted for v0.11,
+      user decision of 2026-12-17, ADR-0007). helm-hachley has an exact list in its backlog (E1d, no version yet). When that version exists: pin it, make
+      `verify_charts.py` accept only the exact destinations (the two Suite namespaces and the fixed operator ones) and refuse every pattern, remove the exception
+      and its tests, and state it in ADR-0007. *(lsn-socle, after the chart)*
 - [ ] T8 The compatibility page: the OKD and compact rows, with their dates.
 
 ## Done criteria
