@@ -16,7 +16,8 @@
       - openshift_install_compute_replicas | int >= 0
       - openshift_install_action != 'destroy' or openshift_install_confirm_destroy == openshift_install_cluster
     fail_msg: >-
-      Invalid input: the cluster name must be a DNS label of 19 characters at most, starting with a letter, without a double dash, base domain, region and a pinned version (OCP 4.x.y, OKD x.y.z-okd-scos.n)
+      Invalid input: the cluster name must be a DNS label of 19 characters at most, starting with a letter, without a double dash,
+      base domain, region and a pinned version (OCP 4.x.y, OKD x.y.z-okd-scos.n)
       are required, the control plane has 1 or 3 nodes, and destroy needs
       EXTRA='-e openshift_install_confirm_destroy=<the cluster name>'.
     quiet: true
