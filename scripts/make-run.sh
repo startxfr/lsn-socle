@@ -17,7 +17,8 @@ valid() {
   eval "v=\${$1-}"
   case $v in *'
 '*) fail "$1 is empty or has a character that is not allowed" ;; esac # grep judges line by line: a second line would pass (lsn-security, round 7, S-4)
-  printf '%s\n' "$v" | grep -Eq "^($2)\$" || fail "$1 is empty or has a character that is not allowed"
+  # in the C locale: [A-Za-z] holds no other letter (round 9, N4: a UTF-8 locale let a non-ASCII letter through), and the match does not depend on the caller
+  printf '%s\n' "$v" | LC_ALL=C grep -Eq "^($2)\$" || fail "$1 is empty or has a character that is not allowed"
 }
 # validif <name> <regular expression>: the same, for a variable that may be empty or unset (then it is not passed on).
 validif() { eval "[ -z \"\${$1:-}\" ]" || valid "$1" "$2"; }
@@ -28,7 +29,10 @@ NAVIGATOR=${NAVIGATOR:-ansible-navigator}
 valid HOME '/[A-Za-z0-9._/-]{1,200}'
 
 # PATH: absolute directories only (an empty or relative entry means the current directory), on one line. The tools of this script and of the navigator are found there.
-valid PATH '[^[:cntrl:]]{1,4000}'
+# Judged by its length and by a count of the bytes that are not printable ASCII, not by a pattern: a bounded repetition of 4000 took minutes in some grep builds
+# (round 9, N4).
+[ -n "$PATH" ] && [ "${#PATH}" -le 4000 ] || fail "PATH is empty or longer than 4000 characters"
+[ "$(printf '%s' "$PATH" | LC_ALL=C tr -d ' -~' | wc -c)" -eq 0 ] || fail "PATH has a character that is not allowed"
 set -f
 CLEAN_PATH=; old_ifs=$IFS; IFS=:
 for dir in $PATH; do
@@ -81,20 +85,36 @@ sh roles/tofu/files/refuse-git-path.sh "$OUTPUT_ROOT"
   echo "Create it with the profile of the lab only: see docs/user-guide/first-run-aws-ipi.md, 'The AWS profile of the lab'." >&2
   exit 2
 }
-mkdir -p "$OUTPUT_ROOT" "$CACHE_ROOT"
-chmod 700 "$CACHE_ROOT" 2>/dev/null || true
-
-# A directory that is mounted into the container is never the home directory or one above it, and never holds .ssh or .gnupg (round 8, SF-3: CACHE_ROOT=$HOME
-# would mount the whole home read-write, SECRETS_DIR=$HOME/.ssh the keys). Checked on the text and on the real path.
+# HOME is read by the checker and by everything the navigator locates (round 9, N2: a HOME of someone else, or one that others can write, holds the user site of
+# Python and the cache where the judged file is written). It must be a directory of yours that only you can write; the checker runs with -s (no user site).
+[ -d "$HOME" ] && [ ! -L "$HOME" ] || fail "HOME is not a directory"
+[ "$(stat -c %u "$HOME")" = "$(id -u)" ] || fail "HOME is not yours: its owner is another user"
+case "$(stat -c %A "$HOME")" in ?????w????|????????w?) fail "HOME can be written by the group or by everyone" ;; esac
+# A directory that is mounted into the container is never the home directory or one above it, never holds .ssh or .gnupg (round 8, SF-3: CACHE_ROOT=$HOME
+# would mount the whole home read-write, SECRETS_DIR=$HOME/.ssh the keys), and is never a directory of the system (round 10, S1: OUTPUT_ROOT=/etc mounted
+# /etc read-write, SECRETS_DIR=/usr put the host's /usr over the image's). Checked on the text and on the real path of the directory, or of its nearest
+# existing parent when it is not there yet; before anything is created or changed, and again after (round 10, S8: a refused CACHE_ROOT=$HOME was made 0700
+# first, a refused OUTPUT_ROOT inside .ssh was created first).
 HOME_REAL=$(cd "$HOME" && pwd -P)
 safe_mount() {
   eval "d=\$$1"
   case "$d/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac
-  [ -d "$d" ] || return 0
-  r=$(cd "$d" && pwd -P) || fail "$1 cannot be entered"
+  a=$d
+  while [ ! -d "$a" ]; do a=$(dirname "$a"); done
+  r=$(cd "$a" && pwd -P) || fail "$1 cannot be entered"
+  [ "$a" = "$d" ] || r=${r%/}/${d#"$a"/}
   case "$r/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac
+  case "$r" in
+    /|/etc|/etc/*|/usr|/usr/*|/bin|/bin/*|/sbin|/sbin/*|/lib|/lib/*|/lib64|/lib64/*|/boot|/boot/*|/dev|/dev/*|/proc|/proc/*|/sys|/sys/*|/run|/run/*|\
+    /var|/var/lib|/var/lib/*|/var/run|/var/run/*|/opt|/srv|/home|/root|/tmp|/var/tmp|/nix|/nix/*)
+      fail "$1 is a directory of the system ($r): it would be mounted into the container" ;;
+  esac
   case "$HOME_REAL/" in "${r%/}/"*) fail "$1 is your home directory or a directory above it: it would be mounted whole into the container" ;; esac
 }
+for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do safe_mount "$name"; done
+mkdir -p "$OUTPUT_ROOT" "$CACHE_ROOT"
+chmod 700 "$CACHE_ROOT" || fail "CACHE_ROOT cannot be made private (chmod 700): it is not yours"
+[ "$(stat -c %u "$CACHE_ROOT")" = "$(id -u)" ] || fail "CACHE_ROOT is not yours"
 for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do safe_mount "$name"; done
 
 # The only file of extra variables: created by mktemp (0700 directory, unpredictable name) under the cache root, mounted read-only, removed on exit.
@@ -102,13 +122,27 @@ RUN_DIR=$(mktemp -d "$CACHE_ROOT/run.XXXXXXXXXX")
 trap 'rm -rf "$RUN_DIR"' EXIT
 trap 'exit 130' INT TERM HUP
 # The checker runs with an empty environment plus the variables it reads, HOME and PATH (round 8, SF-1: PYTHONUSERBASE beats -E, a usercustomize.py or a .pth
-# of a planted user base would run before anything of the checker). -E: no PYTHON* variable; -P (3.11 and later): the directory of the script is not on the import
-# path (the script also removes it itself).
-PYFLAGS=-E
-env -i "HOME=$HOME" "PATH=$PATH" "$PYTHON" -E -P -c 0 2>/dev/null && PYFLAGS="-E -P"
+# of a planted user base would run before anything of the checker). -E: no PYTHON* variable; -P (3.11 and later): the directory of the script is not on the
+# import path (the script also removes it itself). The user site is never the one of HOME (round 9, N2: HOME alone was enough to run code): -s when PyYAML
+# is still found with it; otherwise (the Python of Fedora and RHEL also drops /usr/local/lib/python3.X/site-packages under -s, where pip puts PyYAML in the
+# image) the user base is an empty directory of the run, and the run stops unless Python says that its user site is there.
+NO_USER_BASE="$RUN_DIR/no-user-base"
+mkdir -m 700 "$NO_USER_BASE"
+# every start of Python here, the probes too, has the empty user base: none reads the user site of HOME
+if env -i "HOME=$HOME" "PATH=$PATH" "PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" -E -s -c 'import yaml' 2>/dev/null; then
+  PYFLAGS="-E -s"
+else
+  PYFLAGS="-E"
+  user_site=$(env -i "HOME=$HOME" "PATH=$PATH" "PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" -E -c 'import site; print(site.getusersitepackages())' 2>/dev/null) ||
+    fail "$PYTHON does not start"
+  case "$user_site" in "$NO_USER_BASE"/*) ;; *) fail "the user site of $PYTHON cannot be kept out of HOME: install PyYAML for the system or give PYTHON=<a virtual environment>" ;; esac
+fi
+env -i "HOME=$HOME" "PATH=$PATH" "PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" $PYFLAGS -P -c 0 2>/dev/null && PYFLAGS="$PYFLAGS -P"
 env -i "HOME=$HOME" "PATH=$PATH" "RUN_ENV=${RUN_ENV:-}" "RUN_STEP=$STEP" "RUN_SHA=${RUN_SHA:-}" "RUN_EXTRA=${RUN_EXTRA:-}" "RUN_KUBECONFIG_FILE=${RUN_KUBECONFIG_FILE:-}" \
-  "$PYTHON" $PYFLAGS scripts/normalise-run.py --out "$RUN_DIR/vars.json" > "$RUN_DIR/flags"
+  "PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" $PYFLAGS scripts/normalise-run.py --out "$RUN_DIR/vars.json" > "$RUN_DIR/flags"
 VARS_JSON="$RUN_DIR/vars.json"
+# the navigator starts only with the file the checker wrote: present, a plain file, not empty (round 9, S3)
+[ -f "$VARS_JSON" ] && [ ! -L "$VARS_JSON" ] && [ -s "$VARS_JSON" ] || fail "the checker wrote no file of extra variables"
 # What the checker prints is a protocol, read strictly (round 8, MF-1): a line is exactly `FLAG --check`, `FLAG --diff` or `KUBECONFIG <absolute path>`, at most one
 # KUBECONFIG, and anything else stops the run (a line break in a path would otherwise add a flag).
 FLAGS=; KUBECONFIG_ABS=
@@ -133,12 +167,19 @@ case " $FLAGS " in *" --check "*) CHECK_MODE=1 ;; esac
 if [ -z "${AWS_PROFILE:-}" ]; then
   echo "warning: AWS_PROFILE is not set: an AWS call of this step uses the [default] profile of $AWS_DIR/config." >&2
 elif [ -z "$CHECK_MODE" ]; then
-  acct=$(AWS_CONFIG_FILE="$AWS_DIR/config" AWS_SHARED_CREDENTIALS_FILE="$AWS_DIR/credentials" aws sts get-caller-identity --query Account --output text 2>/dev/null) || {
+  # the profile of the lab only, as in the container: an empty environment, the files of AWS_DIR, --profile (round 10: the call inherited the whole shell, and
+  # credentials or an endpoint of the shell would be another account than the profile says); the account is checked, never printed
+  for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_ENDPOINT_URL AWS_ENDPOINT_URL_STS AWS_CA_BUNDLE; do
+    eval "[ -z \"\${$name:-}\" ]" || fail "$name is set in the shell: unset it, the run reads the profile $AWS_PROFILE of $AWS_DIR only"
+  done
+  acct=$(env -i "HOME=$HOME" "PATH=$PATH" LC_ALL=C "AWS_CONFIG_FILE=$AWS_DIR/config" "AWS_SHARED_CREDENTIALS_FILE=$AWS_DIR/credentials" \
+    aws --profile "$AWS_PROFILE" sts get-caller-identity --query Account --output text 2>/dev/null) || {
     echo "AWS profile '$AWS_PROFILE' has no valid credentials in $AWS_DIR." >&2
     echo "For an SSO profile, run first: AWS_CONFIG_FILE=$AWS_DIR/config aws sso login --profile $AWS_PROFILE" >&2
     exit 2
   }
-  echo "AWS profile $AWS_PROFILE, account $acct"
+  printf '%s\n' "$acct" | LC_ALL=C grep -Eq '^[0-9]{12}$' || fail "the AWS profile $AWS_PROFILE answered no account"
+  echo "AWS profile $AWS_PROFILE: credentials valid"
 fi
 
 set -- "$NAVIGATOR" run --eei "$EE_IMAGE" --lf "$CACHE_ROOT/ansible-navigator.log" "startx.lasuite_socle.$PLAYBOOK"

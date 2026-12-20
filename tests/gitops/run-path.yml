@@ -593,7 +593,6 @@
   tags: [always]
   ansible.builtin.set_fact:
     test_mk_env:
-      HOME: "{{ lookup('ansible.builtin.env', 'HOME') }}"
       PYTHON: "{{ ansible_playbook_python }}"
       NAVIGATOR: "{{ test_out }}/mk/stub.sh"
       RUN_PLAYBOOK: gitops
@@ -1058,9 +1057,9 @@
       rc: 0
       called: true
       env_is:
-        - "XDG_CONFIG_HOME={{ lookup('ansible.builtin.env', 'HOME') }}/.config"
-        - "XDG_DATA_HOME={{ lookup('ansible.builtin.env', 'HOME') }}/.local/share"
-        - "PYTHONUSERBASE={{ lookup('ansible.builtin.env', 'HOME') }}/.local"
+        - "XDG_CONFIG_HOME={{ test_out }}/mk/home/.config"
+        - "XDG_DATA_HOME={{ test_out }}/mk/home/.local/share"
+        - "PYTHONUSERBASE={{ test_out }}/mk/home/.local"
       env_lines_not: ["XDG_CONFIG_HOME=/planted/xdg-config", "XDG_DATA_HOME=/planted/xdg-data", "XDG_RUNTIME_DIR=/planted/runtime",
                       "DBUS_SESSION_BUS_ADDRESS=unix:path=/planted/bus", "PYTHONUSERBASE=/planted/userbase"]
     - name: "a planted user base does not run code in the checker"
@@ -1068,27 +1067,113 @@
       userbase: true
       rc: 0
       called: true
+    - name: "a home that holds a user site does not run code in the checker (round 9, N2)"
+      home_site: true
+      rc: 0
+      called: true
+    - name: "a home that the group can write is refused"
+      other_home: {mode: "0770"}
+      env:
+        HOME: "{{ test_out }}/mk/h2"
+      rc: 2
+      called: false
+      msg: "HOME can be written by the group or by everyone"
+    - name: "a home of another user is refused"
+      other_home: {mode: "0700", owner: "1"}
+      env:
+        HOME: "{{ test_out }}/mk/h2"
+      rc: 2
+      called: false
+      msg: "HOME is not yours"
+    - name: "a profile with a letter that is not ASCII is refused in a UTF-8 locale (round 9, N4)"
+      argv_env: ["LC_ALL=C.UTF-8", "LANG=C.UTF-8", "AWS_PROFILE=lab\u00e9"]
+      rc: 2
+      called: false
+      msg: "AWS_PROFILE is empty or has a character that is not allowed"
+    - name: "a PATH longer than 4000 characters is refused"
+      argv_env: ["PATH=/usr/bin:/bin:{{ '/a' * 2000 }}"]
+      rc: 2
+      called: false
+      msg: "PATH is empty or longer than 4000 characters"
+    - name: "a PATH of almost 4000 characters is judged at once and kept clean"
+      argv_env: ["PATH=/usr/local/bin:/usr/bin:/bin:{{ '/a:' * 1300 }}"]
+      rc: 0
+      called: true
+      path_clean: true
+    - name: "a directory of the system as the output root is refused (round 10, S1)"
+      env:
+        OUTPUT_ROOT: "/etc"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT is a directory of the system"
+    - name: "a directory of the system as the secrets is refused"
+      env:
+        SECRETS_DIR: "/usr"
+      rc: 2
+      called: false
+      msg: "SECRETS_DIR is a directory of the system"
+    - name: "a refused cache root is not made private first (round 10, S8)"
+      home_mode: "0750"
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/home"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT is your home directory or a directory above it"
+    - name: "an output root in .ssh through a link is refused and not created"
+      ssh_link: true
+      env:
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/keys/newdir"
+      not_created: "{{ test_out }}/mk/home/.ssh/newdir"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT is or is inside .ssh or .gnupg"
+    - name: "a failing credential check on the host stops the run (round 10, S7)"
+      aws_stub: 255
+      argv_env: ["PATH={{ test_out }}/mk/bin:/usr/local/bin:/usr/bin:/bin", "AWS_PROFILE=lab"]
+      rc: 2
+      called: false
+      msg: "has no valid credentials"
+    - name: "credentials in the shell are refused before the credential check (round 10)"
+      aws_stub: 0
+      argv_env: ["PATH={{ test_out }}/mk/bin:/usr/local/bin:/usr/bin:/bin", "AWS_PROFILE=lab", "AWS_ACCESS_KEY_ID=planted"]
+      rc: 2
+      called: false
+      msg: "AWS_ACCESS_KEY_ID is set in the shell"
+    - name: "the account is checked with the profile only, and never printed"
+      aws_stub: 0
+      argv_env: ["PATH={{ test_out }}/mk/bin:/usr/local/bin:/usr/bin:/bin", "AWS_PROFILE=lab", "AWS_REGION=eu-west-3"]
+      rc: 0
+      called: true
+      out_not: ["111111111111"]
+    - name: "a checker that writes no file of extra variables stops the run (round 9, S3)"
+      env:
+        PYTHON: "{{ test_out }}/mk/pystub.sh"
+      py_answer: ""
+      py_noout: true
+      rc: 2
+      called: false
+      msg: "the checker wrote no file of extra variables"
     - name: "the home directory as the cache"
       env:
-        CACHE_ROOT: "{{ lookup('ansible.builtin.env', 'HOME') }}"
+        CACHE_ROOT: "{{ test_out }}/mk/home"
       rc: 2
       called: false
       msg: "home directory"
     - name: "the home directory as the output"
       env:
-        OUTPUT_ROOT: "{{ lookup('ansible.builtin.env', 'HOME') }}"
+        OUTPUT_ROOT: "{{ test_out }}/mk/home"
       rc: 2
       called: false
       msg: "home directory"
     - name: "the ssh keys as the secrets"
       env:
-        SECRETS_DIR: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh"
+        SECRETS_DIR: "{{ test_out }}/mk/home/.ssh"
       rc: 2
       called: false
       msg: "[.]ssh"
     - name: "a directory inside .gnupg as the SSO cache"
       env:
-        AWS_SSO_CACHE: "{{ lookup('ansible.builtin.env', 'HOME') }}/.gnupg/x"
+        AWS_SSO_CACHE: "{{ test_out }}/mk/home/.gnupg/x"
       rc: 2
       called: false
       msg: "[.]gnupg"
@@ -1248,9 +1333,16 @@
       - "'EE_PUBLISHED' not in test_inputs_words"
       - test_makefile is not search('(?m)^export RUN_[A-Z_]+ :=')
       - test_script_text is search('(?m)^set -- env -i "HOME=[$]RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=[$][(]pwd[)]/ansible-navigator.yml" "[$]@"$')
-      - test_script_text is search('(?m)^  "[$]PYTHON" [$]PYFLAGS scripts/normalise-run.py --out')
-      - test_script_text is search('(?m)^PYFLAGS=-E$')
-      - test_script_text is search('(?m)^env -i "HOME=[$]HOME" "PATH=[$]PATH" "[$]PYTHON" -E -P -c 0 2>/dev/null && PYFLAGS="-E -P"$')
+      - test_script_text is search('"[$]PYTHON" [$]PYFLAGS scripts/normalise-run.py --out')
+      # the checker (round 10, N2): -E always, -s or an empty user base of the run (never the user site of HOME), -P where Python has it
+      - test_script_text is search('(?m)^  PYFLAGS="-E -s"$')
+      - test_script_text is search('(?m)^  PYFLAGS="-E"$')
+      - test_script_text is search('(?m)^  case "[$]user_site" in "[$]NO_USER_BASE"/[*][)] ;; [*][)] fail ')
+      - >-
+        test_script_text is search('(?m)^env -i "HOME=[$]HOME" "PATH=[$]PATH" "PYTHONUSERBASE=[$]NO_USER_BASE" "[$]PYTHON" [$]PYFLAGS -P -c 0 2>/dev/null'
+        ~ ' && PYFLAGS="[$]PYFLAGS -P"$')
+      - >-
+        test_script_text | regex_findall('(?m)^[^#]*"[$]PYTHON" ') | reject('search', 'PYTHONUSERBASE=[$]NO_USER_BASE') | list | length == 0
       - test_script_text is search('(?m)^env -i "HOME=[$]HOME" "PATH=[$]PATH" "RUN_ENV=')
       - test_script_text is search('"PYTHONUSERBASE=[$]HOME/[.]local"')
       - test_script_text is not search(':=[$]HOME')

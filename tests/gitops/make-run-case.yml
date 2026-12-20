@@ -11,7 +11,7 @@
     path: "{{ test_out }}/mk/{{ item }}"
     state: directory
     mode: "0700"
-  loop: [out, cache, aws, tree, shadow]
+  loop: [out, cache, aws, tree, shadow, home]
 
 - name: "The stub, the AWS config and an environment file: {{ test_case.name }}"
   ansible.builtin.copy:
@@ -42,6 +42,13 @@
         dest: "{{ test_out }}/mk/answer"
         mode: "0600"
 
+    - name: "No file of extra variables, when the case says so: {{ test_case.name }}"
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ test_out }}/mk/noout"
+        mode: "0600"
+      when: test_case.py_noout | default(false)
+
     - name: "The checker: {{ test_case.name }}"
       ansible.builtin.copy:
         content: |
@@ -49,7 +56,7 @@
           d=$(dirname "$0")
           case "$*" in *"-c 0"*) exit 0 ;; esac
           while [ $# -gt 0 ]; do case "$1" in --out) out=$2; shift ;; esac; shift; done
-          printf '{}' > "$out"
+          [ -f "$d/noout" ] || printf '{}' > "$out"
           cat "$d/answer"
         dest: "{{ test_out }}/mk/pystub.sh"
         mode: "0755"
@@ -69,6 +76,71 @@
     mode: "0600"
   loop: ["3.9", "3.11", "3.12", "3.13", "3.14"]
   when: test_case.userbase is defined
+
+- name: "The places of the user site in the home of the run: {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/mk/home/.local/lib/python{{ item }}/site-packages"
+    state: directory
+    mode: "0700"
+  loop: ["3.9", "3.11", "3.12", "3.13", "3.14"]
+  when: test_case.home_site is defined
+
+- name: "A user site in the home of the run, for -s (round 9, N2): {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "open('{{ test_out }}/mk/homesite-ran', 'w').close()\n"
+    dest: "{{ test_out }}/mk/home/.local/lib/python{{ item }}/site-packages/usercustomize.py"
+    mode: "0600"
+  loop: ["3.9", "3.11", "3.12", "3.13", "3.14"]
+  when: test_case.home_site is defined
+
+- name: "A stub aws for the credential check on the host, never the real one (round 10): {{ test_case.name }}"
+  when: test_case.aws_stub is defined
+  block:
+    - name: "Its directory: {{ test_case.name }}"
+      ansible.builtin.file:
+        path: "{{ test_out }}/mk/bin"
+        state: directory
+        mode: "0700"
+
+    - name: "The stub: {{ test_case.name }}"
+      ansible.builtin.copy:
+        content: |
+          #!/bin/sh
+          env | sort > "{{ test_out }}/mk/aws-env"
+          printf '%s\n' "$*" > "{{ test_out }}/mk/aws-argv"
+          [ {{ test_case.aws_stub }} -eq 0 ] && echo 111111111111
+          exit {{ test_case.aws_stub }}
+        dest: "{{ test_out }}/mk/bin/aws"
+        mode: "0755"
+
+- name: "The mode of the home of the run, when the case gives one: {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/mk/home"
+    mode: "{{ test_case.home_mode }}"
+  when: test_case.home_mode is defined
+
+- name: "A .ssh in the home of the run, and a link to it (round 10, S8): {{ test_case.name }}"
+  when: test_case.ssh_link | default(false)
+  block:
+    - name: "The .ssh: {{ test_case.name }}"
+      ansible.builtin.file:
+        path: "{{ test_out }}/mk/home/.ssh"
+        state: directory
+        mode: "0700"
+
+    - name: "The link: {{ test_case.name }}"
+      ansible.builtin.file:
+        src: "{{ test_out }}/mk/home/.ssh"
+        dest: "{{ test_out }}/mk/home/keys"
+        state: link
+
+- name: "Another home, with the mode and the owner that the case gives: {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/mk/h2"
+    state: directory
+    mode: "{{ test_case.other_home.mode }}"
+    owner: "{{ test_case.other_home.owner | default(omit) }}"
+  when: test_case.other_home is defined
 
 - name: "A copy of the tree made of links: {{ test_case.name }}"
   ansible.builtin.file:
@@ -94,9 +166,12 @@
 
 - name: "Run make-run.sh: {{ test_case.name }}"
   ansible.builtin.command:
-    argv: "{{ (['env'] + test_case.argv_env + ['sh', 'scripts/make-run.sh']) if test_case.argv_env is defined else ['sh', 'scripts/make-run.sh'] }}"
+    # HOME through env, never in the environment of the module: Ansible starts the module itself in Python, which would read the user site of that HOME
+    argv: >-
+      {{ ['env', 'HOME=' ~ (test_case.env | default({})).get('HOME', test_out ~ '/mk/home')] + test_case.argv_env | default([])
+         + ['sh', 'scripts/make-run.sh'] }}
     chdir: "{{ (test_out ~ '/mk/tree') if test_case.tree is defined else (playbook_dir ~ '/../..') }}"
-  environment: "{{ test_mk_env | combine(test_case.env | default({})) }}"
+  environment: "{{ test_mk_env | combine(test_case.env | default({}) | dict2items | rejectattr('key', 'eq', 'HOME') | items2dict) }}"
   register: test_mk
   failed_when: false
   changed_when: false
@@ -110,6 +185,21 @@
   ansible.builtin.stat:
     path: "{{ test_out }}/mk/userbase-ran"
   register: test_userbase
+
+- name: "Did the user site of the home run: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/mk/homesite-ran"
+  register: test_homesite
+
+- name: "What a refused run left (round 10, S8): {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_case.not_created | default(test_out ~ '/mk/none') }}"
+  register: test_not_created
+
+- name: "The mode of the home after the run: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/mk/home"
+  register: test_home_after
 
 - name: "What the stub saw: {{ test_case.name }}"
   ansible.builtin.stat:
@@ -143,13 +233,17 @@
       - not test_case.called or test_env_names | difference(test_env_allowed) | length == 0
       - not test_case.called or test_env_lines | select('equalto', 'ANSIBLE_NAVIGATOR_CONFIG=' ~ test_cwd ~ '/ansible-navigator.yml') | list | length == 1
       - not test_case.called or test_env_lines | select('match', test_home_re) | list | length == 1
-      - not test_case.called or test_env_lines | select('equalto', 'HOME=' ~ lookup('ansible.builtin.env', 'HOME')) | list | length == 0
+      - not test_case.called or test_env_lines | select('equalto', 'HOME=' ~ test_out ~ '/mk/home') | list | length == 0
       - test_case.env_not is not defined or test_case.env_not | intersect(test_env_names) | length == 0
       # What the navigator gets is derived from the home, or is one of the lines that the case names (round 8, SF-1, SF-2, MF-2).
       - test_case.env_is is not defined or test_case.env_is | difference(test_env_lines) | length == 0
       - test_case.env_lines_not is not defined or test_case.env_lines_not | intersect(test_env_lines) | length == 0
       - not test_case.path_clean | default(false) or (test_env_lines | select('match', '^PATH=') | first) is match('^PATH=(/[^:]+)(:/[^:]+)*$')
       - not test_userbase.stat.exists
+      - not test_homesite.stat.exists
+      - test_case.not_created is not defined or not test_not_created.stat.exists
+      - test_case.out_not | default([]) | select('in', test_mk.stdout ~ test_mk.stderr) | list | length == 0
+      - test_case.home_mode is not defined or test_home_after.stat.mode == test_case.home_mode
       - not test_shadow.stat.exists
       - test_mk.rc == test_case.rc
       - test_argv.stat.exists == test_case.called

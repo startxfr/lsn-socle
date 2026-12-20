@@ -363,16 +363,21 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
 - **The navigator gets an empty environment.** `ansible-navigator` forwards every `ANSIBLE_*` and `ANSIBLE_NAVIGATOR_*` variable of your shell into the container (a
   `ANSIBLE_COLLECTIONS_PATH` would replace the collection, and with it the guard) and writes the variables it is given as lines of the environment file of podman, so
   `scripts/make-run.sh` runs it with `env -i` and a short list, each value on one line and checked: `LANG`, `LC_ALL`, `LC_CTYPE`, `TERM`, `AWS_PROFILE`, `AWS_REGION` and
-  `AWS_DEFAULT_REGION` (validated in every mode, or left out when empty), `PATH` (absolute directories only), and, **derived from your home directory, never taken
+  `AWS_DEFAULT_REGION` (validated in every mode, in the C locale so that no letter outside ASCII passes, or left out when empty), `PATH` (at most 4000
+  printable ASCII characters, absolute directories only), and, **derived from your home directory, never taken
   from your shell**: `XDG_CONFIG_HOME`, `XDG_DATA_HOME` (podman finds its images there), `PYTHONUSERBASE`, `XDG_RUNTIME_DIR` (`/run/user/<uid>`, when it exists) and
   `DBUS_SESSION_BUS_ADDRESS` (its `bus`, when it exists); plus `ANSIBLE_NAVIGATOR_CONFIG` set to the `ansible-navigator.yml` of the tree. Its `HOME` is an empty directory
   of the run, so the runner mounts no `~/.ssh` into the container and the navigator reads no settings file of your home. `SSH_AUTH_SOCK` is not passed. **Residual:** podman
   still reads your own `~/.config/containers/containers.conf` (volumes, environment, another engine): it is yours, as are the files that podman and the navigator find in
-  your home. The checker runs under `env -i` too, with `HOME`, `PATH` and the `RUN_*` it reads, and `python -E` (and `-P` where Python has it).
+  your home. The checker runs under `env -i` too, with `HOME`, `PATH` and the `RUN_*` it reads, and `python -E -s` (and `-P` where Python has it): `-s` leaves out
+  the user site of `HOME`, so **PyYAML must come from the system** (`dnf install python3-pyyaml`, `apt install python3-yaml`) or from the interpreter you give in
+  `PYTHON` (a virtual environment); a PyYAML installed with `pip install --user` is not seen, and the run stops with "PyYAML is missing". `HOME` must be a
+  directory of yours that neither the group nor everyone can write. The navigator starts only with the file of extra variables that the checker wrote.
   The run refuses to start when there is an `ansible.cfg` in the directory (Ansible would read it).
 - **What is mounted.** `KUBECONFIG_FILE` must be an existing file whose **real path** (links resolved) is made of `[A-Za-z0-9._/~-]` only, in a directory that only you
   can write (owner, no group or world write): a link to a file in a directory that someone else named is refused. `OUTPUT_ROOT`, `CACHE_ROOT`, `SECRETS_DIR`, `AWS_DIR` and
-  `AWS_SSO_CACHE` may not be your home directory, a directory above it, or inside `.ssh` or `.gnupg`. The checker's answer is read as a protocol: a line other than
+  `AWS_SSO_CACHE` may not be your home directory, a directory above it, inside `.ssh` or `.gnupg`, or a directory of the system (`/etc`, `/usr`, `/var`, `/tmp`
+  itself and the like); they are judged by their real path, or that of their nearest existing parent, before anything is created, and again after. The checker's answer is read as a protocol: a line other than
   `FLAG --check`, `FLAG --diff` or one `KUBECONFIG <absolute path>` stops the run.
 - **The image.** The image pinned by digest in `ansible-navigator.yml` is the default, and `EE_PUBLISHED` is always read from that file. Another image, for
   example the one built from your tree, runs only when **both** `EE_IMAGE` and `LSN_SOCLE_EE_IMAGE_OVERRIDE=yes` are on the make command line
