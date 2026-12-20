@@ -373,22 +373,30 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   site of `HOME`: `-s` where PyYAML is still found with it, otherwise an empty user base of the run (the Python of Fedora and RHEL also drops
   `/usr/local/lib/python3.X/site-packages` under `-s`); so **PyYAML must come from the system** (`dnf install python3-pyyaml`, `apt install python3-yaml`) or from the interpreter you give in
   `PYTHON` (a virtual environment); a PyYAML installed with `pip install --user` is not seen, and the run stops with "PyYAML is missing". `HOME` must be a
-  directory of yours that neither the group nor everyone can write. The navigator starts only with the file of extra variables that the checker wrote.
+  directory of yours that neither the group nor everyone can write, written plainly (no `//`, `.` or `..` segment, no `/` at the end). The probes of Python
+  run with `-I`. The navigator starts only with the file of extra variables that the checker wrote. This covers the checker: the navigator itself is
+  Python from your home (`PYTHONUSERBASE=$HOME/.local`, where `pip install --user` puts it), and reads your own user site.
   The run refuses to start when there is an `ansible.cfg` in the directory (Ansible would read it).
 - **What is mounted.** `KUBECONFIG_FILE` must be an existing file whose **real path** (links resolved) is made of `[A-Za-z0-9._/~-]` only, in a directory that only you
   can write (owner, no group or world write): a link to a file in a directory that someone else named is refused. `OUTPUT_ROOT`, `CACHE_ROOT`, `SECRETS_DIR`, `AWS_DIR` and
-  `AWS_SSO_CACHE` may not be your home directory, a directory above it, inside `.ssh` or `.gnupg`, or a directory of the system (`/etc`, `/usr`, `/var`, `/tmp`
-  itself and the like); they are judged by their real path, or that of their nearest existing parent, before anything is created, and again after. The checker's answer is read as a protocol: a line other than
+  `AWS_SSO_CACHE` are written plainly (no `//`, `.` or `..` segment, no `/` at the end) and may not be your home directory, a directory above it, inside `.ssh` or
+  `.gnupg`, the working tree or inside it, or a directory of the system (`/etc`, `/usr`, `/var` and most of it, `/opt`, `/srv`, `/mnt`, `/media`, `/tmp` itself,
+  and the like); one that exists must be yours, and neither the group nor everyone may write it. They are judged by their real path (`realpath`), or that of
+  their nearest existing parent, before anything is created, and again after. The credential check on the host reads the SSO tokens of `~/.aws/sso/cache`
+  (the AWS CLI looks there whatever `AWS_SSO_CACHE` says). The checker's answer is read as a protocol: a line other than
   `FLAG --check`, `FLAG --diff` or one `KUBECONFIG <absolute path>` stops the run.
 - **The image.** The image pinned by digest in `ansible-navigator.yml` is the default, and `EE_PUBLISHED` is always read from that file. Another image, for
   example the one built from your tree, runs only when **both** `EE_IMAGE` and `LSN_SOCLE_EE_IMAGE_OVERRIDE=yes` are on the make command line
   (`make run ... EE_IMAGE=localhost/lsn-socle-ee:dev LSN_SOCLE_EE_IMAGE_OVERRIDE=yes`), and the image is printed: it is another collection, without the guard of
-  this one. The same names in your environment are ignored, with a warning. `make run-image` prints what `make run` would use, and runs nothing; `make test-make`
-  tests this on the host with the real make.
+  this one. The same names in your environment are ignored, with a warning. `MAKEFLAGS`, `GNUMAKEFLAGS` and `MAKEFILES` of the environment can give make
+  variables that look typed: so `scripts/make-run.sh` also reads the command line of the `make` that started it (Linux `/proc`) and runs another image only
+  when both words are there as typed; when it cannot read it, another image does not run. `make run-image` prints what `make run` would use, and runs
+  nothing; `make test-make` tests this on the host with the real make, `make run` included (with a stub navigator), and CI runs it.
 - **What make does with what you type.** Every variable given **on the make command line** is made plain text at the top of the Makefile, so that make never runs a
-  command held in it (`make run STEP='...'`, `TOFU='...'`), and so are the names that `make run` reads when they come from the environment. **Residual:** GNU make reads
-  `MAKEFLAGS` and `MAKEFILES` of the environment at start-up, and expands the other variables of the environment as it always does: whoever can set the environment of
-  your shell already runs code as you.
+  command held in it (`make run STEP='...'`, `TOFU='...'`), except the names that start with `MAKE` or `.`, which make keeps for itself: typed, they are
+  refused. The names that `make run` reads are made plain text when they come from the environment too. **Residual:** GNU make reads `MAKEFLAGS`,
+  `GNUMAKEFLAGS` and `MAKEFILES` of the environment, and a `MAKEFILES` typed on the command line, before the Makefile, and expands the other variables of the
+  environment as it always does: whoever can set the environment of your shell already runs code as you.
 - A cloud credential, a pull secret, an SSH key, a token, a kubeconfig or a password. Give the **path** of
   the file in `~/.config/lsn/secrets/`, not its content. AWS credentials come from the AWS profile of the lab (`AWS_PROFILE`, `~/.config/lsn/aws/`), never from the file.
 - A value that depends on a run and belongs to the outputs: those go to the output directory.

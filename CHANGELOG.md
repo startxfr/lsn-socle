@@ -6,6 +6,20 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 10 of the lsn-security review, second pass (on 73f9b48: P1-P5, A1-A7, B1-B8, C1-C7). The precheck `scripts/no-other-cluster.sh` is rewritten to fail
+  closed: a value with a line break or a leading dash is refused before it is used, no value is pasted into a program or split into words (a line break in
+  `AWS_CONFIG_FILE` ran a program, a region ran a `sed` command in the dry run), `aws` and `python3` are found on the absolute entries of `PATH` only, an item
+  without the keys the judgement needs, tags under another key, a second description of one load balancer or any key with next or marker give exit 2; a
+  cluster being destroyed counts; the marks of EKS, eksctl, Cluster API, ROSA and the cloud provider count, tag keys without case or blanks; the cluster
+  kept is matched by its installer ids only, and two installs of its name refuse; no tag value is printed. `make run`: `HOME` and the five mounted
+  directories are written plainly (no `//`, `.` or `..`, no `/` at the end) and judged by `realpath`; a mounted directory that exists must be yours and not
+  writable by others, and is never the working tree or a directory of the system; the probes of Python run with `-I`; the last line of the checker is read
+  without a line break; the account is judged as one line; a profile cannot start with a dash. Another image than the pinned one runs only when both words
+  are typed on the command line of the `make` that runs the script (read from `/proc`): `MAKEFLAGS`, `GNUMAKEFLAGS` and `MAKEFILES` gave them. A typed name
+  in `MAKE%` or `.%` is refused. `make test-make` runs `make run` end to end with a stub navigator and is part of `make check` and CI. The mutation harness
+  refuses an unknown mutant name, reads the last recap and the last failing task, does not count a mutant that breaks the Makefile, and takes a mutant of
+  several edits.
+
 - Round 10 of the lsn-security review (interim NOT OK on 0041d9f: N1 to N7, should-fix and nits). `make run`: no start of Python reads the user site of `HOME`
   (a `HOME` that holds one ran code in the checker: N2): `-s` where PyYAML is still found, otherwise an empty user base of the run, `HOME` must be a directory of yours that neither the group nor everyone can write, and PyYAML must come from the
   system or from `PYTHON` (not `pip install --user`); the navigator starts only with the file the checker wrote. The image (N3): `EE_IMAGE` and
@@ -14,11 +28,11 @@ it is written by hand until git-cliff is configured, with the first release.
   `make test-make` tests it on the host with the real make. Values are judged in the C locale and `PATH` by its length and its bytes, not a pattern (N4). Mounts:
   a directory of the system is refused (S1), and the checks run before anything is created or made private, and again after (S8). The credential check on the
   host runs with the profile of the lab only, refuses credentials or an endpoint set in the shell, and no longer prints the account number. The mutation harness
-  (N5) runs each suite once unmutated first (the baseline must pass), counts a mutant killed only when a test task fails and names it, exits 2 on no result or
-  an error, and has a suite `make` for the Makefile; the three mutants whose text was gone are updated, and the ones of this round are added. The precheck
+  (N5) runs each suite once unmutated first (the baseline must pass), counts a mutant killed only when a test task fails and names it, exits 1 when a mutant is
+  not killed (UNKNOWN included) and 2 on an error, a failing baseline or no mutant, and has a suite `make` for the Makefile; the three mutants whose text was gone are updated, and the ones of this round are added. The precheck
   `scripts/no-other-cluster.sh` fails closed (its own entry below). The other should-fix items of the round are task T12 of WP-0002 (v0.12).
 
-- `tests/mutation/`: the mutation harness of the run path and of the role, now in the repository (`run.py`, the 99 mutants in `mutants.py`, a README). A mutant removes
+- `tests/mutation/`: the mutation harness of the run path and of the role, now in the repository (`run.py`, the mutants in `mutants.py`, a README). A mutant removes
   one protection on a copy of the tree and a test must fail. `tests/gitops/run-path.yml` carries a tag per part (`normalise`, `makerun`, `precheck`, `static`, `guard`,
   `apply`) and `tests/gitops/run-path-driver.yml` runs it alone, so a mutant of one script runs in minutes, on the whole driver only if it survives. Run the mutants of
   the protections a change adds or alters, before a security review, not on every commit.
