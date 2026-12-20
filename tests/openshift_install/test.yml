@@ -99,9 +99,27 @@
         - name: outputs inside a Git repository
           vars: {openshift_install_action: install-config, socle_output_dir: "{{ playbook_dir }}/out"}
           msg: inside the Git work tree
+        # the cluster name of the precheck (scripts/no-other-cluster.sh, lsn-security round 10, A8, A-F1)
+        - name: a cluster name of 20 characters
+          vars: {openshift_install_action: install-config, openshift_install_cluster: abcdefghijklmnopqrst}
+          msg: 2 to 19 characters
+        - name: a cluster name with a double dash
+          vars: {openshift_install_action: install-config, openshift_install_cluster: lab--sno}
+          msg: without a double dash
+        - name: a cluster name of one character
+          vars: {openshift_install_action: install-config, openshift_install_cluster: a}
+          msg: 2 to 19 characters
       loop_control:
         loop_var: test_case
         label: "{{ test_case.name }}"
+
+    - name: A cluster name of 19 characters is accepted
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.openshift_install
+      vars:
+        openshift_install_action: install-config
+        openshift_install_cluster: abcdefghijklmnopqrs
+        socle_output_dir: "{{ test_out }}/name19"
 
     - name: Write install-config.yaml for a compact cluster
       ansible.builtin.include_role:

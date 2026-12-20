@@ -12,7 +12,8 @@
 # <name>-<5 characters> of the installer, and the marks whose value is exactly <name>.
 # The installer maps every character outside [A-Za-z0-9-] to a dash and collapses dashes: a cluster made by hand (without the lsn-socle tag) whose name
 # differs from <name> only by a '.' or a double dash in place of a dash gets the same id and is spared (residual); the clusters of this repository carry
-# lsn-socle=<name>, and one of another value beside a kept id makes it count.
+# lsn-socle=<name>, and one of another value beside a kept id makes it count. When the kept cluster exists too, such a foreign one is refused as a second
+# install of the same name.
 # When resources of more than one id <name>-<5 characters> exist (a leftover of an earlier install of the same name), the check refuses. Without
 # --keep-cluster, every cluster counts. A resource with none of these marks (a reserved Elastic IP, an instance outside a cluster) is not counted.
 # Not seen: a cluster with none of these marks in the default VPC, and an EKS control plane without nodes there. Not checked: that the profile is the
@@ -193,7 +194,8 @@ def judge(tags, vpc_default=None):
     owners = [v.strip().lower() for k, v, _o in tags if k == "lsn-socle"]
     named = [v.strip().lower() for k, v, _o in tags if k == "name"]
     # a kept id is written as the installer writes it (lowercase, no blank), and no lsn-socle tag of another value sits beside it (round 10, A-F1: an
-    # uppercase key, or a cluster of this repository named <name>.x or <name>--x, which the installer maps to the same id, were spared)
+    # uppercase key was spared; so was a cluster of this repository whose name differs from <name> only by a dot or a double dash in place of a dash,
+    # which the installer maps to the same id: its lsn-socle tag tells it apart)
     owners_ok = all(keep and o == keep for o in owners)
     ids = [(k[len(KUBE):], o == k and owners_ok) for k, _v, o in tags if k.startswith(KUBE)]
     kept_here = [i for i, exact in ids if exact and kept_id(i)]
