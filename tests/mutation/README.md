@@ -13,7 +13,9 @@ widens that protection (for example `[ -d "$d" ]` replaced by `true`). `run.py` 
 
 Before any mutant, each suite it needs runs once on an unmutated copy, the **baseline**, and must end with `failed=0`; if it does not, no mutant of that
 suite is judged and the harness exits 2. It exits 0 only when at least one mutant ran and every one is `KILLED`. A mutant is killed by the first test
-task that fails; which task that must be is not yet checked per mutant (a follow-up).
+task that fails (the last one before the recap, so a rescued failure earlier in the play is not credited); which task that must be is not yet checked
+per mutant (a follow-up). A name given on the command line that matches no mutant exits 2. A mutant may make several edits at once (a tuple of old and
+new texts), for a protection that is held twice. A mutant of the Makefile that breaks the Makefile itself counts as UNKNOWN.
 
 It works offline, in the execution environment (`make ee-build` first), and touches the tree only through the copies.
 

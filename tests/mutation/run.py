@@ -41,7 +41,7 @@ IMAGE = os.environ.get('LSN_SOCLE_EE_IMAGE', 'localhost/lsn-socle-ee:dev')
 DRIVER = 'tests/gitops/run-path-driver.yml'
 FULL = 'tests/gitops/test.yml'
 MAKE = 'tests/make/test-make.sh'
-RECAP = re.compile(r'localhost\s+: ok=(\d+)\s+changed=\d+\s+unreachable=\d+\s+failed=(\d+)')
+RECAP = re.compile(r'^localhost\s+: ok=(\d+)\s+changed=\d+\s+unreachable=\d+\s+failed=(\d+)', re.M)
 FATAL = re.compile(r'^fatal: \[localhost\]: FAILED!', re.M)
 TASK = re.compile(r'^TASK \[(.*?)\] \*', re.M)
 
@@ -65,6 +65,10 @@ def copy_repo(dst):
 def play(dst, playbook, tags, log, limit):
     """(failed count or None, the first failing test task or '', ok count or None)."""
     if playbook == MAKE:  # on the host: the image has no make
+        # a mutant that breaks the Makefile itself proves nothing about the gate: no recap
+        if subprocess.run(['make', '-s', '--no-print-directory', 'run-image'], capture_output=True, cwd=dst, check=False,
+                          env={'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'HOME': dst}).returncode != 0:
+            return None, '', None
         done = subprocess.run(['timeout', str(limit), 'sh', MAKE], capture_output=True, text=True, cwd=dst, check=False)
         fails = [line for line in done.stdout.splitlines() if line.startswith('FAIL ')]
         cases = re.search(r'^test-make: (\d+) cases, (\d+) failed$', done.stdout, re.M)
@@ -77,13 +81,15 @@ def play(dst, playbook, tags, log, limit):
         command += ['--tags', tags]
     done = subprocess.run(command, capture_output=True, text=True, cwd=dst, check=False)
     out = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', done.stdout)
-    found = RECAP.search(out)
-    if not found:
+    recaps = list(RECAP.finditer(out))
+    if not recaps:
         return None, '', None
-    fatal = FATAL.search(out)
+    found = recaps[-1]
+    # the failure that ended the play is the last fatal line before the recap (a rescued one comes earlier and the play goes on)
+    fatals = list(FATAL.finditer(out[:found.start()]))
     task = ''
-    if fatal:
-        before = TASK.findall(out[:fatal.start()])
+    if fatals:
+        before = TASK.findall(out[:fatals[-1].start()])
         task = before[-1] if before else ''
     return int(found.group(2)), task, int(found.group(1))
 
@@ -162,13 +168,17 @@ def worker(slot, jobs, lock, workdir, wide, results, limit, baselines):
             target = os.path.join(dst, path)
             with open(target, encoding='utf-8') as handle:
                 text = handle.read()
-            if text.count(old) != count:
+            pairs = list(zip(old, new)) if isinstance(old, tuple) else [(old, new)]
+            counts = [text.count(o) for o, _n in pairs]
+            if any(c != count for c in counts):
                 with lock:
-                    print(f'SKIP     {name}: the old text occurs {text.count(old)} times, {count} expected: the mutant is out of date', flush=True)
+                    print(f'SKIP     {name}: the old text occurs {counts} times, {count} expected: the mutant is out of date', flush=True)
                     results.append('SKIP')
                 continue
+            for o, n in pairs:
+                text = text.replace(o, n)
             with open(target, 'w', encoding='utf-8') as handle:
-                handle.write(text.replace(old, new))
+                handle.write(text)
             verdict, detail, where = judge(dst, mutant, wide, workdir, slot, limit, baselines)
         except Exception as error:  # the harness failed: never a verdict
             verdict, detail, where = 'ERROR', type(error).__name__, '-'
@@ -188,6 +198,10 @@ def main():
     args = parser.parse_args()
     chosen = [m for m in mutants.MUTANTS
               if (not args.names or any(m[0] == n or m[0].startswith(n + ' ') for n in args.names)) and (not args.group or m[5] == args.group)]
+    unknown = [n for n in args.names if not any(m[0] == n or m[0].startswith(n + ' ') for m in mutants.MUTANTS)]
+    if unknown:
+        print('no mutant named: ' + ', '.join(unknown), file=sys.stderr)
+        return 2
     if args.list:
         for name, path, _o, _n, _c, suite in chosen:
             print(f'{suite:<9}{name}  [{path}]')
