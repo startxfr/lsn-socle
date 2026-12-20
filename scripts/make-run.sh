@@ -10,6 +10,7 @@
 # usage: make run PLAYBOOK=<playbook> ENV=<file> STEP=<step> [SHA=<plan sha256>] [EXTRA='--check -e socle_k=v'] [KUBECONFIG_FILE=<path>]
 # (the script itself reads RUN_PLAYBOOK, RUN_ENV, RUN_STEP, RUN_SHA, RUN_EXTRA, RUN_KUBECONFIG_FILE, RUN_EE_IMAGE and RUN_EE_IMAGE_OVERRIDE)
 set -eu
+umask 077  # what this script creates is private (round 10, B-5: under umask 002 the output root was made 0775, then refused for good)
 
 fail() { echo "make run: $*" >&2; exit 2; }
 # valid <name> <extended regular expression>: the value of the variable <name> must match it entirely.
@@ -87,19 +88,20 @@ typed_on_make() {
     n=$((n + 1))
   done
   case $comm in make|gmake) ;; *) return 1 ;; esac
-  # whole arguments (round 10, N2): an argument that holds a line break would be read as two, so there must be as many lines as arguments; and only the
-  # arguments that are assignments count, not the value of an option such as -o EE_IMAGE=...
+  # the source first (round 10, B-4): MAKEFLAGS, GNUMAKEFLAGS or MAKEFILES in the environment of that make can give it words and code; then none counts.
+  # An environment that cannot be read is a no.
+  menv=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null) || return 1
+  ! printf '%s\n' "$menv" | grep -qE '^(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES)=' || return 1
+  # whole arguments (round 10, N2): an argument that holds a line break would be read as two, so there must be as many lines as arguments; and an argument
+  # counts only when it is an assignment and the argument before it is not an option (its value: -o, --eval, -sW and the like; a flag without a value
+  # before an assignment makes it not count, which only refuses)
   args=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null) || return 1
   [ "$(tr -cd '\0' < "/proc/$pid/cmdline" | wc -c)" -eq "$(printf '%s\n' "$args" | wc -l)" ] || return 1
   assignments=$(printf '%s\n' "$args" | {
-    IFS= read -r _argv0; skip=
+    IFS= read -r _argv0; before=
     while IFS= read -r arg; do
-      if [ -n "$skip" ]; then skip=; continue; fi
-      case $arg in
-        -C|-f|-I|-o|-W|-l|--directory|--file|--makefile|--include-dir|--old-file|--assume-old|--what-if|--new-file|--assume-new|--load-average) skip=1 ;;
-        -*) ;;
-        *=*) printf '%s\n' "$arg" ;;
-      esac
+      case $before in -*) ;; *) case $arg in -*) ;; *=*) printf '%s\n' "$arg" ;; esac ;; esac
+      before=$arg
     done
   })
   for word in "$@"; do printf '%s\n' "$assignments" | grep -qxF -- "$word" || return 1; done
@@ -115,11 +117,9 @@ for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do
   valid "$name" '/[A-Za-z0-9._/-]{1,300}'
   plain_path "$name"
 done
-EEV_SECRETS=
-[ -d "$SECRETS_DIR" ] && EEV_SECRETS=$SECRETS_DIR
 
 # First line of ADR-0004: on the host, where the Git repositories are visible; the roles check again.
-sh roles/tofu/files/refuse-git-path.sh "$OUTPUT_ROOT"
+env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$OUTPUT_ROOT" || fail "OUTPUT_ROOT is inside a Git work tree"
 [ -f "$AWS_DIR/config" ] || {
   echo "No AWS config for the lab at $AWS_DIR/config. The execution environment sees only that directory, never the whole ~/.aws." >&2
   echo "Create it with the profile of the lab only: see docs/user-guide/first-run-aws-ipi.md, 'The AWS profile of the lab'." >&2
@@ -130,13 +130,55 @@ sh roles/tofu/files/refuse-git-path.sh "$OUTPUT_ROOT"
 [ -d "$HOME" ] && [ ! -L "$HOME" ] || fail "HOME is not a directory"
 [ "$(stat -c %u "$HOME")" = "$(id -u)" ] || fail "HOME is not yours: its owner is another user"
 case "$(stat -c %A "$HOME")" in ?????w????|????????w?) fail "HOME can be written by the group or by everyone" ;; esac
-# A directory that is mounted into the container is never the home directory or one above it, never holds .ssh or .gnupg (round 8, SF-3: CACHE_ROOT=$HOME
-# would mount the whole home read-write, SECRETS_DIR=$HOME/.ssh the keys), and is never a directory of the system (round 10, S1: OUTPUT_ROOT=/etc mounted
-# /etc read-write, SECRETS_DIR=/usr put the host's /usr over the image's). Checked on the text and on the real path of the directory, or of its nearest
-# existing parent when it is not there yet; before anything is created or changed, and again after (round 10, S8: a refused CACHE_ROOT=$HOME was made 0700
-# first, a refused OUTPUT_ROOT inside .ssh was created first).
 HOME_REAL=$(realpath --canonicalize-existing -- "$HOME") || fail "HOME cannot be resolved"
 TREE_REAL=$(realpath --canonicalize-existing -- "$(pwd)") || fail "the working tree cannot be resolved"
+# the home of the account too, beside $HOME (round 10, B-3: with HOME set to another directory, the real home was not judged)
+ACCOUNT_REAL=
+account_home=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6) || account_home=
+if [ -n "$account_home" ] && [ -d "$account_home" ]; then ACCOUNT_REAL=$(realpath --canonicalize-existing -- "$account_home") || ACCOUNT_REAL=; fi
+# home_rule <name> <real path> <home>: under a home, an ALLOW-list (round 10, B-1: a deny-list missed ~/.local/lib/python3.X/site-packages, ~/.config/git,
+# ~/.cargo/bin and more, each a way to run code on the host): a path without a hidden component and not ~/bin, or a dedicated directory of lsn-socle
+home_rule() {
+  [ -n "$3" ] || return 0
+  case "$3/" in "${2%/}/"*) fail "$1 is your home directory or a directory above it: it would be mounted whole into the container" ;; esac
+  case "$2/" in "$3"/*) ;; *) return 0 ;; esac
+  case "$2/" in
+    "$3"/.local/share/lsn-socle/*|"$3"/.local/share/lsn-socle-*/*|"$3"/.cache/lsn-socle/*|"$3"/.cache/lsn-socle-*/*|"$3"/.config/lsn/?*/*|\
+    "$3"/.aws/sso/cache/*) return 0 ;;
+    "$3"/bin/*) fail "$1 is ~/bin, which the host runs programs from" ;;
+  esac
+  case "${2#"$3"}/" in
+    */.*) fail "$1 is under a hidden directory of your home: there only the dedicated directories of lsn-socle are mounted (~/.local/share/lsn-socle, ~/.cache/lsn-socle, ~/.config/lsn/<directory>, ~/.aws/sso/cache)" ;;
+  esac
+}
+# git_rule <name> <real path>: not in, around or below a Git repository, found by the shape of its files (a .git, or HEAD with objects/ and refs/: a bare
+# repository), whatever GIT_* says (round 10, M1, B-2: clones two levels down, a directory of bare repositories, GIT_DIR=/nonexistent)
+git_rule() {
+  case "$2/" in */.git/*|*.git/*) fail "$1 is inside a Git directory" ;; esac
+  p=$2
+  while [ ! -d "$p" ]; do p=$(dirname "$p"); done
+  while :; do
+    if [ -d "$p/.git" ] || [ -f "$p/.git" ] || [ -L "$p/.git" ] || { [ -f "$p/HEAD" ] && [ -d "$p/objects" ] && [ -d "$p/refs" ]; }; then
+      fail "$1 is in a Git repository ($p): its hooks would be mounted into the container"
+    fi
+    [ "$p" = / ] && break
+    p=$(dirname "$p")
+  done
+  env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$2" >/dev/null 2>&1 || fail "$1 is inside a Git work tree"
+  [ -d "$2" ] || return 0
+  # down four levels (~/src/<host>/<org>/<repository>); an error of the search or more than 1000 names found is a no
+  found=$(find "$2" -maxdepth 4 \( -name .git -o -name HEAD \) -print 2>&1) || fail "$1 cannot be searched for Git repositories"
+  [ "$(printf '%s\n' "$found" | wc -l)" -le 1000 ] || fail "$1 holds too many names to be searched for Git repositories"
+  printf '%s\n' "$found" | while IFS= read -r hit; do
+    case $hit in
+      '') ;;
+      */.git) exit 1 ;;
+      */HEAD) h=$(dirname "$hit"); if [ -d "$h/objects" ] && [ -d "$h/refs" ]; then exit 1; fi ;;
+    esac
+  done || fail "$1 holds a Git repository: its hooks would be mounted into the container"
+}
+# A directory that is mounted into the container (round 8, SF-3 to round 10): checked on the text and on the real path of the directory, or of its nearest
+# existing parent when it is not there yet; before anything is created or changed, and again after. The real path judged is the one that is mounted.
 safe_mount() {
   eval "d=\$$1"
   case "$d/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac
@@ -146,27 +188,13 @@ safe_mount() {
   [ "$a" = "$d" ] || r=${r%/}/${d#"${a%/}"/}
   case "$r/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac
   case "$r/" in "$TREE_REAL"/*) fail "$1 is the working tree or inside it: the tree would be mounted into the container" ;; esac
-  # nor above the tree, nor in or around any Git repository (round 10, M1: a parent of the tree, or a directory holding clones, mounted every .git/hooks
-  # read-write: a hook planted from the container would run on the host at the next commit)
   case "$TREE_REAL/" in "${r%/}/"*) fail "$1 is a directory above the working tree: the tree would be mounted into the container" ;; esac
-  case "$r/" in */.git/*) fail "$1 is inside a .git directory" ;; esac
-  for g in "$r/.git" "$r"/*/.git "$r"/.*/.git; do
-    if [ -d "$g" ] || [ -f "$g" ] || [ -L "$g" ]; then fail "$1 is or holds a Git repository: its .git would be mounted into the container"; fi
-  done
-  sh roles/tofu/files/refuse-git-path.sh "$r" >/dev/null 2>&1 || fail "$1 is inside a Git work tree"
-  # nor a directory of yours that the host runs or reads its settings from (round 10, S1): a dot-directory right under the home (~/.aws, ~/.config,
-  # ~/.local, ~/.kube...), ~/bin, ~/.local/bin and the start-up settings under ~/.config
-  case "$r" in
-    "$HOME_REAL"/.*/*) ;;
-    "$HOME_REAL"/.*|"$HOME_REAL"/bin|"$HOME_REAL"/bin/*) fail "$1 is a directory of your home that the host reads its settings or programs from" ;;
-  esac
-  case "$r/" in
-    "$HOME_REAL"/.local/bin/*|"$HOME_REAL"/.config/systemd/*|"$HOME_REAL"/.config/containers/*|"$HOME_REAL"/.config/autostart/*|"$HOME_REAL"/.config/environment.d/*)
-      fail "$1 is a directory of your home that the host reads its settings or programs from" ;;
-  esac
-  if [ -d "$d" ]; then  # a directory that exists is yours alone (round 10, B5: a 0777 AWS_DIR holds the profile that the run trusts)
-    [ "$(stat -L -c %u "$d")" = "$(id -u)" ] || fail "$1 is not yours: its owner is another user"
-    case "$(stat -L -c %A "$d")" in ?????w????|????????w?) fail "$1 can be written by the group or by everyone" ;; esac
+  git_rule "$1" "$r"
+  home_rule "$1" "$r" "$HOME_REAL"
+  home_rule "$1" "$r" "$ACCOUNT_REAL"
+  if [ -d "$r" ]; then  # a directory that exists is yours alone (round 10, B5: a 0777 AWS_DIR holds the profile that the run trusts)
+    [ "$(stat -c %u "$r")" = "$(id -u)" ] || fail "$1 is not yours: its owner is another user"
+    case "$(stat -c %A "$r")" in ?????w????|????????w?) fail "$1 can be written by the group or by everyone" ;; esac
   fi
   case "$r" in
     /|/etc|/etc/*|/usr|/usr/*|/bin|/bin/*|/sbin|/sbin/*|/lib|/lib/*|/lib64|/lib64/*|/boot|/boot/*|/dev|/dev/*|/proc|/proc/*|/sys|/sys/*|/run|/run/*|\
@@ -174,19 +202,21 @@ safe_mount() {
     /opt|/opt/*|/srv|/srv/*|/mnt|/mnt/*|/media|/media/*|/home|/root|/tmp|/var/tmp|/nix|/nix/*)
       fail "$1 is a directory of the system ($r): it would be mounted into the container" ;;
   esac
-  case "$HOME_REAL/" in "${r%/}/"*) fail "$1 is your home directory or a directory above it: it would be mounted whole into the container" ;; esac
+  eval "REAL_$1=\$r"
 }
 for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do safe_mount "$name"; done
 mkdir -p "$OUTPUT_ROOT" "$CACHE_ROOT"
 chmod 700 "$CACHE_ROOT" || fail "CACHE_ROOT cannot be made private (chmod 700): it is not yours"
 [ "$(stat -c %u "$CACHE_ROOT")" = "$(id -u)" ] || fail "CACHE_ROOT is not yours"
 for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do safe_mount "$name"; done
-# what is mounted is the real path that was judged, not the path as written (round 10, S2: a parent that others can write could swap an entry for a link
-# between the check and the mount)
+# what is mounted is the real path that was judged, checked again as a value (round 10, S2, C-1: SECRETS_DIR was still mounted by its written path, and a
+# ':' or ',' in the target of a link would go raw into --eev)
 for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do
-  eval "d=\$$name"
-  [ ! -d "$d" ] || { r=$(realpath --canonicalize-existing -- "$d") || fail "$name cannot be resolved"; eval "$name=\$r"; }
+  eval "d=\$$name; r=\$REAL_$name"
+  if [ -d "$d" ]; then eval "$name=\$r"; valid "$name" '/[A-Za-z0-9._/-]{1,300}'; fi
 done
+EEV_SECRETS=
+[ -d "$SECRETS_DIR" ] && EEV_SECRETS=$SECRETS_DIR
 
 # The only file of extra variables: created by mktemp (0700 directory, unpredictable name) under the cache root, mounted read-only, removed on exit.
 RUN_DIR=$(mktemp -d "$CACHE_ROOT/run.XXXXXXXXXX")

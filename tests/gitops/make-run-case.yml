@@ -176,6 +176,20 @@
     mode: "0700"
   loop: "{{ test_case.dirs | default([]) }}"
 
+- name: "Empty files that the case needs (a bare repository: HEAD): {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ test_out }}/mk/{{ item }}"
+    mode: "0600"
+  loop: "{{ test_case.files | default([]) }}"
+
+- name: "Links that the case needs: {{ test_case.name }}"
+  ansible.builtin.file:
+    src: "{{ test_out }}/mk/{{ item.src }}"
+    dest: "{{ test_out }}/mk/{{ item.dest }}"
+    state: link
+  loop: "{{ test_case.links | default([]) }}"
+
 - name: "A link to the output root (round 10, S2): {{ test_case.name }}"
   ansible.builtin.file:
     src: "{{ test_out }}/mk/out"
@@ -201,7 +215,7 @@
     # HOME through env, never in the environment of the module: Ansible starts the module itself in Python, which would read the user site of that HOME
     argv: >-
       {{ ['env', 'HOME=' ~ (test_case.env | default({})).get('HOME', test_out ~ '/mk/home')] + test_case.argv_env | default([])
-         + ['sh', 'scripts/make-run.sh'] }}
+         + (['sh', '-c', 'umask 002; exec sh scripts/make-run.sh'] if test_case.umask002 | default(false) else ['sh', 'scripts/make-run.sh']) }}
     chdir: "{{ (test_out ~ '/mk/tree') if test_case.tree is defined else (playbook_dir ~ '/../..') }}"
   environment: "{{ test_mk_env | combine(test_case.env | default({}) | dict2items | rejectattr('key', 'eq', 'HOME') | items2dict) }}"
   register: test_mk
@@ -227,6 +241,11 @@
   ansible.builtin.stat:
     path: "{{ test_case.not_created | default(test_out ~ '/mk/none') }}"
   register: test_not_created
+
+- name: "The mode of a directory the run made: {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/mk/{{ test_case.mode_of.path | default('none') }}"
+  register: test_mode_of
 
 - name: "The mode of the home after the run: {{ test_case.name }}"
   ansible.builtin.stat:
@@ -276,6 +295,7 @@
       - test_case.not_created is not defined or not test_not_created.stat.exists
       - test_case.out_not | default([]) | select('in', test_mk.stdout ~ test_mk.stderr) | list | length == 0
       - test_case.home_mode is not defined or test_home_after.stat.mode == test_case.home_mode
+      - test_case.mode_of is not defined or test_mode_of.stat.mode == test_case.mode_of.mode
       - not test_shadow.stat.exists
       - test_mk.rc == test_case.rc
       - test_argv.stat.exists == test_case.called

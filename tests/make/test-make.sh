@@ -150,6 +150,8 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   # one word from the environment and the other typed, both ways (round 10, C8)
   attack "the image from MAKEFLAGS with the word typed" "MAKEFLAGS=EE_IMAGE=attacker.example.invalid/ee:1" -- LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
   attack "the word from MAKEFLAGS with the image typed" "MAKEFLAGS=LSN_SOCLE_EE_IMAGE_OVERRIDE=yes" -- EE_IMAGE=attacker.example.invalid/ee:1
+  # with MAKEFLAGS in the environment of make, no word counts, even typed (round 10, B-4: MAKEFLAGS can run code and give words by itself)
+  attack "the two words typed beside a MAKEFLAGS of the environment" "MAKEFLAGS=-s" -- EE_IMAGE=attacker.example.invalid/ee:1 LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
   # the words as the value of an option, or inside a typed value with line breaks, do not count (round 10, N2)
   attack "the words as values of -o" "MAKEFLAGS=$BOTH" -- -o EE_IMAGE=attacker.example.invalid/ee:1 -o LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
   attack "the words inside a typed value with line breaks" "MAKEFLAGS=$BOTH" -- "FOO=1

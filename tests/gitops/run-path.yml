@@ -1503,35 +1503,35 @@
         CACHE_ROOT: "{{ test_out }}/mk/repo"
       rc: 2
       called: false
-      msg: "CACHE_ROOT is or holds a Git repository"
+      msg: "CACHE_ROOT (is in|holds) a Git repository"
     - name: "the hooks of another Git repository are refused"
       dirs: ["repo/.git/hooks"]
       env:
         CACHE_ROOT: "{{ test_out }}/mk/repo/.git/hooks"
       rc: 2
       called: false
-      msg: "CACHE_ROOT is inside a .git directory"
+      msg: "CACHE_ROOT is inside a Git directory"
     - name: "a directory that holds clones is refused"
       dirs: ["clones/one/.git"]
       env:
         SECRETS_DIR: "{{ test_out }}/mk/clones"
       rc: 2
       called: false
-      msg: "SECRETS_DIR is or holds a Git repository"
+      msg: "SECRETS_DIR holds a Git repository"
     - name: "a dot-directory right under the home is refused (round 10, S1)"
       dirs: ["home/.aws"]
       env:
         AWS_SSO_CACHE: "{{ test_out }}/mk/home/.aws"
       rc: 2
       called: false
-      msg: "AWS_SSO_CACHE is a directory of your home that the host reads its settings or programs from"
+      msg: "AWS_SSO_CACHE is under a hidden directory of your home"
     - name: "the programs of the home are refused"
       dirs: ["home/.local/bin"]
       env:
         OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/bin"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT is a directory of your home that the host reads its settings or programs from"
+      msg: "OUTPUT_ROOT is under a hidden directory of your home"
     - name: "what is mounted is the real path that was judged (round 10, S2)"
       out_link: true
       env:
@@ -1539,6 +1539,85 @@
       rc: 0
       called: true
       argv_has: ["{{ test_out }}/mk/out:{{ test_out }}/mk/out:rw"]
+    - name: "under the home, a hidden directory other than the dedicated ones is refused (round 10, B-1)"
+      dirs: ["home/.local/lib/python3.9/site-packages"]
+      env:
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/lib/python3.9/site-packages"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT is under a hidden directory of your home"
+    - name: "the settings of git under the home are refused"
+      dirs: ["home/.config/git"]
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/home/.config/git"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT is under a hidden directory of your home"
+    - name: "a dedicated directory of lsn-socle under the home is mounted"
+      dirs: ["home/.local/share/lsn-socle"]
+      env:
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/share/lsn-socle"
+      rc: 0
+      called: true
+    - name: "~/bin is refused"
+      dirs: ["home/bin"]
+      env:
+        SECRETS_DIR: "{{ test_out }}/mk/home/bin"
+      rc: 2
+      called: false
+      msg: "SECRETS_DIR is ~/bin"
+    - name: "the home of the account is judged too, whatever HOME says (round 10, B-3)"
+      env:
+        OUTPUT_ROOT: "/root/.config/lsn-test"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT (is under a hidden directory of your home|is a directory of the system)"
+    - name: "clones two levels down are refused (round 10, B-2)"
+      dirs: ["holder/org/repo/.git"]
+      env:
+        OUTPUT_ROOT: "{{ test_out }}/mk/holder"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT holds a Git repository"
+    - name: "a directory of bare repositories is refused"
+      dirs: ["bares/x.git/objects", "bares/x.git/refs"]
+      files: ["bares/x.git/HEAD"]
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/bares"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT holds a Git repository"
+    - name: "the hooks of a bare repository are refused, with GIT_DIR planted"
+      dirs: ["bares/y/objects", "bares/y/refs", "bares/y/hooks"]
+      files: ["bares/y/HEAD"]
+      argv_env: ["GIT_DIR=/nonexistent"]
+      env:
+        SECRETS_DIR: "{{ test_out }}/mk/bares/y/hooks"
+      rc: 2
+      called: false
+      msg: "SECRETS_DIR is in a Git repository"
+    - name: "an output root in a Git work tree stops with exit 2 (round 10, B-7)"
+      dirs: ["repo/.git"]
+      env:
+        OUTPUT_ROOT: "{{ test_out }}/mk/repo/out"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT is inside a Git work tree"
+    - name: "the secrets are mounted by their real path (round 10, C-1)"
+      dirs: ["secrets-real"]
+      links: [{src: "secrets-real", dest: "secretslink"}]
+      env:
+        SECRETS_DIR: "{{ test_out }}/mk/secretslink"
+      rc: 0
+      called: true
+      argv_has: ["{{ test_out }}/mk/secrets-real:{{ test_out }}/mk/secrets-real:ro"]
+    - name: "under umask 002 what the run creates is private (round 10, B-5)"
+      umask002: true
+      env:
+        OUTPUT_ROOT: "{{ test_out }}/mk/newout/deeper"
+      rc: 0
+      called: true
+      mode_of: {path: "newout/deeper", mode: "0700"}
     - name: "a checker that writes no file of extra variables stops the run (round 9, S3)"
       env:
         PYTHON: "{{ test_out }}/mk/pystub.sh"
