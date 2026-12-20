@@ -5,10 +5,15 @@ widens that protection (for example `[ -d "$d" ]` replaced by `true`). `run.py` 
 
 | Verdict | Meaning |
 |---|---|
-| `KILLED` | a test failed: the protection is held by a test |
+| `KILLED` | a test task failed (its name is printed), on tests that pass on the unmutated tree: the protection is held by a test |
 | `SURVIVED` | every test passed: add a case, or write down why the protection needs none |
-| `UNKNOWN` | no result (time out, machine too busy): rerun it, it counts for nothing |
+| `UNKNOWN` | no recap, or a failure that is not a test task (time out, busy machine, the navigator did not start): rerun it, it counts for nothing |
 | `SKIP` | the old text is no longer in the file: the mutant is out of date, update it |
+| `ERROR` | the harness itself failed on this mutant |
+
+Before any mutant, each suite it needs runs once on an unmutated copy, the **baseline**, and must end with `failed=0`; if it does not, no mutant of that
+suite is judged and the harness exits 2. It exits 0 only when at least one mutant ran and every one is `KILLED`. A mutant is killed by the first test
+task that fails; which task that must be is not yet checked per mutant (a follow-up).
 
 It works offline, in the execution environment (`make ee-build` first), and touches the tree only through the copies.
 
@@ -16,7 +21,7 @@ It works offline, in the execution environment (`make ee-build` first), and touc
 python3 tests/mutation/run.py --list                   # the mutants and the suite that must kill each
 python3 tests/mutation/run.py MK18 MP3                 # some of them (a name, or its first word)
 python3 tests/mutation/run.py --group precheck         # one suite: precheck (minutes), runpath, full (about two hours each)
-python3 tests/mutation/run.py --jobs 2                 # all of them, two at a time (three by default)
+nice python3 tests/mutation/run.py                    # all of them, one at a time (on a shared machine, keep --jobs 1)
 ```
 
 ## When to run it

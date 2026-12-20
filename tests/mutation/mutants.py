@@ -4,6 +4,9 @@ Each entry is (name, file, old text, new text, how many times the old text occur
   runpath   tests/gitops/run-path-driver.yml with the tags of the file (TAGS below), then, if it survives, the whole driver
   precheck  the same driver, tag precheck (scripts/no-other-cluster.sh)
   full      tests/gitops/test.yml (the whole play: about two hours)
+  make      tests/make/test-make.sh on the host (what GNU make itself does with typed and inherited values; the image has no make)
+Equivalent mutants, left out: ME4 (no -E) and ME11 (no -P) of the checker: it runs under env -i, with no PYTHON* variable, and the script removes its own
+directory from sys.path itself, so neither flag changes what runs (lsn-security, round 10, saw them killed by text only).
 The names are the ones in the reports to lsn-security (round 8: MD, ME, MF, MG, MH; round 9: MI to MM, MP, MV).
 """
 G = 'roles/gitops/tasks/'
@@ -48,14 +51,12 @@ MUTANTS = [
  ('ME1 the navigator keeps the environment', M, 'set -- env -i "HOME=', 'set -- env "HOME=', 1, 'runpath'),
  ('ME2 the navigator keeps the real home', M, '"HOME=$RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG', '"HOME=$HOME" "ANSIBLE_NAVIGATOR_CONFIG', 1, 'runpath'),
  ('ME3 an ansible.cfg is accepted', M, '[ ! -f ansible.cfg ] && [ ! -L ansible.cfg ] || fail', 'true || fail', 1, 'runpath'),
- ('ME4 the checker runs without -E', M, 'PYFLAGS=-E\n', 'PYFLAGS=\n', 1, 'runpath'),
  ('ME5 a second line passes valid()', M, "  case $v in *'\n'*) fail", "  case $v in *'\n'x) fail", 1, 'runpath'),
  ('ME6 no navigator config', M, '"ANSIBLE_NAVIGATOR_CONFIG=$(pwd)/ansible-navigator.yml" ', '', 1, 'runpath'),
- ('ME7 the agent socket is passed', M, 'LC_CTYPE TERM XDG_RUNTIME_DIR', 'LC_CTYPE TERM SSH_AUTH_SOCK XDG_RUNTIME_DIR', 1, 'runpath'),
- ('ME8 the collection path is passed', M, 'LC_CTYPE TERM XDG_RUNTIME_DIR', 'LC_CTYPE TERM ANSIBLE_COLLECTIONS_PATH XDG_RUNTIME_DIR', 1, 'runpath'),
- ('ME9 the navigator options are passed', M, 'LC_CTYPE TERM XDG_RUNTIME_DIR', 'LC_CTYPE TERM ANSIBLE_NAVIGATOR_CONTAINER_OPTIONS XDG_RUNTIME_DIR', 1, 'runpath'),
+ ('ME7 the agent socket is passed', M, 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION; do', 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION SSH_AUTH_SOCK; do', 1, 'runpath'),
+ ('ME8 the collection path is passed', M, 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION; do', 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION ANSIBLE_COLLECTIONS_PATH; do', 1, 'runpath'),
+ ('ME9 the navigator options are passed', M, 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION; do', 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION ANSIBLE_NAVIGATOR_CONTAINER_OPTIONS; do', 1, 'runpath'),
  ('ME10 the python path is passed to the checker', M, '"$PYTHON" $PYFLAGS scripts/normalise-run.py', 'PYTHONPATH="${PYTHONPATH:-}" "$PYTHON" scripts/normalise-run.py', 1, 'runpath'),
- ('ME11 no -P flag', M, '&& PYFLAGS="-E -P"', '&& PYFLAGS="-E"', 1, 'runpath'),
  ('MD23 the script directory stays on the import path', N, "sys.path[:] = [entry for entry in sys.path if entry != '' and os.path.realpath(entry) != _HERE]", "pass", 1, 'runpath'),
  ('MD24 the scrub compares abspath, not realpath', N, "os.path.realpath(entry) != _HERE]", "os.path.abspath(entry) != _HERE]", 1, 'runpath'),
  ('MD25 the current directory stays', N, "if entry != '' and os.path.realpath", "if os.path.realpath", 1, 'runpath'),
@@ -89,7 +90,7 @@ MUTANTS = [
  ('MK3 AWS_PROFILE is not validated', M, "validif AWS_PROFILE '[A-Za-z0-9._@-]{1,100}'\n", "", 1, 'runpath'),
  ('MK4 LANG is not validated', M, "validif LANG '[A-Za-z0-9._@-]{1,40}'\n", "", 1, 'runpath'),
  ('MK5 TERM is not validated', M, "validif TERM '[A-Za-z0-9._+-]{1,40}'\n", "", 1, 'runpath'),
- ('MK6 PATH may have a line break', M, "valid PATH '[^[:cntrl:]]{1,4000}'\n", "", 1, 'runpath'),
+ ('MK6 PATH may have a line break', M, "LC_ALL=C tr -d ' -~' | wc -c", "LC_ALL=C tr -d ' -~\\n' | wc -c", 1, 'runpath'),
  ('MK7 PATH is not cleaned', M, "PATH=$CLEAN_PATH; export PATH", ":", 1, 'runpath'),
  ('MK8 XDG_CONFIG_HOME from the caller', M, '"XDG_CONFIG_HOME=$HOME/.config"', '"XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}"', 1, 'runpath'),
  ('MK9 PYTHONUSERBASE from the caller', M, '"PYTHONUSERBASE=$HOME/.local"', '"PYTHONUSERBASE=${PYTHONUSERBASE:-$HOME/.local}"', 1, 'runpath'),
@@ -98,13 +99,13 @@ MUTANTS = [
  ('MK12 two kubeconfig files', M, '      [ -z "$KUBECONFIG_ABS" ] || fail "the checker named two kubeconfig files"\n', '', 1, 'runpath'),
  ('MK13 KUBECONFIG_ABS is not validated', M, "  valid KUBECONFIG_ABS '/[A-Za-z0-9._/~-]{1,300}'\n", "", 1, 'runpath'),
  ('MK14 a kubeconfig in .ssh', M, '  case "$KUBECONFIG_ABS/" in */.ssh/*|*/.gnupg/*) fail "the kubeconfig is inside .ssh or .gnupg" ;; esac\n', '', 1, 'runpath'),
- ('MK15 no mount check', M, 'for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do safe_mount "$name"; done', ':', 1, 'runpath'),
+ ('MK15 no mount check', M, 'for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do safe_mount "$name"; done', ':', 2, 'runpath'),
  ('MK16 the .ssh text check is gone', M, '  case "$d/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac\n', '', 1, 'runpath'),
  ('MK17 a directory above home is accepted', M, '"${r%/}/"*) fail', '"x"*) fail', 1, 'runpath'),
  ('MK18 another image needs no confirmation', M, '  [ "${RUN_EE_IMAGE_OVERRIDE:-}" = yes ] || fail', '  true || fail', 1, 'runpath'),
  ('MK19 an image can start with a dash', M, "valid EE_IMAGE '[A-Za-z0-9][A-Za-z0-9._/:@-]{0,299}'", "valid EE_IMAGE '[A-Za-z0-9._/:@-]{1,300}'", 1, 'runpath'),
- ('MM1 only a list of names is made plain text', MK, "$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),", "$(foreach v,,", 1, 'runpath'),
- ('MM2 the image of the environment is used', MK, "override export RUN_EE_IMAGE := $(if $(filter command%,$(origin EE_IMAGE))", "override export RUN_EE_IMAGE := $(if $(filter command% environment%,$(origin EE_IMAGE))", 1, 'runpath'),
+ ('MM1 only a list of names is made plain text', MK, "$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),", "$(foreach v,,", 1, 'make'),
+ ('MM2 the image of the environment is used', MK, "override export RUN_EE_IMAGE := $(if $(filter command%,$(ORIGIN_EE_IMAGE))", "override export RUN_EE_IMAGE := $(if $(filter command% environment%,$(ORIGIN_EE_IMAGE))", 1, 'make'),
  ('MV1 a merge key is accepted', V, "    if any(key_node.tag == 'tag:yaml.org,2002:merge' for key_node, _ in node.value):", "    if False:", 1, 'full'),
  ('MH8 a destination without a namespace', G + 'destinations_guard.yml', "      - gitops_project_destinations | rejectattr('namespace', 'defined') | list | length == 0\n", "", 1, 'full'),
  ('MP1 the kept cluster is matched by prefix', P, 're.fullmatch(re.escape(keep) + r"-[a-z0-9]{5}", cluster_id) is not None', 'cluster_id.startswith(keep)', 1, 'precheck'),
@@ -135,4 +136,20 @@ MUTANTS = [
  ('MP26 credentials in the shell are accepted', P, 'eval "[ -z \\"\\${$name:-}\\" ]" || fail "$name is set in the shell', 'true || fail "$name is set in the shell', 1, 'precheck'),
  ('MP27 the key of this repository is not preferred', P, 'sorted(other, key=lambda i: not i.startswith("lsnsocle-"))[0]', 'other[0]', 1, 'precheck'),
  ('MP28 modules of the current directory are imported', P, '"$PY" -I -c', '"$PY" -c', 1, 'precheck'),
+ ('MS1 a directory of the system is mounted', M, '      fail "$1 is a directory of the system ($r): it would be mounted into the container" ;;', '      true ;;', 1, 'runpath'),
+ ('MS2 the directories are created before they are judged', M, 'for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do safe_mount "$name"; done\nmkdir -p', 'mkdir -p', 1, 'runpath'),
+ ('MS3 a directory not there yet is not judged by its parent', M, '  while [ ! -d "$a" ]; do a=$(dirname "$a"); done\n', '  [ -d "$a" ] || return 0\n', 1, 'runpath'),
+ ('MS4 credentials of the shell reach the credential check', M, 'eval "[ -z \\"\\${$name:-}\\" ]" || fail "$name is set in the shell: unset it, the run reads', 'true || fail "$name is set in the shell: unset it, the run reads', 1, 'runpath'),
+ ('MS5 the account is printed', M, '  echo "AWS profile $AWS_PROFILE: credentials valid"', '  echo "AWS profile $AWS_PROFILE, account $acct"', 1, 'runpath'),
+ ('MN1 the checker keeps the user site of HOME', M, '"PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" $PYFLAGS scripts/normalise-run.py', '"$PYTHON" $PYFLAGS scripts/normalise-run.py', 1, 'runpath'),
+ ('MN1c a probe reads the user site of HOME', M, 'env -i "HOME=$HOME" "PATH=$PATH" "PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" $PYFLAGS -P -c 0', 'env -i "HOME=$HOME" "PATH=$PATH" "$PYTHON" $PYFLAGS -P -c 0', 1, 'runpath'),
+ ('MN1b the user site is not checked to be the empty one', M, '  case "$user_site" in "$NO_USER_BASE"/*) ;; *) fail', '  case "$user_site" in *) ;; x) fail', 1, 'runpath'),
+ ('MN2 a HOME of another user is accepted', M, '[ "$(stat -c %u "$HOME")" = "$(id -u)" ] || fail', 'true || fail', 1, 'runpath'),
+ ('MN3 a HOME that others can write is accepted', M, 'in ?????w????|????????w?) fail "HOME', 'in nothing) fail "HOME', 1, 'runpath'),
+ ('MN4 the navigator starts without a file of variables', M, '[ -f "$VARS_JSON" ] && [ ! -L "$VARS_JSON" ] && [ -s "$VARS_JSON" ] || fail', 'true || fail', 1, 'runpath'),
+ ('MN5 the origin of EE_IMAGE is read after the loops', MK, "$(if $(filter command%,$(ORIGIN_EE_IMAGE)),$(value EE_IMAGE)", "$(if $(filter command%,$(origin EE_IMAGE)),$(value EE_IMAGE)", 1, 'make'),
+ ('MN6 EE_PUBLISHED can be given', MK, 'override EE_PUBLISHED := $(shell', 'EE_PUBLISHED ?= $(shell', 1, 'make'),
+ ('MN7 the confirming word comes from the environment', MK, "$(if $(filter command%,$(ORIGIN_EE_IMAGE_OVERRIDE)),$(value LSN_SOCLE_EE_IMAGE_OVERRIDE),)", "$(value LSN_SOCLE_EE_IMAGE_OVERRIDE)", 1, 'make'),
+ ('MN8 the values are judged in the caller locale', M, 'LC_ALL=C grep -Eq "^($2)\\$"', 'grep -Eq "^($2)\\$"', 1, 'runpath'),
+ ('MN9 PATH has no length bound', M, '[ -n "$PATH" ] && [ "${#PATH}" -le 4000 ]', '[ -n "$PATH" ]', 1, 'runpath'),
 ]
