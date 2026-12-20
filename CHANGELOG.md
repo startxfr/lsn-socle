@@ -6,12 +6,26 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 10 of the lsn-security review, third pass (on 468c51c: A3b, A8-A10, C8-C10, M1, S1, S2 and nits). The precheck cleans `PATH` with builtins
+  before it runs any program (a `./grep`, `./tr` or `./wc` of the current directory ran), keeps a cluster name of 19 characters at most and without a
+  double dash (the installer cuts names at 21 characters before its suffix, `generateInfraID` of openshift/installer release-4.22: a longer name could not be
+  told from another cluster), gives `aws` no instance metadata or `/etc/boto.cfg` and no standard input, refuses a `=` in the path of `env`, `aws` or
+  `python3`, names no cluster but the ones of this repository, masks a profile that holds a number, compares the Name without case, counts
+  `eks:eks-cluster-name` and `elbv2.k8s.aws/cluster`, and refuses two VPCs of the kept cluster. `make run` refuses a mounted directory above the working
+  tree, inside a `.git`, in a Git work tree or holding a repository (a `.git/hooks` mounted read-write would run on the host what the container writes),
+  and a hidden directory right under the home, `~/bin`, `~/.local/bin` and the start-up settings of `~/.config`; it mounts the real path that was judged;
+  its check of the command line of make compares whole arguments that are assignments (not the value of `-o`, not a line of a value with line breaks).
+  `make run-image` prints every value given to the script. `make test-make` (97 cases) covers one word from `MAKEFLAGS` and the other typed, both ways,
+  the values of `-o` and a value with line breaks, `RUN_*` of the environment with and without `make -e`, runs with `SHELL=/bin/sh`, checks the refusal
+  message, has a stub `ansible-navigator` first on `PATH`, and fails in CI when it cannot run `make run`.
+
 - Round 10 of the lsn-security review, second pass (on 73f9b48: P1-P5, A1-A7, B1-B8, C1-C7). The precheck `scripts/no-other-cluster.sh` is rewritten to fail
   closed: a value with a line break or a leading dash is refused before it is used, no value is pasted into a program or split into words (a line break in
   `AWS_CONFIG_FILE` ran a program, a region ran a `sed` command in the dry run), `aws` and `python3` are found on the absolute entries of `PATH` only, an item
   without the keys the judgement needs, tags under another key, a second description of one load balancer or any key with next or marker give exit 2; a
   cluster being destroyed counts; the marks of EKS, eksctl, Cluster API, ROSA and the cloud provider count, tag keys without case or blanks; the cluster
-  kept is matched by its installer ids only, and two installs of its name refuse; no tag value is printed. `make run`: `HOME` and the five mounted
+  kept is matched by its installer ids and by the marks whose value is its name, and two installs of its name refuse; no tag value is printed (the
+  first segment of a name was, until the third pass). `make run`: `HOME` and the five mounted
   directories are written plainly (no `//`, `.` or `..`, no `/` at the end) and judged by `realpath`; a mounted directory that exists must be yours and not
   writable by others, and is never the working tree or a directory of the system; the probes of Python run with `-I`; the last line of the checker is read
   without a line break; the account is judged as one line; a profile cannot start with a dash. Another image than the pinned one runs only when both words
@@ -28,7 +42,7 @@ it is written by hand until git-cliff is configured, with the first release.
   `make test-make` tests it on the host with the real make. Values are judged in the C locale and `PATH` by its length and its bytes, not a pattern (N4). Mounts:
   a directory of the system is refused (S1), and the checks run before anything is created or made private, and again after (S8). The credential check on the
   host runs with the profile of the lab only, refuses credentials or an endpoint set in the shell, and no longer prints the account number. The mutation harness
-  (N5) runs each suite once unmutated first (the baseline must pass), counts a mutant killed only when a test task fails and names it, exits 1 when a mutant is
+  (N5) runs each suite once unmutated first (the baseline must pass), counts a mutant killed only when a task with a fatal line fails and names it, exits 1 when a mutant is
   not killed (UNKNOWN included) and 2 on an error, a failing baseline or no mutant, and has a suite `make` for the Makefile; the three mutants whose text was gone are updated, and the ones of this round are added. The precheck
   `scripts/no-other-cluster.sh` fails closed (its own entry below). The other should-fix items of the round are task T12 of WP-0002 (v0.12).
 
