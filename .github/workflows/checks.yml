@@ -34,6 +34,9 @@ jobs:
       - name: Test the describe queries of the role teardown_check
         run: python tests/teardown_check/test_queries.py
 
+      - name: Test what make does with typed and inherited values (the image gate, plain text; no playbook, no cloud)
+        run: make test-make
+
   sanity:
     name: ansible-test sanity (${{ matrix.ansible-core }})
     runs-on: ubuntu-latest

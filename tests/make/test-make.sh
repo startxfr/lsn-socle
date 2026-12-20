@@ -1,8 +1,11 @@
 #!/bin/sh
 # Host test of what GNU make itself does with what a person types or inherits (make test-make). The image has no make, so this runs on the host; it runs no
-# playbook and calls nothing outside: the target run-image only prints the two values that make run would give to scripts/make-run.sh.
-#   - the image gate (round 9, N3): EE_IMAGE and LSN_SOCLE_EE_IMAGE_OVERRIDE from the command line only; EE_PUBLISHED never from outside;
-#   - plain text (round 8, SF-4): a command substitution typed in a variable, or inherited in one of the names make run reads, is never run.
+# playbook and calls nothing outside: the target run-image only prints the two values that make run would give to scripts/make-run.sh, and the end-to-end
+# cases run make run with a stub in place of the navigator (no AWS_PROFILE: no AWS call; the checker needs python3 with PyYAML of the system).
+#   - the image gate (round 9, N3; round 10, C1, C5): EE_IMAGE and LSN_SOCLE_EE_IMAGE_OVERRIDE from the command line only; EE_PUBLISHED never from outside;
+#     another image runs only when both words are typed on the command line of make run (not MAKEFLAGS, GNUMAKEFLAGS or MAKEFILES);
+#   - plain text (round 8, SF-4; round 10, C2): a command substitution typed in a variable, or inherited in one of the names make run reads, is never run,
+#     and a typed name in MAKE% or .% is refused.
 # usage: sh tests/make/test-make.sh      (from the root of the repository)
 set -u
 cd "$(dirname "$0")/../.." || exit 2
@@ -23,6 +26,13 @@ check() {
   done
   echo "ok   $name"
 }
+# one case that must hold a line containing a text
+check_has() {
+  name=$1; out=$2; want=$3
+  CASES=$((CASES + 1))
+  printf '%s\n' "$out" | grep -qF -- "$want" && { echo "ok   $name"; return; }
+  echo "FAIL $name: no '$want' in:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1))
+}
 image() { env -i PATH="$PATH" HOME="$D" "$@" make -s --no-print-directory run-image 2>&1 | sed 's/^Makefile:[0-9]*: //'; }
 
 check "the default is the pinned image" "$(image)" "RUN_EE_IMAGE=$PINNED" "RUN_EE_IMAGE_OVERRIDE="
@@ -34,28 +44,90 @@ check "EE_PUBLISHED and the word from the environment are ignored" \
   "RUN_EE_IMAGE=$PINNED" "RUN_EE_IMAGE_OVERRIDE=" "LSN_SOCLE_EE_IMAGE_OVERRIDE of the environment is ignored: give it on the command line"
 check "EE_IMAGE from the environment is ignored" \
   "$(image EE_IMAGE=attacker.example.invalid/ee:1)" \
-  "RUN_EE_IMAGE=$PINNED" "EE_IMAGE of the environment is ignored: give it on the command line, with LSN_SOCLE_EE_IMAGE_OVERRIDE=yes"
+  "RUN_EE_IMAGE=$PINNED" "EE_IMAGE of the environment is ignored by make run: give it on the command line, with LSN_SOCLE_EE_IMAGE_OVERRIDE=yes"
 check "EE_PUBLISHED and the recorded origins from the command line change nothing" \
   "$(env -i PATH="$PATH" HOME="$D" make -s --no-print-directory run-image EE_PUBLISHED=attacker.example.invalid/ee:1 ORIGIN_EE_IMAGE=command ORIGIN_EE_IMAGE_OVERRIDE=command 2>&1)" \
   "RUN_EE_IMAGE=$PINNED" "RUN_EE_IMAGE_OVERRIDE="
+check "the environment does not win with make -e (round 10, C5)" \
+  "$(env -i PATH="$PATH" HOME="$D" RUN_EE_IMAGE=attacker.example.invalid/ee:1 RUN_EE_IMAGE_OVERRIDE=yes EE_IMAGE=attacker.example.invalid/ee:1 \
+     make -e -s --no-print-directory run-image 2>&1 | sed 's/^Makefile:[0-9]*: //')" \
+  "RUN_EE_IMAGE=$PINNED" "RUN_EE_IMAGE_OVERRIDE="
+check "RUN_EE_IMAGE and RUN_EE_IMAGE_OVERRIDE typed change nothing" \
+  "$(env -i PATH="$PATH" HOME="$D" make -s --no-print-directory run-image RUN_EE_IMAGE=attacker.example.invalid/ee:1 RUN_EE_IMAGE_OVERRIDE=yes 2>&1)" \
+  "RUN_EE_IMAGE=$PINNED" "RUN_EE_IMAGE_OVERRIDE="
+check "a typed origin with the word in the environment changes nothing" \
+  "$(env -i PATH="$PATH" HOME="$D" LSN_SOCLE_EE_IMAGE_OVERRIDE=yes make -s --no-print-directory run-image ORIGIN_EE_IMAGE_OVERRIDE=command 2>&1 \
+     | sed 's/^Makefile:[0-9]*: //')" \
+  "RUN_EE_IMAGE_OVERRIDE="
 
-# a command substitution typed on the command line, in any name, or inherited in a name that make run reads, is text: the marker is never created
+# a typed name in MAKE% or .% is refused before anything is expanded (round 10, C2)
+for v in MAKE_FOO .FOO; do
+  m="$D/marker-make-$v"
+  out=$(env -i PATH="$PATH" HOME="$D" make -s --no-print-directory run-image "$v=\$(shell touch $m)" 2>&1)
+  rc=$?
+  CASES=$((CASES + 1))
+  if [ -e "$m" ] || [ "$rc" -eq 0 ]; then echo "FAIL a typed $v ran or was accepted (rc $rc)"; FAILED=$((FAILED + 1)); else echo "ok   a typed $v is refused"; fi
+done
+
+# a command substitution typed on the command line, in any other name, or inherited in a name that make run reads, is text: the marker is never created
 for v in PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_PUBLISHED EE_LOCAL ENGINE NAVIGATOR NAVIGATOR_LOG PYTHON XDG_CACHE_HOME AWS_PROFILE \
          OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE LSN_SOCLE_EE_IMAGE_OVERRIDE RUN_EE_IMAGE TOFU SANITY_OPTS BUILDER EE_REVISION EE_CREATED \
-         FOO_ANYTHING ORIGIN_EE_IMAGE; do
+         FOO_ANYTHING ORIGIN_EE_IMAGE HOME; do
   m="$D/marker-cmd-$v"
   env -i PATH="$PATH" HOME="$D" make -s --no-print-directory run-image "$v=\$(shell touch $m)" >/dev/null 2>&1
   CASES=$((CASES + 1))
   if [ -e "$m" ]; then echo "FAIL a command substitution typed in $v ran"; FAILED=$((FAILED + 1)); fi
 done
 for v in PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_LOCAL ENGINE NAVIGATOR NAVIGATOR_LOG PYTHON XDG_CACHE_HOME AWS_PROFILE \
-         OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE LSN_SOCLE_EE_IMAGE_OVERRIDE RUN_EE_IMAGE EE_PUBLISHED; do
+         OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE LSN_SOCLE_EE_IMAGE_OVERRIDE RUN_EE_IMAGE EE_PUBLISHED HOME; do
   m="$D/marker-env-$v"
   env -i PATH="$PATH" HOME="$D" "$v=\$(shell touch $m)" make -s --no-print-directory run-image >/dev/null 2>&1
   CASES=$((CASES + 1))
   if [ -e "$m" ]; then echo "FAIL a command substitution inherited in $v ran"; FAILED=$((FAILED + 1)); fi
 done
 [ "$FAILED" -eq 0 ] && echo "ok   no typed or inherited command substitution ran"
+
+# End to end: make run with a stub navigator. Another image runs only when both words are typed on the command line of make (round 10, C1).
+mkdir -m 700 "$D/home" "$D/aws" "$D/out" "$D/cache"
+printf '[default]\nregion = eu-north-1\n' > "$D/aws/config"
+printf 'socle_cluster_name: lsnsocle-test\nsocle_gitops: {suiteplatform: {name: dev}}\n' > "$D/env.yml"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/nav-argv"\n' "$D" > "$D/nav.sh"
+chmod 755 "$D/nav.sh"
+run() {  # run <environment assignments...> -- <make arguments...>
+  rm -f "$D/nav-argv"
+  set -- "$@"
+  envs=; while [ $# -gt 0 ] && [ "$1" != -- ]; do envs="$envs
+$1"; shift; done
+  shift
+  # shellcheck disable=SC2086
+  (IFS='
+'; env -i PATH="$PATH" HOME="$D/home" $envs make -s --no-print-directory run PLAYBOOK=gitops ENV="$D/env.yml" STEP=render NAVIGATOR="$D/nav.sh" \
+     AWS_DIR="$D/aws" OUTPUT_ROOT="$D/out" CACHE_ROOT="$D/cache" AWS_SSO_CACHE="$D/sso" SECRETS_DIR="$D/secrets" "$@" 2>&1)
+}
+if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null && [ -r /proc/self/cmdline ]; then
+  out=$(run -- EE_IMAGE=localhost/lsn-socle-ee:dev LSN_SOCLE_EE_IMAGE_OVERRIDE=yes)
+  CASES=$((CASES + 1))
+  if [ -f "$D/nav-argv" ] && grep -qxF localhost/lsn-socle-ee:dev "$D/nav-argv"; then echo "ok   make run: the two words typed run the other image"
+  else echo "FAIL make run: the two words typed did not run the other image:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  out=$(run -- )
+  CASES=$((CASES + 1))
+  if [ -f "$D/nav-argv" ] && grep -qxF "$PINNED" "$D/nav-argv"; then echo "ok   make run: the pinned image by default"
+  else echo "FAIL make run: the pinned image did not run:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  printf 'run: override RUN_EE_IMAGE := attacker.example.invalid/ee:1\nrun: override RUN_EE_IMAGE_OVERRIDE := yes\n' > "$D/planted.mk"
+  for how in "MAKEFLAGS=EE_IMAGE=attacker.example.invalid/ee:1 LSN_SOCLE_EE_IMAGE_OVERRIDE=yes" \
+             "GNUMAKEFLAGS=EE_IMAGE=attacker.example.invalid/ee:1 LSN_SOCLE_EE_IMAGE_OVERRIDE=yes" \
+             "MAKEFILES=$D/planted.mk"; do
+    out=$(run "$how" --)
+    CASES=$((CASES + 1))
+    if [ -f "$D/nav-argv" ] && grep -qF attacker "$D/nav-argv"; then
+      echo "FAIL make run: ${how%%=*} of the environment ran another image"; FAILED=$((FAILED + 1))
+    else
+      echo "ok   make run: ${how%%=*} of the environment does not choose the image"
+    fi
+  done
+else
+  echo "skip make run end to end: python3 with PyYAML of the system, or /proc, is missing here"
+fi
 
 echo "test-make: $CASES cases, $FAILED failed"
 [ "$FAILED" -eq 0 ]

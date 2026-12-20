@@ -16,6 +16,8 @@ override ORIGIN_EE_IMAGE_OVERRIDE := $(origin LSN_SOCLE_EE_IMAGE_OVERRIDE)
 RUN_INPUTS := PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_LOCAL ENGINE NAVIGATOR NAVIGATOR_LOG PYTHON HOME XDG_CACHE_HOME AWS_PROFILE \
               OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE LSN_SOCLE_EE_IMAGE_OVERRIDE \
               RUN_PLAYBOOK RUN_ENV RUN_STEP RUN_SHA RUN_EXTRA RUN_KUBECONFIG_FILE RUN_EE_IMAGE RUN_EE_IMAGE_OVERRIDE
+# A typed name in MAKE% or .% is refused, not made plain: the loop below leaves those to make, and a typed MAKE_FOO='$(shell ...)' ran (round 10, C2).
+$(foreach v,$(filter MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(error $(v) cannot be given on the command line of this Makefile)))
 $(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
 $(foreach v,$(RUN_INPUTS),$(if $(filter environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
 
@@ -77,7 +79,7 @@ help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: check
-check: lint test-queries sanity tofu-fmt tofu-validate tofu-test ## Run every offline check that runs no playbook (what CI runs)
+check: lint test-queries test-make sanity tofu-fmt tofu-validate tofu-test ## Run every offline check that runs no playbook (what CI runs)
 
 .PHONY: lint
 lint: ## ansible-lint on the collection
@@ -173,7 +175,7 @@ override export RUN_KUBECONFIG_FILE := $(value KUBECONFIG_FILE)
 # ignored, with a warning, when they come from the environment (round 9, N3); make-run.sh refuses another image without the word.
 override export RUN_EE_IMAGE := $(if $(filter command%,$(ORIGIN_EE_IMAGE)),$(value EE_IMAGE),$(EE_PUBLISHED))
 override export RUN_EE_IMAGE_OVERRIDE := $(if $(filter command%,$(ORIGIN_EE_IMAGE_OVERRIDE)),$(value LSN_SOCLE_EE_IMAGE_OVERRIDE),)
-$(if $(filter environment%,$(ORIGIN_EE_IMAGE)),$(warning EE_IMAGE of the environment is ignored: give it on the command line, with LSN_SOCLE_EE_IMAGE_OVERRIDE=yes))
+$(if $(filter environment%,$(ORIGIN_EE_IMAGE)),$(warning EE_IMAGE of the environment is ignored by make run: give it on the command line, with LSN_SOCLE_EE_IMAGE_OVERRIDE=yes))
 $(if $(filter environment%,$(ORIGIN_EE_IMAGE_OVERRIDE)),$(warning LSN_SOCLE_EE_IMAGE_OVERRIDE of the environment is ignored: give it on the command line))
 export OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE NAVIGATOR PYTHON
 
