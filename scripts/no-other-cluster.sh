@@ -20,7 +20,8 @@
 # with next or marker in its name), a failed call, more than 15 minutes in all, any error. aws and python are found on the absolute entries of PATH only;
 # aws runs with an empty environment (HOME, PATH, LC_ALL=C, and the profile files AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE when given) and with
 # --profile and --region; credentials, an endpoint or a CA bundle set in the shell are refused. The output never holds a tag value: a resource is named by
-# a fixed word or by the first segment of its cluster id or name, and a state by a known word.
+# a fixed word (a cluster of this repository is named lsnsocle-..., another one is not named), a state by a known word, the profile only when it holds no
+# number of 3 digits or more. --keep-cluster takes 19 characters at most (the installer cuts longer names).
 #
 # usage: AWS_PROFILE=<profile> sh scripts/no-other-cluster.sh [--keep-cluster <name>] [region]     (default region: eu-north-1)
 #        sh scripts/no-other-cluster.sh --dry-run [--keep-cluster <name>] [region]               (prints the calls, runs none)
@@ -28,8 +29,20 @@
 # exit: 0 no other cluster, 1 at least one (the run must not start), 2 the check could not judge.
 set -eu
 umask 077
+LC_ALL=C; export LC_ALL
 
 fail() { echo "no-other-cluster: $*" >&2; exit 2; }
+# PATH first, with builtins only, before any program is run: its absolute entries, on which every tool of this script is looked up (round 10, A3, A3b: a
+# ./python3, ./grep, ./tr or ./wc of the current directory was run through a relative or empty entry)
+case ${PATH:-} in ''|*[!\ -~]*) fail "PATH is empty or has a character that is not allowed" ;; esac
+[ "${#PATH}" -le 4000 ] || fail "PATH is longer than 4000 characters"
+CLEAN_PATH=; old_ifs=$IFS; IFS=:; set -f
+for dir in $PATH; do
+  case $dir in /*) CLEAN_PATH=${CLEAN_PATH:+$CLEAN_PATH:}$dir ;; esac
+done
+IFS=$old_ifs; set +f
+[ -n "$CLEAN_PATH" ] || fail "PATH holds no absolute directory"
+PATH=$CLEAN_PATH; export PATH
 # matches <value> <pattern>: the whole value, not empty, on one line, in the C locale (grep judges line by line: a second line would pass; round 10, A1)
 matches() {
   case $1 in ''|*'
@@ -52,7 +65,13 @@ while [ $# -gt 0 ]; do
 done
 REGION=${REGION:-eu-north-1}
 matches "$REGION" '^[a-z]{2}-[a-z]+-[0-9]$' || fail "the region is not a region name"
-[ -z "$KEEP" ] || matches "$KEEP" '^[a-z][a-z0-9-]{0,30}[a-z0-9]$' || fail "the cluster to keep is not a cluster name ([a-z0-9-])"
+# The installer cuts a cluster name to 21 characters and trims the dashes at the end before it adds its suffix (generateInfraID, openshift/installer
+# release-4.22, pkg/asset/installconfig/clusterid.go): a name of 20 or 21 characters cannot be told from a longer one that starts the same (round 10, A8).
+# 19 characters at most, no double dash: then the id <name>-<5 characters> belongs to that name only.
+if [ -n "$KEEP" ]; then
+  matches "$KEEP" '^[a-z][a-z0-9-]{0,17}[a-z0-9]$' || fail "the cluster to keep is not a cluster name of 19 characters at most ([a-z0-9-])"
+  case $KEEP in *--*) fail "the cluster to keep has a double dash, which the installer changes" ;; esac
+fi
 
 CALLS='ec2 describe-instances|ec2 describe-addresses|ec2 describe-vpcs|ec2 describe-nat-gateways|elbv2 describe-load-balancers|elbv2 describe-tags|elb describe-load-balancers|elb describe-tags'
 if [ -n "$DRY" ]; then
@@ -69,24 +88,20 @@ matches "$AWS_PROFILE" '^[A-Za-z0-9._@][A-Za-z0-9._@-]{0,99}$' || fail "AWS_PROF
 # credentials or an endpoint in the shell would be another account or another API than the profile says: refused, not only left out (round 10)
 for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_ENDPOINT_URL AWS_ENDPOINT_URL_EC2 AWS_ENDPOINT_URL_ELASTIC_LOAD_BALANCING \
             AWS_ENDPOINT_URL_ELASTIC_LOAD_BALANCING_V2 AWS_CA_BUNDLE; do
-  eval "[ -z \"\${$name:-}\" ]" || fail "$name is set in the shell: unset it, the check reads the profile $AWS_PROFILE of your AWS files only"
+  eval "[ -z \"\${$name:-}\" ]" || fail "$name is set in the shell: unset it, the check reads the profile of your AWS files only"
 done
 matches "${HOME:-}" '^/[A-Za-z0-9._/-]{0,300}$' || fail "HOME is not an absolute path of allowed characters"
-# PATH: its absolute entries only, on which aws and python are looked up (round 10, A3: a ./python3 of the current directory was run)
-[ "${#PATH}" -le 4000 ] && [ "$(printf '%s' "$PATH" | LC_ALL=C tr -d ' -~' | wc -c)" -eq 0 ] || fail "PATH is too long or has a character that is not allowed"
-CLEAN_PATH=; old_ifs=$IFS; IFS=:; set -f
-for dir in $PATH; do
-  case $dir in /*) CLEAN_PATH=${CLEAN_PATH:+$CLEAN_PATH:}$dir ;; esac
-done
-IFS=$old_ifs; set +f
-[ -n "$CLEAN_PATH" ] || fail "PATH holds no absolute directory"
-PATH=$CLEAN_PATH; export PATH
 AWS=$(command -v aws) || fail "the aws command is not found"
 PY=$(command -v python3 || command -v python) || fail "python3 is not found (it reads the answers of aws)"
 case "$AWS" in /*) [ -f "$AWS" ] && [ -x "$AWS" ] || fail "the aws command is not a file" ;; *) fail "the aws command is not a file" ;; esac
 case "$PY" in /*) [ -f "$PY" ] && [ -x "$PY" ] || fail "python3 is not a file" ;; *) fail "python3 is not a file" ;; esac
-# the command, word by word: no value is split or read as a command (round 10, A1a: a line break in AWS_CONFIG_FILE ran a program)
-set -- env -i "HOME=$HOME" "PATH=$CLEAN_PATH" LC_ALL=C
+ENV_CMD=$(command -v env) || fail "the env command is not found"
+case "$ENV_CMD" in /*) ;; *) fail "the env command is not a file" ;; esac
+# env reads a word with = as an assignment (round 10, A10)
+case "$ENV_CMD$AWS$PY" in *=*) fail "the path of env, aws or python3 holds a =" ;; esac
+# the command, word by word: no value is split or read as a command (round 10, A1a: a line break in AWS_CONFIG_FILE ran a program). No credentials from the
+# instance metadata or /etc/boto.cfg when the profile has none (round 10, A9: on an EC2 host the role of the instance would be another account).
+set -- "$ENV_CMD" -i "HOME=$HOME" "PATH=$CLEAN_PATH" LC_ALL=C AWS_EC2_METADATA_DISABLED=true BOTO_CONFIG=/dev/null
 for name in AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE; do
   eval "value=\${$name:-}"
   [ -n "$value" ] || continue
@@ -98,12 +113,13 @@ exec "$@" "$PY" -I -c '
 import json, os, re, subprocess, sys, time
 
 aws, region, profile, keep = sys.argv[1:5]
-ENV = {"HOME": sys.argv[5], "PATH": sys.argv[6], "LC_ALL": "C"}
+ENV = {"HOME": sys.argv[5], "PATH": sys.argv[6], "LC_ALL": "C", "AWS_EC2_METADATA_DISABLED": "true", "BOTO_CONFIG": "/dev/null"}
 ENV.update({k: v for k, v in os.environ.items() if k in ("AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE")})
 DEADLINE = time.monotonic() + 900
 STATES = {"pending", "running", "stopping", "stopped", "shutting-down", "available", "deleting", "failed", "active", "provisioning",
           "active_impaired"}
-NAME_KEYS = ("eks:cluster-name", "alpha.eksctl.io/cluster-name", "kubernetescluster", "api.openshift.com/name")
+NAME_KEYS = ("eks:cluster-name", "eks:eks-cluster-name", "alpha.eksctl.io/cluster-name", "kubernetescluster", "api.openshift.com/name",
+             "elbv2.k8s.aws/cluster")
 CAPA = "sigs.k8s.io/cluster-api-provider-aws/cluster/"
 KUBE = "kubernetes.io/cluster/"
 
@@ -119,7 +135,7 @@ def call(service, command, key, extra=()):
         cannot("the calls took more than 15 minutes.")
     argv = [aws, "--profile", profile, "--region", region, "--output", "json", service, command, *extra]
     try:
-        done = subprocess.run(argv, env=ENV, capture_output=True, timeout=min(300, left), check=False)
+        done = subprocess.run(argv, env=ENV, stdin=subprocess.DEVNULL, capture_output=True, timeout=min(300, left), check=False)
     except (OSError, subprocess.TimeoutExpired):
         cannot(f"aws {service} {command} did not run or did not end.")
     if done.returncode != 0:
@@ -150,12 +166,9 @@ def tags_of(item):
     return [(t["Key"].strip().lower(), t["Value"] if isinstance(t.get("Value"), str) else "") for t in tags]
 
 
-def first_segment(text):
-    # only a word that looks like the start of a cluster name; anything else (an address, an id, a number) is masked
-    head = str(text).lower().split("-")[0]
-    if re.fullmatch(r"[a-z][a-z0-9]{0,19}", head) and not re.search(r"[0-9]{3,}", head):
-        return head + "-..."
-    return "<masked>"
+def cluster_label(cluster):
+    # no name of another cluster is printed (a customer or project name): only that a cluster of this repository is one
+    return "cluster lsnsocle-..." if str(cluster).startswith("lsnsocle-") else "a cluster of another name"
 
 
 def state(value):
@@ -163,6 +176,7 @@ def state(value):
 
 
 kept_ids = set()
+kept_vpcs = []
 
 
 def kept_id(cluster_id):
@@ -175,13 +189,13 @@ def judge(tags, vpc_default=None):
     names = [v.strip().lower() for k, v in tags if k in NAME_KEYS] + [k[len(CAPA):] for k, _v in tags if k.startswith(CAPA)]
     rosa = any(k == "red-hat-clustertype" for k, _v in tags)
     owners = [v.strip().lower() for k, v in tags if k == "lsn-socle"]
-    named = [v for k, v in tags if k == "name"]
+    named = [v.strip().lower() for k, v in tags if k == "name"]
     kept_here = [i for i in ids if kept_id(i)]
     kept_ids.update(kept_here)
     mine = bool(kept_here) or any(keep and n == keep for n in names + owners)
     other = [i for i in ids if not kept_id(i)] + [n for n in names if not (keep and n == keep)]
     if other:
-        return "cluster " + first_segment(sorted(other, key=lambda i: not i.startswith("lsnsocle-"))[0])
+        return cluster_label(sorted(other, key=lambda i: not i.startswith("lsnsocle-"))[0])
     if rosa and not mine:
         return "a ROSA cluster"
     if any(not (keep and o == keep) for o in owners):
@@ -215,7 +229,10 @@ try:
     for vpc in call("ec2", "describe-vpcs", "Vpcs"):
         if not isinstance(vpc.get("IsDefault"), bool) or not isinstance(vpc.get("State"), str):
             cannot("a VPC has no IsDefault or no State.")
-        label = judge(tags_of(vpc), vpc_default=vpc["IsDefault"])
+        vpc_tags = tags_of(vpc)
+        label = judge(vpc_tags, vpc_default=vpc["IsDefault"])
+        if not label and not vpc["IsDefault"] and keep:
+            kept_vpcs.append(1)
         if label:
             found.append(("vpc", label, state(vpc["State"])))
     for nat in call("ec2", "describe-nat-gateways", "NatGateways"):
@@ -268,7 +285,10 @@ except Exception:  # an answer of a shape not foreseen: never a PASS
 
 if len(kept_ids) > 1:  # an earlier install of the same name is left (round 10, A2)
     found.append(("cluster", f"{len(kept_ids)} installs of the kept cluster: an earlier one is left", "-"))
-where = f"region {region}, profile {profile}, kept: " + (f"cluster {keep}" if keep else "none")
+if len(kept_vpcs) > 1:  # the same, seen by the VPCs of the kept cluster (one per install)
+    found.append(("vpc", f"{len(kept_vpcs)} VPCs of the kept cluster: an earlier install is left", "-"))
+shown = profile if not re.search(r"[0-9]{3,}", profile) else "<masked>"  # a profile named after an account number is not printed
+where = f"region {region}, profile {shown}, kept: " + (f"cluster {keep}" if keep else "none")
 if found:
     print(f"REFUSED ({where}): {len(found)} resource(s) of another cluster; the run must not start beside them:")
     for kind, label, current in found:

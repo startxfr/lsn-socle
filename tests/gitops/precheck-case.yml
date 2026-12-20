@@ -62,11 +62,26 @@
 
 - name: "Programs planted in the directory the check is run from, for a relative PATH (round 10, A3): {{ test_case.name }}"
   ansible.builtin.copy:
-    content: "#!/bin/sh\n: > '{{ test_out }}/pre/planted-ran'\necho 'PASS (forged)'\n"
+    content: "#!/bin/sh\n: > '{{ test_out }}/pre/planted-ran'\necho 'PLANTED PASS (forged)'\n"
     dest: "{{ test_out }}/pre/cwd/{{ item }}"
     mode: "0755"
-  loop: [python3, aws]
+  loop: [python3, aws, grep, tr, wc, sed, env]
   when: test_case.cwd_plant | default(false)
+
+- name: "A directory whose name holds =, with a python3 (round 10, A10): {{ test_case.name }}"
+  when: test_case.eq_dir | default(false)
+  block:
+    - name: "The directory: {{ test_case.name }}"
+      ansible.builtin.file:
+        path: "{{ test_out }}/pre/a=b"
+        state: directory
+        mode: "0700"
+
+    - name: "The python3: {{ test_case.name }}"
+      ansible.builtin.file:
+        src: "{{ ansible_playbook_python }}"
+        dest: "{{ test_out }}/pre/a=b/python3"
+        state: link
 
 - name: "The call that fails: {{ test_case.name }}"
   ansible.builtin.copy:

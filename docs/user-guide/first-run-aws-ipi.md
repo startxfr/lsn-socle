@@ -188,10 +188,13 @@ resource in the parent zone, and the state of this root holds nothing else of th
   entries of `PATH` and run with an empty environment) and counts as another cluster every instance, Elastic IP, NAT gateway,
   VPC or load balancer with a mark of a cluster (`kubernetes.io/cluster/*`, the EKS, eksctl, Cluster API, ROSA and cloud
   provider keys, the `lsn-socle` tag, a Name that starts with `lsnsocle-`), also while it is being destroyed, and every VPC
-  that is not the default one. Only the installs of the cluster named by `--keep-cluster` are spared (ids
-  `<name>-<5 characters>`), and when there is more than one such install, an earlier one is left: it refuses. Without
-  `--keep-cluster` every cluster counts. A reserved Elastic IP or an instance without those marks is not a cluster. It
-  prints no tag value, identifier or address. Exit 0 `PASS`, 1 `REFUSED` (destroy that cluster first, B7), 2 when it could
+  that is not the default one. Only the cluster named by `--keep-cluster` is spared: its installer ids
+  `<name>-<5 characters>`, and the marks (EKS, eksctl, Cluster API, ROSA, cloud provider, `lsn-socle`) whose value is
+  exactly `<name>`; when there is more than one install or VPC of it, an earlier one is left: it refuses. The name is the
+  cluster name, 19 characters at most (the installer cuts longer names). Without `--keep-cluster` every cluster counts.
+  A reserved Elastic IP or an instance without those marks is not a cluster. It prints no tag value, identifier or
+  address, and names no cluster but the ones of this repository (`lsnsocle-...`); the profile is masked when it holds a
+  number. Exit 0 `PASS`, 1 `REFUSED` (destroy that cluster first, B7), 2 when it could
   not judge (no profile, credentials or an endpoint set in the shell, a failed call, an answer without its list, truncated
   or of an unknown shape): only a `PASS` lets the run start.
 - Inputs in `~/.config/lsn/secrets/` (directory 700, files 600):
