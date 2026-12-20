@@ -17,7 +17,7 @@ built from the release-prep commit, and the release workflow re-tags and signs t
 2. Set `version:` in `galaxy.yml` (for example `0.2.0-rc.1`, then `0.2.0`).
 3. **The user** runs `make changelog` in the clone, on `devel` with the version of step 2 set: it adds the
    section `## [<version>]` on top of `CHANGELOG.md`, from the Conventional Commits since the last final tag
-   (git-cliff, downloaded once to `~/.local/share/lsn-socle/tools/bin` and checked against a SHA-512 pinned in `release.mk`).
+   (git-cliff, downloaded once to `~/.local/share/lsn-socle-tools/bin`, outside every directory that `make run` mounts, and checked before every use against a SHA-512 pinned in `release.mk`).
    Agents do not run it. lsn-socle then writes the opening note of the section by hand: what a person must
    know, what to change in the environment file. For `v0.1.0`, the hand-written list of `## Unreleased`
    becomes that note, and the generated section replaces the `## Unreleased` heading.
@@ -32,7 +32,7 @@ first `ee.yml` run after the signing change has signed.
 
 1. When CI is green on the release-prep commit (the `Execution environment` run has two jobs, the second signs the
    image): `make ee-pin` (it runs `cosign verify` with the identity of `ee.yml` on `devel`; with no cosign 3 or later on the
-   workstation it downloads v3.1.6 once into `~/.cache/lsn-socle/bin`, checked against a SHA-256, no system install),
+   workstation it downloads v3.1.6 once into `~/.local/share/lsn-socle-tools/bin` (not mounted by `make run`), checked against a SHA-256 at every use, no system install),
    review the diff.
 2. `make release-check`: `ok: v<version> can be tagged; the pinned image holds exactly this collection`.
    It builds the collection from the tree inside the pinned image and compares every file checksum with

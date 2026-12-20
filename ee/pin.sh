@@ -72,7 +72,8 @@ if command -v cosign >/dev/null 2>&1; then
   [ "$major" -ge 3 ] && cosign=cosign
 fi
 if [ -z "$cosign" ]; then
-  cache="${XDG_CACHE_HOME:-$HOME/.cache}/lsn-socle/bin"
+  # outside every directory that make run mounts into the container (round 10, A-F1: ~/.cache/lsn-socle is mounted read-write)
+  cache="$HOME/.local/share/lsn-socle-tools/bin"
   cosign="$cache/cosign-$cosign_version"
   if [ ! -f "$cosign" ]; then
     [ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] \

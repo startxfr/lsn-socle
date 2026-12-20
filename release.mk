@@ -4,9 +4,11 @@
 
 # The version of the release is the one of galaxy.yml; the tag is v$(VERSION).
 VERSION          := $(shell sed -n 's/^version: *//p' galaxy.yml)
-TOOLS_BIN        ?= $(HOME)/.local/share/lsn-socle/tools/bin
+# The tools of a release live outside every directory that make run mounts into the container (round 10, A-F1: under the output root, a role or an
+# image could replace git-cliff, which then ran on the host in the signing clone). The archive is checked against its SHA-512 before every use.
+TOOLS_BIN        ?= $(HOME)/.local/share/lsn-socle-tools/bin
 GIT_CLIFF_VERSION ?= 2.14.2
-GIT_CLIFF        ?= $(TOOLS_BIN)/git-cliff
+GIT_CLIFF_KEPT    = $(TOOLS_BIN)/$(GIT_CLIFF_ARCHIVE)
 GIT_CLIFF_ARCHIVE = git-cliff-$(GIT_CLIFF_VERSION)-x86_64-unknown-linux-gnu.tar.gz
 # SHA-512 of that archive for 2.14.2, kept here: a checksum file downloaded from the same release protects the transport only.
 # Taken from the .sha512 file of the release on 2026-12-12; change both lines together.
@@ -14,14 +16,11 @@ GIT_CLIFF_SHA512 ?= 26d1f7c8ea2400f2ccb0b2e7f321635f600b583bf4cd1f7afaa5e8c24068
 COLLECTION_TARBALL = $(BUILD_DIR)/startx-lasuite_socle-$(VERSION).tar.gz
 
 .PHONY: git-cliff
-git-cliff: $(GIT_CLIFF) ## Download git-cliff (linux x86_64) outside the repository, checking its pinned SHA-512
-$(GIT_CLIFF):
-	mkdir -p $(TOOLS_BIN)
+git-cliff: $(GIT_CLIFF_KEPT) ## Download git-cliff (linux x86_64) outside the repository and every mounted directory, checking its pinned SHA-512
+$(GIT_CLIFF_KEPT):
+	mkdir -p -m 700 $(TOOLS_BIN)
 	cd $(TOOLS_BIN) && curl -sSfLO https://github.com/orhun/git-cliff/releases/download/v$(GIT_CLIFF_VERSION)/$(GIT_CLIFF_ARCHIVE)
-	cd $(TOOLS_BIN) && echo '$(GIT_CLIFF_SHA512)  $(GIT_CLIFF_ARCHIVE)' | sha512sum -c -
-	tar -xzOf $(TOOLS_BIN)/$(GIT_CLIFF_ARCHIVE) git-cliff-$(GIT_CLIFF_VERSION)/git-cliff > $(GIT_CLIFF)
-	chmod +x $(GIT_CLIFF)
-	rm -f $(TOOLS_BIN)/$(GIT_CLIFF_ARCHIVE)
+	cd $(TOOLS_BIN) && echo '$(GIT_CLIFF_SHA512)  $(GIT_CLIFF_ARCHIVE)' | sha512sum -c - || { rm -f $(GIT_CLIFF_KEPT); exit 1; }
 
 # changelog adds the section of v$(VERSION) on top of CHANGELOG.md and never rewrites a released
 # section. Release candidates are folded into the final (ignore_tags in cliff.toml), so the sections
@@ -33,7 +32,12 @@ CHANGELOG_FROM = $(shell git describe --tags --abbrev=0 --exclude '*-rc.*' 2>/de
 .PHONY: changelog
 changelog: git-cliff ## Add the section of v<version of galaxy.yml> to CHANGELOG.md (release-prep commit)
 	@! grep -q '^## \[$(VERSION)\]' CHANGELOG.md || { echo "CHANGELOG.md already has a section $(VERSION)"; exit 1; }
-	$(GIT_CLIFF) $(if $(CHANGELOG_FROM),$(CHANGELOG_FROM)..HEAD) --tag v$(VERSION) --prepend CHANGELOG.md
+	@# checked before every use, then run from a private directory of this run only (no check-then-run on a shared file)
+	@set -e; d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
+	  cp $(GIT_CLIFF_KEPT) "$$d/a.tar.gz"; \
+	  echo '$(GIT_CLIFF_SHA512)  '"$$d/a.tar.gz" | sha512sum -c - >/dev/null || { echo "refused: $(GIT_CLIFF_KEPT) does not match its SHA-512" >&2; exit 1; }; \
+	  tar -xzOf "$$d/a.tar.gz" git-cliff-$(GIT_CLIFF_VERSION)/git-cliff > "$$d/git-cliff"; chmod 700 "$$d/git-cliff"; \
+	  "$$d/git-cliff" $(if $(CHANGELOG_FROM),$(CHANGELOG_FROM)..HEAD) --tag v$(VERSION) --prepend CHANGELOG.md
 	awk -v rc='## [$(CHANGELOG_BASE)-rc.' -v keep='## [$(VERSION)]' \
 		'/^## \[/ { skip = index($$0, rc) == 1 && index($$0, keep) != 1 } !skip' CHANGELOG.md > CHANGELOG.md.tmp
 	mv CHANGELOG.md.tmp CHANGELOG.md
