@@ -87,8 +87,22 @@ typed_on_make() {
     n=$((n + 1))
   done
   case $comm in make|gmake) ;; *) return 1 ;; esac
+  # whole arguments (round 10, N2): an argument that holds a line break would be read as two, so there must be as many lines as arguments; and only the
+  # arguments that are assignments count, not the value of an option such as -o EE_IMAGE=...
   args=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null) || return 1
-  for word in "$@"; do printf '%s\n' "$args" | grep -qxF -- "$word" || return 1; done
+  [ "$(tr -cd '\0' < "/proc/$pid/cmdline" | wc -c)" -eq "$(printf '%s\n' "$args" | wc -l)" ] || return 1
+  assignments=$(printf '%s\n' "$args" | {
+    IFS= read -r _argv0; skip=
+    while IFS= read -r arg; do
+      if [ -n "$skip" ]; then skip=; continue; fi
+      case $arg in
+        -C|-f|-I|-o|-W|-l|--directory|--file|--makefile|--include-dir|--old-file|--assume-old|--what-if|--new-file|--assume-new|--load-average) skip=1 ;;
+        -*) ;;
+        *=*) printf '%s\n' "$arg" ;;
+      esac
+    done
+  })
+  for word in "$@"; do printf '%s\n' "$assignments" | grep -qxF -- "$word" || return 1; done
 }
 if [ "$EE_IMAGE" != "$PINNED" ]; then
   [ "${RUN_EE_IMAGE_OVERRIDE:-}" = yes ] || fail "EE_IMAGE is $EE_IMAGE, not the image pinned by digest in ansible-navigator.yml: another image is another collection, without the guard of this one. Confirm with LSN_SOCLE_EE_IMAGE_OVERRIDE=yes (for the image built from your tree: make run ... EE_IMAGE=localhost/lsn-socle-ee:dev LSN_SOCLE_EE_IMAGE_OVERRIDE=yes)."
@@ -129,13 +143,31 @@ safe_mount() {
   a=$d
   while [ ! -d "$a" ]; do a=$(dirname "$a"); done
   r=$(realpath --canonicalize-existing -- "$a") || fail "$1 cannot be resolved"
-  [ "$a" = "$d" ] || r=${r%/}/${d#"$a"/}
+  [ "$a" = "$d" ] || r=${r%/}/${d#"${a%/}"/}
+  case "$r/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac
   case "$r/" in "$TREE_REAL"/*) fail "$1 is the working tree or inside it: the tree would be mounted into the container" ;; esac
+  # nor above the tree, nor in or around any Git repository (round 10, M1: a parent of the tree, or a directory holding clones, mounted every .git/hooks
+  # read-write: a hook planted from the container would run on the host at the next commit)
+  case "$TREE_REAL/" in "${r%/}/"*) fail "$1 is a directory above the working tree: the tree would be mounted into the container" ;; esac
+  case "$r/" in */.git/*) fail "$1 is inside a .git directory" ;; esac
+  for g in "$r/.git" "$r"/*/.git "$r"/.*/.git; do
+    if [ -d "$g" ] || [ -f "$g" ] || [ -L "$g" ]; then fail "$1 is or holds a Git repository: its .git would be mounted into the container"; fi
+  done
+  sh roles/tofu/files/refuse-git-path.sh "$r" >/dev/null 2>&1 || fail "$1 is inside a Git work tree"
+  # nor a directory of yours that the host runs or reads its settings from (round 10, S1): a dot-directory right under the home (~/.aws, ~/.config,
+  # ~/.local, ~/.kube...), ~/bin, ~/.local/bin and the start-up settings under ~/.config
+  case "$r" in
+    "$HOME_REAL"/.*/*) ;;
+    "$HOME_REAL"/.*|"$HOME_REAL"/bin|"$HOME_REAL"/bin/*) fail "$1 is a directory of your home that the host reads its settings or programs from" ;;
+  esac
+  case "$r/" in
+    "$HOME_REAL"/.local/bin/*|"$HOME_REAL"/.config/systemd/*|"$HOME_REAL"/.config/containers/*|"$HOME_REAL"/.config/autostart/*|"$HOME_REAL"/.config/environment.d/*)
+      fail "$1 is a directory of your home that the host reads its settings or programs from" ;;
+  esac
   if [ -d "$d" ]; then  # a directory that exists is yours alone (round 10, B5: a 0777 AWS_DIR holds the profile that the run trusts)
     [ "$(stat -L -c %u "$d")" = "$(id -u)" ] || fail "$1 is not yours: its owner is another user"
     case "$(stat -L -c %A "$d")" in ?????w????|????????w?) fail "$1 can be written by the group or by everyone" ;; esac
   fi
-  case "$r/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac
   case "$r" in
     /|/etc|/etc/*|/usr|/usr/*|/bin|/bin/*|/sbin|/sbin/*|/lib|/lib/*|/lib64|/lib64/*|/boot|/boot/*|/dev|/dev/*|/proc|/proc/*|/sys|/sys/*|/run|/run/*|\
     /var|/var/lib|/var/lib/*|/var/run|/var/run/*|/var/log|/var/log/*|/var/cache|/var/cache/*|/var/spool|/var/spool/*|/var/mail|/var/mail/*|\
@@ -149,6 +181,12 @@ mkdir -p "$OUTPUT_ROOT" "$CACHE_ROOT"
 chmod 700 "$CACHE_ROOT" || fail "CACHE_ROOT cannot be made private (chmod 700): it is not yours"
 [ "$(stat -c %u "$CACHE_ROOT")" = "$(id -u)" ] || fail "CACHE_ROOT is not yours"
 for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do safe_mount "$name"; done
+# what is mounted is the real path that was judged, not the path as written (round 10, S2: a parent that others can write could swap an entry for a link
+# between the check and the mount)
+for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do
+  eval "d=\$$name"
+  [ ! -d "$d" ] || { r=$(realpath --canonicalize-existing -- "$d") || fail "$name cannot be resolved"; eval "$name=\$r"; }
+done
 
 # The only file of extra variables: created by mktemp (0700 directory, unpredictable name) under the cache root, mounted read-only, removed on exit.
 RUN_DIR=$(mktemp -d "$CACHE_ROOT/run.XXXXXXXXXX")

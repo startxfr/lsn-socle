@@ -1400,7 +1400,7 @@
         OUTPUT_ROOT: "/proc/self/root/etc"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT is a directory of the system"
+      msg: "OUTPUT_ROOT (is a directory of the system|is not yours)"
     - name: "a .. segment is refused, and the home is not changed first (round 10, B2, B3)"
       home_mode: "0750"
       env:
@@ -1445,7 +1445,7 @@
         OUTPUT_ROOT: "/var/log"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT is a directory of the system"
+      msg: "OUTPUT_ROOT (is a directory of the system|is not yours)"
     - name: "a last line of the checker without a line break is read (round 10, B6)"
       env:
         PYTHON: "{{ test_out }}/mk/pystub.sh"
@@ -1465,6 +1465,56 @@
       rc: 2
       called: false
       msg: "AWS_PROFILE is empty or has a character that is not allowed"
+    - name: "a directory above the working tree is refused (round 10, M1)"
+      tree: true
+      tree_cfg: false
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT is a directory above the working tree"
+    - name: "another Git repository is refused"
+      dirs: ["repo/.git/hooks"]
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/repo"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT is or holds a Git repository"
+    - name: "the hooks of another Git repository are refused"
+      dirs: ["repo/.git/hooks"]
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/repo/.git/hooks"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT is inside a .git directory"
+    - name: "a directory that holds clones is refused"
+      dirs: ["clones/one/.git"]
+      env:
+        SECRETS_DIR: "{{ test_out }}/mk/clones"
+      rc: 2
+      called: false
+      msg: "SECRETS_DIR is or holds a Git repository"
+    - name: "a dot-directory right under the home is refused (round 10, S1)"
+      dirs: ["home/.aws"]
+      env:
+        AWS_SSO_CACHE: "{{ test_out }}/mk/home/.aws"
+      rc: 2
+      called: false
+      msg: "AWS_SSO_CACHE is a directory of your home that the host reads its settings or programs from"
+    - name: "the programs of the home are refused"
+      dirs: ["home/.local/bin"]
+      env:
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/bin"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT is a directory of your home that the host reads its settings or programs from"
+    - name: "what is mounted is the real path that was judged (round 10, S2)"
+      out_link: true
+      env:
+        OUTPUT_ROOT: "{{ test_out }}/mk/outlink"
+      rc: 0
+      called: true
+      argv_has: ["{{ test_out }}/mk/out:{{ test_out }}/mk/out:rw"]
     - name: "a checker that writes no file of extra variables stops the run (round 9, S3)"
       env:
         PYTHON: "{{ test_out }}/mk/pystub.sh"

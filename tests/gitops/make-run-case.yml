@@ -169,6 +169,20 @@
   loop: [yaml, re, datetime]
   when: test_case.tree_yaml | default(false)
 
+- name: "Directories that the case needs: Git repositories, directories of the home (round 10, M1, S1): {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/mk/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: "{{ test_case.dirs | default([]) }}"
+
+- name: "A link to the output root (round 10, S2): {{ test_case.name }}"
+  ansible.builtin.file:
+    src: "{{ test_out }}/mk/out"
+    dest: "{{ test_out }}/mk/outlink"
+    state: link
+  when: test_case.out_link | default(false)
+
 - name: "The mode of the AWS directory, when the case gives one (round 10, B5): {{ test_case.name }}"
   ansible.builtin.file:
     path: "{{ test_out }}/mk/aws"
