@@ -1015,6 +1015,30 @@
       path_prefix: "{{ test_out }}/pre/a=b:"
       rc: 2
       says: "holds a ="
+    - name: "a name to keep of 20 characters is refused (round 10, A-F2)"
+      rc: 2
+      args: ["--keep-cluster", "abcdefghijklmnopqrst"]
+      says: "19 characters at most"
+    - name: "a kept id written with capitals is another cluster (round 10, A-F1)"
+      rc: 1
+      called: true
+      says: "instance: a cluster of another name"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: "Kubernetes.io/Cluster/labsno-abcde", Value: owned}]}
+    - name: "a kept id beside an lsn-socle tag of another value is another cluster"
+      rc: 1
+      called: true
+      says: "instance: a cluster of another name"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - InstanceId: "i-00000000000000000"
+                  State: {Name: running}
+                  Tags: [{Key: "kubernetes.io/cluster/labsno-abcde", Value: owned}, {Key: lsn-socle, Value: "labsno--x"}]
     - {name: "a name to keep with a double dash is refused", rc: 2, args: ["--keep-cluster", "lab--sno"], says: "double dash"}
     - name: "a cluster that only shares the first 19 characters of the kept name counts"
       args: ["--keep-cluster", "abcdefghijklmnopqrs"]

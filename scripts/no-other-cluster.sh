@@ -10,6 +10,9 @@
 # A resource that is being destroyed still counts (an instance shutting down, a NAT gateway deleting or failed): only terminated and deleted ones are gone.
 # The only exception is the cluster named by --keep-cluster, which takes the NAME of the cluster (socle_cluster_name), not its infrastructure id: the ids
 # <name>-<5 characters> of the installer, and the marks whose value is exactly <name>.
+# The installer maps every character outside [A-Za-z0-9-] to a dash and collapses dashes: a cluster made by hand (without the lsn-socle tag) whose name
+# differs from <name> only by a '.' or a double dash in place of a dash gets the same id and is spared (residual); the clusters of this repository carry
+# lsn-socle=<name>, and one of another value beside a kept id makes it count.
 # When resources of more than one id <name>-<5 characters> exist (a leftover of an earlier install of the same name), the check refuses. Without
 # --keep-cluster, every cluster counts. A resource with none of these marks (a reserved Elastic IP, an instance outside a cluster) is not counted.
 # Not seen: a cluster with none of these marks in the default VPC, and an EKS control plane without nodes there. Not checked: that the profile is the
@@ -154,7 +157,7 @@ def call(service, command, key, extra=()):
 
 
 def tags_of(item):
-    """The tags of an item, keys without case and blanks; only under Tags (absent means none)."""
+    """The tags of an item: (key without case and blanks, value, key as written); only under Tags (absent means none)."""
     other = [k for k in item if str(k).strip().lower() in ("tags", "tagset", "tag") and k != "Tags"]
     if other:
         cannot("a resource has tags under another key than Tags.")
@@ -163,7 +166,7 @@ def tags_of(item):
         tags = []
     if not isinstance(tags, list) or not all(isinstance(t, dict) and isinstance(t.get("Key"), str) for t in tags):
         cannot("a resource has tags that are not a list of keys.")
-    return [(t["Key"].strip().lower(), t["Value"] if isinstance(t.get("Value"), str) else "") for t in tags]
+    return [(t["Key"].strip().lower(), t["Value"] if isinstance(t.get("Value"), str) else "", t["Key"]) for t in tags]
 
 
 def cluster_label(cluster):
@@ -185,15 +188,18 @@ def kept_id(cluster_id):
 
 def judge(tags, vpc_default=None):
     """None when the resource is not another cluster, else a label made of fixed words."""
-    ids = [k[len(KUBE):] for k, _v in tags if k.startswith(KUBE)]
-    names = [v.strip().lower() for k, v in tags if k in NAME_KEYS] + [k[len(CAPA):] for k, _v in tags if k.startswith(CAPA)]
-    rosa = any(k == "red-hat-clustertype" for k, _v in tags)
-    owners = [v.strip().lower() for k, v in tags if k == "lsn-socle"]
-    named = [v.strip().lower() for k, v in tags if k == "name"]
-    kept_here = [i for i in ids if kept_id(i)]
+    names = [v.strip().lower() for k, v, _o in tags if k in NAME_KEYS] + [k[len(CAPA):] for k, _v, _o in tags if k.startswith(CAPA)]
+    rosa = any(k == "red-hat-clustertype" for k, _v, _o in tags)
+    owners = [v.strip().lower() for k, v, _o in tags if k == "lsn-socle"]
+    named = [v.strip().lower() for k, v, _o in tags if k == "name"]
+    # a kept id is written as the installer writes it (lowercase, no blank), and no lsn-socle tag of another value sits beside it (round 10, A-F1: an
+    # uppercase key, or a cluster of this repository named <name>.x or <name>--x, which the installer maps to the same id, were spared)
+    owners_ok = all(keep and o == keep for o in owners)
+    ids = [(k[len(KUBE):], o == k and owners_ok) for k, _v, o in tags if k.startswith(KUBE)]
+    kept_here = [i for i, exact in ids if exact and kept_id(i)]
     kept_ids.update(kept_here)
     mine = bool(kept_here) or any(keep and n == keep for n in names + owners)
-    other = [i for i in ids if not kept_id(i)] + [n for n in names if not (keep and n == keep)]
+    other = [i for i, exact in ids if not (exact and kept_id(i))] + [n for n in names if not (keep and n == keep)]
     if other:
         return cluster_label(sorted(other, key=lambda i: not i.startswith("lsnsocle-"))[0])
     if rosa and not mine:
