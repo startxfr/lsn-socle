@@ -6,6 +6,16 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 10 of the lsn-security review, fourth pass (on 470d038: B-1, B-2, C-1, B-3, B-4/C-2, B-5, B-7, C-3, A-F1 and nits). `make run`: under the home
+  (`HOME` and the home of the account), a mount is allowed only on a path without a hidden directory (not `~/bin`) or on the dedicated directories of
+  lsn-socle (`~/.local/share/lsn-socle*`, `~/.cache/lsn-socle*`, `~/.config/lsn/<directory>`, `~/.aws/sso/cache`): a deny-list missed
+  `~/.local/lib/python3.X/site-packages`, `~/.config/git`, `~/.cargo/bin` and more. A Git repository is found by the shape of its files (a `.git`, or
+  `HEAD` with `objects/` and `refs/`, or a name ending in `.git`) above a mount and down four levels below it, whatever `GIT_*` says. `SECRETS_DIR`, like
+  the others, is mounted by the real path that was judged, checked again as a value. Another image needs `MAKEFLAGS`, `GNUMAKEFLAGS` and `MAKEFILES` out of
+  the environment of make, and an assignment counts only when the argument before it is not an option. The script runs under `umask 077`; an output root
+  in a Git work tree exits 2. The precheck spares a kept id only when it is written as the installer writes it and no `lsn-socle` tag of another value
+  sits beside it; the role `openshift_install` takes a cluster name of 19 characters at most, without a double dash, like the precheck.
+
 - Round 10 of the lsn-security review, third pass (on 468c51c: A3b, A8-A10, C8-C10, M1, S1, S2 and nits). The precheck cleans `PATH` with builtins
   before it runs any program (a `./grep`, `./tr` or `./wc` of the current directory ran), keeps a cluster name of 19 characters at most and without a
   double dash (the installer cuts names at 21 characters before its suffix, `generateInfraID` of openshift/installer release-4.22: a longer name could not be
@@ -15,7 +25,7 @@ it is written by hand until git-cliff is configured, with the first release.
   tree, inside a `.git`, in a Git work tree or holding a repository (a `.git/hooks` mounted read-write would run on the host what the container writes),
   and a hidden directory right under the home, `~/bin`, `~/.local/bin` and the start-up settings of `~/.config`; it mounts the real path that was judged;
   its check of the command line of make compares whole arguments that are assignments (not the value of `-o`, not a line of a value with line breaks).
-  `make run-image` prints every value given to the script. `make test-make` (97 cases) covers one word from `MAKEFLAGS` and the other typed, both ways,
+  `make run-image` prints the RUN_* values given to the script. `make test-make` (97 cases) covers one word from `MAKEFLAGS` and the other typed, both ways,
   the values of `-o` and a value with line breaks, `RUN_*` of the environment with and without `make -e`, runs with `SHELL=/bin/sh`, checks the refusal
   message, has a stub `ansible-navigator` first on `PATH`, and fails in CI when it cannot run `make run`.
 
@@ -27,7 +37,7 @@ it is written by hand until git-cliff is configured, with the first release.
   kept is matched by its installer ids and by the marks whose value is its name, and two installs of its name refuse; no tag value is printed (the
   first segment of a name was, until the third pass). `make run`: `HOME` and the five mounted
   directories are written plainly (no `//`, `.` or `..`, no `/` at the end) and judged by `realpath`; a mounted directory that exists must be yours and not
-  writable by others, and is never the working tree or a directory of the system; the probes of Python run with `-I`; the last line of the checker is read
+  writable by others, and is never the working tree or a directory of the system; the probe that looks for PyYAML runs with `-I`; the last line of the checker is read
   without a line break; the account is judged as one line; a profile cannot start with a dash. Another image than the pinned one runs only when both words
   are typed on the command line of the `make` that runs the script (read from `/proc`): `MAKEFLAGS`, `GNUMAKEFLAGS` and `MAKEFILES` gave them. A typed name
   in `MAKE%` or `.%` is refused. `make test-make` runs `make run` end to end with a stub navigator and is part of `make check` and CI. The mutation harness

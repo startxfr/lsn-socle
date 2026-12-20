@@ -194,7 +194,7 @@ resource in the parent zone, and the state of this root holds nothing else of th
   cluster name, 19 characters at most (the installer cuts longer names). Without `--keep-cluster` every cluster counts.
   A reserved Elastic IP or an instance without those marks is not a cluster. It prints no tag value, identifier or
   address, and names no cluster but the ones of this repository (`lsnsocle-...`); the profile is masked when it holds a
-  number. Exit 0 `PASS`, 1 `REFUSED` (destroy that cluster first, B7), 2 when it could
+  number of 3 digits or more. Exit 0 `PASS`, 1 `REFUSED` (destroy that cluster first, B7), 2 when it could
   not judge (no profile, credentials or an endpoint set in the shell, a failed call, an answer without its list, truncated
   or of an unknown shape): only a `PASS` lets the run start.
 - Inputs in `~/.config/lsn/secrets/` (directory 700, files 600):
