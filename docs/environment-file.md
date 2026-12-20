@@ -369,8 +369,9 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   `DBUS_SESSION_BUS_ADDRESS` (its `bus`, when it exists); plus `ANSIBLE_NAVIGATOR_CONFIG` set to the `ansible-navigator.yml` of the tree. Its `HOME` is an empty directory
   of the run, so the runner mounts no `~/.ssh` into the container and the navigator reads no settings file of your home. `SSH_AUTH_SOCK` is not passed. **Residual:** podman
   still reads your own `~/.config/containers/containers.conf` (volumes, environment, another engine): it is yours, as are the files that podman and the navigator find in
-  your home. The checker runs under `env -i` too, with `HOME`, `PATH` and the `RUN_*` it reads, and `python -E -s` (and `-P` where Python has it): `-s` leaves out
-  the user site of `HOME`, so **PyYAML must come from the system** (`dnf install python3-pyyaml`, `apt install python3-yaml`) or from the interpreter you give in
+  your home. The checker runs under `env -i` too, with `HOME`, `PATH` and the `RUN_*` it reads, and `python -E` (and `-P` where Python has it), and never with the user
+  site of `HOME`: `-s` where PyYAML is still found with it, otherwise an empty user base of the run (the Python of Fedora and RHEL also drops
+  `/usr/local/lib/python3.X/site-packages` under `-s`); so **PyYAML must come from the system** (`dnf install python3-pyyaml`, `apt install python3-yaml`) or from the interpreter you give in
   `PYTHON` (a virtual environment); a PyYAML installed with `pip install --user` is not seen, and the run stops with "PyYAML is missing". `HOME` must be a
   directory of yours that neither the group nor everyone can write. The navigator starts only with the file of extra variables that the checker wrote.
   The run refuses to start when there is an `ansible.cfg` in the directory (Ansible would read it).

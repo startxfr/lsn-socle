@@ -146,6 +146,16 @@ the WP-0003 figures of the single node):
       user decision of 2026-12-17, ADR-0007). helm-hachley has an exact list in its backlog (E1d, no version yet). When that version exists: pin it, make
       `verify_charts.py` accept only the exact destinations (the two Suite namespaces and the fixed operator ones) and refuse every pattern, remove the exception
       and its tests, and state it in ADR-0007. *(lsn-socle, after the chart)*
+- [ ] T12 (v0.12 backlog, lsn-security round 10, 2026-12-20) The should-fix items of round 10 not done in v0.11, each with its test or mutant:
+      S2 walk up from `CACHE_ROOT`, `OUTPUT_ROOT` and the kubeconfig to `/` (each parent owned by the user or root, not group or world writable without
+      the sticky bit; a kubeconfig of mode 0666 refused); S3 tools (`PYTHON`, `NAVIGATOR`) from the command line or absolute paths only, `override SHELL`;
+      S4 the rendering judge also pins what 21.3.502 really renders (cluster resource whitelists, `sourceRepos`, child source keys, no `operation` or
+      Replace/Force on a child, no object named like the root), or the role README says which of these is not a boundary; S5 the S3 endpoint from
+      `socle_aws.region` only when the buckets are provisioned here, the `gitops_s3_*` names frozen, the local-name refusal without case; S6
+      `socle_gitops.argocd_values` removed or its keys allow-listed; S7 the missing cases of the reviewer (a `HOME` with a line break, `LC_ALL` and
+      `LC_CTYPE`, `NAVIGATOR` and `PYTHON`, the digest compared, links into `.gnupg`, `:ro` on every read-only mount, `XDG_RUNTIME_DIR` present, the
+      Git work tree check); the nits (a bound on the YAML parse of `normalise-run.py`, the pinned image must hold `@sha256:`, `verify_charts.py` echoes
+      no helm output, the user-site `.pth` of the real home as a residual). *(lsn-socle)*
 - [ ] T8 The compatibility page: the OKD and compact rows, with their dates.
 
 ## Done criteria

@@ -6,6 +6,18 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 10 of the lsn-security review (interim NOT OK on 0041d9f: N1 to N7, should-fix and nits). `make run`: no start of Python reads the user site of `HOME`
+  (a `HOME` that holds one ran code in the checker: N2): `-s` where PyYAML is still found, otherwise an empty user base of the run, `HOME` must be a directory of yours that neither the group nor everyone can write, and PyYAML must come from the
+  system or from `PYTHON` (not `pip install --user`); the navigator starts only with the file the checker wrote. The image (N3): `EE_IMAGE` and
+  `LSN_SOCLE_EE_IMAGE_OVERRIDE` from the command line only, their origins read before the Makefile makes every typed value plain text (`EE_IMAGE` on the command line
+  was never seen), `EE_PUBLISHED` always read from `ansible-navigator.yml` (one of the environment was run); `make run-image` prints the choice and
+  `make test-make` tests it on the host with the real make. Values are judged in the C locale and `PATH` by its length and its bytes, not a pattern (N4). Mounts:
+  a directory of the system is refused (S1), and the checks run before anything is created or made private, and again after (S8). The credential check on the
+  host runs with the profile of the lab only, refuses credentials or an endpoint set in the shell, and no longer prints the account number. The mutation harness
+  (N5) runs each suite once unmutated first (the baseline must pass), counts a mutant killed only when a test task fails and names it, exits 2 on no result or
+  an error, and has a suite `make` for the Makefile; the three mutants whose text was gone are updated, and the ones of this round are added. The precheck
+  `scripts/no-other-cluster.sh` fails closed (its own entry below). The other should-fix items of the round are task T12 of WP-0002 (v0.12).
+
 - `tests/mutation/`: the mutation harness of the run path and of the role, now in the repository (`run.py`, the 99 mutants in `mutants.py`, a README). A mutant removes
   one protection on a copy of the tree and a test must fail. `tests/gitops/run-path.yml` carries a tag per part (`normalise`, `makerun`, `precheck`, `static`, `guard`,
   `apply`) and `tests/gitops/run-path-driver.yml` runs it alone, so a mutant of one script runs in minutes, on the whole driver only if it survives. Run the mutants of
