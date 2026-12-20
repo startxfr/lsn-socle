@@ -168,6 +168,8 @@ def worker(slot, jobs, lock, workdir, wide, results, limit, baselines):
             target = os.path.join(dst, path)
             with open(target, encoding='utf-8') as handle:
                 text = handle.read()
+            if isinstance(old, tuple) != isinstance(new, tuple) or (isinstance(old, tuple) and len(old) != len(new)):
+                raise ValueError('the old and new texts of the mutant do not have the same shape')
             pairs = list(zip(old, new)) if isinstance(old, tuple) else [(old, new)]
             counts = [text.count(o) for o, _n in pairs]
             if any(c != count for c in counts):

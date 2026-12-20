@@ -184,8 +184,10 @@ run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|t
 	@sh scripts/make-run.sh
 
 .PHONY: run-image
-run-image: ## Print the image and the confirming word that make run would use, raw, and run nothing
+run-image: ## Print what make run would give to scripts/make-run.sh, raw, as the Makefile sees it (not its /proc check), and run nothing
 	@printf 'RUN_EE_IMAGE=%s\nRUN_EE_IMAGE_OVERRIDE=%s\n' "$$RUN_EE_IMAGE" "$$RUN_EE_IMAGE_OVERRIDE"
+	@printf 'RUN_PLAYBOOK=%s\nRUN_ENV=%s\nRUN_STEP=%s\nRUN_SHA=%s\nRUN_EXTRA=%s\nRUN_KUBECONFIG_FILE=%s\n' "$$RUN_PLAYBOOK" "$$RUN_ENV" "$$RUN_STEP" \
+	  "$$RUN_SHA" "$$RUN_EXTRA" "$$RUN_KUBECONFIG_FILE"
 
 .PHONY: test-make
 test-make: ## Host test of what make itself does with typed and inherited values (the image gate, plain text; needs make, runs no playbook)
