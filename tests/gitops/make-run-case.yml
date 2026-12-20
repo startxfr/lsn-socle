@@ -108,7 +108,11 @@
           #!/bin/sh
           env | sort > "{{ test_out }}/mk/aws-env"
           printf '%s\n' "$*" > "{{ test_out }}/mk/aws-argv"
+          {% if test_case.aws_out is defined %}
+          [ {{ test_case.aws_stub }} -eq 0 ] && printf '{{ test_case.aws_out }}'
+          {% else %}
           [ {{ test_case.aws_stub }} -eq 0 ] && echo 111111111111
+          {% endif %}
           exit {{ test_case.aws_stub }}
         dest: "{{ test_out }}/mk/bin/aws"
         mode: "0755"
@@ -155,7 +159,21 @@
     content: "[defaults]\n"
     dest: "{{ test_out }}/mk/tree/ansible.cfg"
     mode: "0600"
-  when: test_case.tree is defined
+  when: test_case.tree is defined and test_case.tree_cfg | default(true)
+
+- name: "A yaml.py in the working directory, for the probes of Python (round 10, B4): {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "open('{{ test_out }}/mk/shadow-ran', 'w').close()\nraise ImportError('planted')\n"
+    dest: "{{ test_out }}/mk/tree/{{ item }}.py"
+    mode: "0600"
+  loop: [yaml, re, datetime]
+  when: test_case.tree_yaml | default(false)
+
+- name: "The mode of the AWS directory, when the case gives one (round 10, B5): {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/mk/aws"
+    mode: "{{ test_case.aws_mode }}"
+  when: test_case.aws_mode is defined
 
 - name: "A module that shadows yaml, for a PYTHONPATH planted in the shell: {{ test_case.name }}"
   ansible.builtin.copy:

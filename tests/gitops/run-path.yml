@@ -598,8 +598,9 @@
       RUN_PLAYBOOK: gitops
       RUN_ENV: "{{ test_out }}/mk/env.yml"
       RUN_STEP: render
-      RUN_EE_IMAGE: localhost/lsn-socle-ee:dev
-      RUN_EE_IMAGE_OVERRIDE: "yes"
+      # the pinned image: another one needs the two words typed on the command line of make (round 10, C1), which a direct run of the script has not
+      RUN_EE_IMAGE: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/../../ansible-navigator.yml') | regex_search('(?m)^ *image: *(\\S+)', '\\1'))[0] }}"
+      RUN_EE_IMAGE_OVERRIDE: ""
       OUTPUT_ROOT: "{{ test_out }}/mk/out"
       CACHE_ROOT: "{{ test_out }}/mk/cache"
       AWS_DIR: "{{ test_out }}/mk/aws"
@@ -1321,6 +1322,94 @@
       rc: 0
       called: true
       out_not: ["111111111111"]
+    - name: "an output root that starts with // is refused (round 10, B1)"
+      env:
+        OUTPUT_ROOT: "//etc"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT must be a plain absolute path"
+    - name: "the root written // is refused as secrets"
+      env:
+        SECRETS_DIR: "//"
+      rc: 2
+      called: false
+      msg: "SECRETS_DIR must be a plain absolute path"
+    - name: "a home written with // is refused as a cache root"
+      env:
+        CACHE_ROOT: "/{{ test_out }}/mk/home"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT must be a plain absolute path"
+    - name: "a path through /proc/self/root is judged by its real path"
+      env:
+        OUTPUT_ROOT: "/proc/self/root/etc"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT is a directory of the system"
+    - name: "a .. segment is refused, and the home is not changed first (round 10, B2, B3)"
+      home_mode: "0750"
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/new1/../../mk/home"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT must be a plain absolute path"
+    - name: "secrets reached through a link into .ssh are refused"
+      ssh_link: true
+      env:
+        SECRETS_DIR: "{{ test_out }}/mk/home/keys"
+      rc: 2
+      called: false
+      msg: "SECRETS_DIR is or is inside .ssh or .gnupg"
+    - name: "a home with a / at the end is refused (round 10, B8)"
+      env:
+        HOME: "{{ test_out }}/mk/home/"
+      rc: 2
+      called: false
+      msg: "HOME must be a plain absolute path"
+    - name: "modules in the working directory are not imported by the probes of Python (round 10, B4)"
+      tree: true
+      tree_cfg: false
+      tree_yaml: true
+      rc: 0
+      called: true
+    - name: "the working tree as the cache root is refused (round 10, B5)"
+      tree: true
+      tree_cfg: false
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/tree"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT is the working tree or inside it"
+    - name: "an AWS directory that everyone can write is refused"
+      aws_mode: "0777"
+      rc: 2
+      called: false
+      msg: "AWS_DIR can be written by the group or by everyone"
+    - name: "a directory of the system under /var is refused"
+      env:
+        OUTPUT_ROOT: "/var/log"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT is a directory of the system"
+    - name: "a last line of the checker without a line break is read (round 10, B6)"
+      env:
+        PYTHON: "{{ test_out }}/mk/pystub.sh"
+      py_answer: "FLAG --check"
+      rc: 0
+      called: true
+      argv_has: ["--check"]
+    - name: "an account answer on two lines is no account (round 10, B7)"
+      aws_stub: 0
+      aws_out: "An error occurred\\n111111111111\\n"
+      argv_env: ["PATH={{ test_out }}/mk/bin:/usr/local/bin:/usr/bin:/bin", "AWS_PROFILE=lab"]
+      rc: 2
+      called: false
+      msg: "answered no account"
+    - name: "a profile that starts with a dash is refused (round 10, B8)"
+      argv_env: ["AWS_PROFILE=--debug"]
+      rc: 2
+      called: false
+      msg: "AWS_PROFILE is empty or has a character that is not allowed"
     - name: "a checker that writes no file of extra variables stops the run (round 9, S3)"
       env:
         PYTHON: "{{ test_out }}/mk/pystub.sh"
@@ -1355,16 +1444,25 @@
       msg: "[.]gnupg"
     - name: "an image that is not the pinned one, without the confirmation"
       env:
+        RUN_EE_IMAGE: localhost/lsn-socle-ee:dev
         RUN_EE_IMAGE_OVERRIDE: ""
       rc: 2
       called: false
       msg: "not the image pinned"
     - name: "an image that is not the pinned one, with another word than yes"
       env:
+        RUN_EE_IMAGE: localhost/lsn-socle-ee:dev
         RUN_EE_IMAGE_OVERRIDE: "true"
       rc: 2
       called: false
       msg: "not the image pinned"
+    - name: "an image that is not the pinned one, with the word, but not typed on the command line of make (round 10, C1)"
+      env:
+        RUN_EE_IMAGE: localhost/lsn-socle-ee:dev
+        RUN_EE_IMAGE_OVERRIDE: "yes"
+      rc: 2
+      called: false
+      msg: "are typed on the command line of make run"
     - name: "the pinned image needs no confirmation"
       env:
         RUN_EE_IMAGE: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/../../ansible-navigator.yml') | regex_search('(?m)^ *image: *(\\S+)', '\\1'))[0] }}"

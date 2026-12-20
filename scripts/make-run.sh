@@ -27,6 +27,13 @@ PYTHON=${PYTHON:-python3}
 NAVIGATOR=${NAVIGATOR:-ansible-navigator}
 : "${HOME:?HOME is not set}"
 valid HOME '/[A-Za-z0-9._/-]{1,200}'
+# plain_path <name>: an absolute path written plainly: no //, no . or .. segment, no / at the end (round 10, B1-B3: //etc matched no pattern, <dir>/link/.. was
+# judged beside the link and used beyond it, ../ through a directory not there yet slipped past the first check)
+plain_path() {
+  eval "p=\${$1-}"
+  case $p in *//*|*/./*|*/../*|*/.|*/..|*/) fail "$1 must be a plain absolute path: no //, no . or .. segment, no / at the end" ;; esac
+}
+plain_path HOME
 
 # PATH: absolute directories only (an empty or relative entry means the current directory), on one line. The tools of this script and of the navigator are found there.
 # Judged by its length and by a count of the bytes that are not printable ASCII, not by a pattern: a bounded repetition of 4000 took minutes in some grep builds
@@ -44,7 +51,7 @@ PATH=$CLEAN_PATH; export PATH
 
 # The variables that the navigator is given (below) are validated here, in every mode, or they are not passed: it writes each one as a line of the file of environment
 # variables of podman, so a line break in a value would add a variable (lsn-security, round 8, MF-2). The profile and the regions are also what the AWS CLI reads.
-validif AWS_PROFILE '[A-Za-z0-9._@-]{1,100}'
+validif AWS_PROFILE '[A-Za-z0-9._@][A-Za-z0-9._@-]{0,99}'
 validif AWS_REGION '[a-z0-9-]{1,30}'
 validif AWS_DEFAULT_REGION '[a-z0-9-]{1,30}'
 validif LANG '[A-Za-z0-9._@-]{1,40}'
@@ -67,13 +74,32 @@ valid EE_IMAGE '[A-Za-z0-9][A-Za-z0-9._/:@-]{0,299}'
 # The image is pinned by digest in ansible-navigator.yml, and the guard of the collection is in it: another image is another collection (lsn-security, round 8, SF-3).
 # It runs only when the person says so, with the image printed.
 PINNED=$(sed -n 's/^ *image: *//p' ansible-navigator.yml | head -n 1)
+# typed_on_make <word>...: every word is an argument, as typed, of the nearest make above this script. MAKEFLAGS, GNUMAKEFLAGS and MAKEFILES of the
+# environment give make variables of origin "command line" that the Makefile cannot tell from typed ones (round 10, C1): the words are read where only the
+# person puts them. Linux /proc; when it cannot be read, or no make is found within six parents, the answer is no.
+typed_on_make() {
+  pid=$PPID; n=0; comm=
+  while [ "$n" -lt 6 ]; do
+    comm=$(cat "/proc/$pid/comm" 2>/dev/null) || return 1
+    case $comm in make|gmake) break ;; esac
+    pid=$(sed 's/^.*) //' "/proc/$pid/stat" 2>/dev/null | cut -d' ' -f2) || return 1
+    case $pid in ''|*[!0-9]*|0|1) return 1 ;; esac
+    n=$((n + 1))
+  done
+  case $comm in make|gmake) ;; *) return 1 ;; esac
+  args=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null) || return 1
+  for word in "$@"; do printf '%s\n' "$args" | grep -qxF -- "$word" || return 1; done
+}
 if [ "$EE_IMAGE" != "$PINNED" ]; then
   [ "${RUN_EE_IMAGE_OVERRIDE:-}" = yes ] || fail "EE_IMAGE is $EE_IMAGE, not the image pinned by digest in ansible-navigator.yml: another image is another collection, without the guard of this one. Confirm with LSN_SOCLE_EE_IMAGE_OVERRIDE=yes (for the image built from your tree: make run ... EE_IMAGE=localhost/lsn-socle-ee:dev LSN_SOCLE_EE_IMAGE_OVERRIDE=yes)."
+  typed_on_make "EE_IMAGE=$EE_IMAGE" "LSN_SOCLE_EE_IMAGE_OVERRIDE=yes" ||
+    fail "another image than the pinned one runs only when EE_IMAGE=$EE_IMAGE and LSN_SOCLE_EE_IMAGE_OVERRIDE=yes are typed on the command line of make run (not MAKEFLAGS, GNUMAKEFLAGS or MAKEFILES)"
   echo "warning: the run uses $EE_IMAGE, not the pinned image: the digest pin is not in force." >&2
 fi
 for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do
   eval "[ -n \"\${$name-}\" ]" || fail "$name is not set"
   valid "$name" '/[A-Za-z0-9._/-]{1,300}'
+  plain_path "$name"
 done
 EEV_SECRETS=
 [ -d "$SECRETS_DIR" ] && EEV_SECRETS=$SECRETS_DIR
@@ -95,18 +121,25 @@ case "$(stat -c %A "$HOME")" in ?????w????|????????w?) fail "HOME can be written
 # /etc read-write, SECRETS_DIR=/usr put the host's /usr over the image's). Checked on the text and on the real path of the directory, or of its nearest
 # existing parent when it is not there yet; before anything is created or changed, and again after (round 10, S8: a refused CACHE_ROOT=$HOME was made 0700
 # first, a refused OUTPUT_ROOT inside .ssh was created first).
-HOME_REAL=$(cd "$HOME" && pwd -P)
+HOME_REAL=$(realpath --canonicalize-existing -- "$HOME") || fail "HOME cannot be resolved"
+TREE_REAL=$(realpath --canonicalize-existing -- "$(pwd)") || fail "the working tree cannot be resolved"
 safe_mount() {
   eval "d=\$$1"
   case "$d/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac
   a=$d
   while [ ! -d "$a" ]; do a=$(dirname "$a"); done
-  r=$(cd "$a" && pwd -P) || fail "$1 cannot be entered"
+  r=$(realpath --canonicalize-existing -- "$a") || fail "$1 cannot be resolved"
   [ "$a" = "$d" ] || r=${r%/}/${d#"$a"/}
+  case "$r/" in "$TREE_REAL"/*) fail "$1 is the working tree or inside it: the tree would be mounted into the container" ;; esac
+  if [ -d "$d" ]; then  # a directory that exists is yours alone (round 10, B5: a 0777 AWS_DIR holds the profile that the run trusts)
+    [ "$(stat -L -c %u "$d")" = "$(id -u)" ] || fail "$1 is not yours: its owner is another user"
+    case "$(stat -L -c %A "$d")" in ?????w????|????????w?) fail "$1 can be written by the group or by everyone" ;; esac
+  fi
   case "$r/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac
   case "$r" in
     /|/etc|/etc/*|/usr|/usr/*|/bin|/bin/*|/sbin|/sbin/*|/lib|/lib/*|/lib64|/lib64/*|/boot|/boot/*|/dev|/dev/*|/proc|/proc/*|/sys|/sys/*|/run|/run/*|\
-    /var|/var/lib|/var/lib/*|/var/run|/var/run/*|/opt|/srv|/home|/root|/tmp|/var/tmp|/nix|/nix/*)
+    /var|/var/lib|/var/lib/*|/var/run|/var/run/*|/var/log|/var/log/*|/var/cache|/var/cache/*|/var/spool|/var/spool/*|/var/mail|/var/mail/*|\
+    /opt|/opt/*|/srv|/srv/*|/mnt|/mnt/*|/media|/media/*|/home|/root|/tmp|/var/tmp|/nix|/nix/*)
       fail "$1 is a directory of the system ($r): it would be mounted into the container" ;;
   esac
   case "$HOME_REAL/" in "${r%/}/"*) fail "$1 is your home directory or a directory above it: it would be mounted whole into the container" ;; esac
@@ -129,7 +162,8 @@ trap 'exit 130' INT TERM HUP
 NO_USER_BASE="$RUN_DIR/no-user-base"
 mkdir -m 700 "$NO_USER_BASE"
 # every start of Python here, the probes too, has the empty user base: none reads the user site of HOME
-if env -i "HOME=$HOME" "PATH=$PATH" "PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" -E -s -c 'import yaml' 2>/dev/null; then
+# -I for this probe (round 10, B4: with -c the current directory comes first on the import path, and a yaml.py there ran); -I is -E -s and more
+if env -i "HOME=$HOME" "PATH=$PATH" "PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" -I -c 'import yaml' 2>/dev/null; then
   PYFLAGS="-E -s"
 else
   PYFLAGS="-E"
@@ -146,7 +180,7 @@ VARS_JSON="$RUN_DIR/vars.json"
 # What the checker prints is a protocol, read strictly (round 8, MF-1): a line is exactly `FLAG --check`, `FLAG --diff` or `KUBECONFIG <absolute path>`, at most one
 # KUBECONFIG, and anything else stops the run (a line break in a path would otherwise add a flag).
 FLAGS=; KUBECONFIG_ABS=
-while IFS= read -r line; do
+while IFS= read -r line || [ -n "$line" ]; do  # a last line without a line break is read too (round 10, B6)
   case $line in
     'FLAG --check'|'FLAG --diff') FLAGS="$FLAGS ${line#FLAG }" ;;
     'KUBECONFIG /'*)
@@ -178,6 +212,8 @@ elif [ -z "$CHECK_MODE" ]; then
     echo "For an SSO profile, run first: AWS_CONFIG_FILE=$AWS_DIR/config aws sso login --profile $AWS_PROFILE" >&2
     exit 2
   }
+  case $acct in *'
+'*) fail "the AWS profile $AWS_PROFILE answered no account" ;; esac  # judged as one line (round 10, B7)
   printf '%s\n' "$acct" | LC_ALL=C grep -Eq '^[0-9]{12}$' || fail "the AWS profile $AWS_PROFILE answered no account"
   echo "AWS profile $AWS_PROFILE: credentials valid"
 fi
