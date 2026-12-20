@@ -634,7 +634,7 @@
       args: []
       rc: 1
       called: true
-      says: "(?s)REFUSED [(]region eu-north-1, profile lab, kept: none[)].*instance: cluster labsno-<xxxxx> [(]running[)]"
+      says: "(?s)REFUSED [(]region eu-north-1, profile lab, kept: none[)].*instance: cluster labsno-[.][.][.] [(]running[)]"
       json:
         ec2-describe-instances:
           Reservations:
@@ -643,7 +643,7 @@
     - name: "a cluster whose name only starts like the kept one counts"
       rc: 1
       called: true
-      says: "instance: cluster labsno-b-<xxxxx>"
+      says: "instance: cluster labsno-[.][.][.]"
       json:
         ec2-describe-instances:
           Reservations:
@@ -652,7 +652,7 @@
     - name: "a cluster of another name counts, and a hyphenated name is masked"
       rc: 1
       called: true
-      says: "vpc: cluster my-other-test-<xxxxx> [(]available[)]"
+      says: "vpc: cluster my-[.][.][.] [(]available[)]"
       says_not: ["qwxyz"]
       json:
         ec2-describe-vpcs:
@@ -660,7 +660,7 @@
     - name: "a resource with the tag of this repository counts"
       rc: 1
       called: true
-      says: "nat-gateway: lsn-socle compact [(]available[)]"
+      says: "nat-gateway: a resource with the lsn-socle tag [(]available[)]"
       json:
         ec2-describe-nat-gateways:
           NatGateways: [{NatGatewayId: "nat-00000000000000000", State: available, Tags: [{Key: lsn-socle, Value: compact}]}]
@@ -684,7 +684,7 @@
     - name: "a load balancer found by its tags, whatever its name"
       rc: 1
       called: true
-      says: "load-balancer: cluster other-<xxxxx> [(]active[)]"
+      says: "load-balancer: cluster other-[.][.][.] [(]active[)]"
       says_not: ["111111111111", "arn:"]
       json:
         elbv2-describe-load-balancers:
@@ -699,7 +699,7 @@
     - name: "a classic load balancer found by its tags"
       rc: 1
       called: true
-      says: "classic-load-balancer: cluster other-<xxxxx>"
+      says: "classic-load-balancer: cluster other-[.][.][.]"
       json:
         elb-describe-load-balancers:
           LoadBalancerDescriptions: [{LoadBalancerName: "a0000000000000000000000000000000"}]
@@ -717,7 +717,7 @@
     - name: "an Elastic IP and a NAT gateway of a cluster"
       rc: 1
       called: true
-      says: "(?s)REFUSED [(][^)]*[)]: 2 resource.*elastic-ip: cluster other-<xxxxx>.*nat-gateway: cluster other-<xxxxx>"
+      says: "(?s)REFUSED [(][^)]*[)]: 2 resource.*elastic-ip: cluster other-[.][.][.].*nat-gateway: cluster other-[.][.][.]"
       says_not: ["203.0.113"]
       json:
         ec2-describe-addresses:
@@ -771,7 +771,7 @@
     - name: "a state of an unforeseen type judges nothing, without a traceback"
       rc: 2
       called: true
-      says: "a shape that the check does not know"
+      says: "an instance has no state"
       says_not: ["Traceback", "PASS"]
       raw: {ec2-describe-instances: '{"Reservations": [{"Instances": [{"State": "running"}]}]}'}
     - name: "tags of an unforeseen shape judge nothing"
@@ -799,7 +799,7 @@
       cwd_plant: true
       rc: 1
       called: true
-      says: "instance: cluster lsnsocle-t1-<xxxxx> [(]running[)]"
+      says: "instance: cluster lsnsocle-[.][.][.] [(]running[)]"
       json:
         ec2-describe-instances:
           Reservations:
@@ -808,7 +808,7 @@
     - name: "a hyphenated name of this repository with a longer suffix is masked by position, and its key is preferred"
       rc: 1
       called: true
-      says: "vpc: cluster lsnsocle-my-lab-<xxxxx> [(]available[)]"
+      says: "vpc: cluster lsnsocle-[.][.][.] [(]available[)]"
       says_not: ["x7k2pq", "cluster other-"]
       json:
         ec2-describe-vpcs:
@@ -820,11 +820,184 @@
     - name: "the Name of a resource counted by its cluster key is not printed"
       rc: 1
       called: true
-      says: "elastic-ip: cluster other-<xxxxx> [(]unassociated[)]"
+      says: "elastic-ip: cluster other-[.][.][.] [(]unassociated[)]"
       says_not: ["10.1.2.3", "eip"]
       json:
         ec2-describe-addresses:
           Addresses: [{PublicIp: "203.0.113.9", Tags: [{Key: Name, Value: "eip 10.1.2.3"}, {Key: "kubernetes.io/cluster/other-qwxyz", Value: owned}]}]
+    - name: "a reservation without its list of instances judges nothing (round 10, P1)"
+      rc: 2
+      called: true
+      says: "a reservation holds instances that are not a list"
+      says_not: ["PASS"]
+      raw: {ec2-describe-instances: '{"Reservations": [{"Groups": []}]}'}
+    - name: "a region with a line break is refused (round 10, P2)"
+      rc: 2
+      args: ["--keep-cluster", "labsno", "PASS (all good)\neu-north-1"]
+      says: "the region is not a region name"
+      says_not: ["PASS (all good)"]
+    - {name: "a cluster to keep with a line break is refused", rc: 2, args: ["--keep-cluster", "x\nlabsno"], says: "not a cluster name"}
+    - {name: "a profile with a line break is refused, and not printed", rc: 2, profile: "x\nlab", says: "AWS_PROFILE has a character", says_not: ["x\nlab"]}
+    - name: "a cluster whose whole id is the name to keep is another cluster (round 10, P3)"
+      args: ["--keep-cluster", "a-bcdef"]
+      rc: 1
+      called: true
+      says: "instance: cluster a-[.][.][.] [(]running[)]"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: "kubernetes.io/cluster/a-bcdef", Value: owned}]}
+    - name: "a free text in the tag of this repository and an IPv6 address are not printed (round 10, P4)"
+      rc: 1
+      called: true
+      says: "(?s)elastic-ip: a resource with the lsn-socle tag.*elastic-ip: cluster <masked>"
+      says_not: ["fe80", "\u0000"]
+      raw:
+        ec2-describe-addresses: >-
+          {"Addresses": [{"Tags": [{"Key": "lsn-socle", "Value": "x\u0000y"}]},
+          {"Tags": [{"Key": "kubernetes.io/cluster/fe80::1-abcde", "Value": "o"}]}]}
+    - name: "the marks of EKS, of the in-tree cloud provider and of Cluster API count, the kept name excepted (round 10, P5)"
+      rc: 1
+      called: true
+      says: "(?s)instance: cluster my-[.][.][.] .*vpc: cluster capa-[.][.][.] "
+      says_not: ["cluster labsno-"]
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: "eks:cluster-name", Value: "my-eks"}]}
+                - {InstanceId: "i-00000000000000001", State: {Name: running}, Tags: [{Key: "KubernetesCluster", Value: "labsno"}]}
+        ec2-describe-vpcs:
+          Vpcs:
+            - VpcId: "vpc-00000000000000000"
+              IsDefault: true
+              State: available
+              Tags: [{Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/capa-one", Value: owned}]
+    - name: "a line break in AWS_CONFIG_FILE runs nothing and is refused (round 10, A1a)"
+      rc: 2
+      env: ["AWS_CONFIG_FILE={{ test_out }}/pre/answers\n{{ test_out }}/pre/bin/aws"]
+      says: "AWS_CONFIG_FILE is not the absolute path of a file"
+      says_not: ["PASS"]
+    - name: "a line break in AWS_SHARED_CREDENTIALS_FILE is refused"
+      rc: 2
+      env: ["AWS_SHARED_CREDENTIALS_FILE=/etc/hostname\n/etc/hostname"]
+      says: "AWS_SHARED_CREDENTIALS_FILE is not the absolute path of a file"
+    - name: "a dry run with a hostile region runs nothing (round 10, A1b)"
+      rc: 2
+      profile: ""
+      args: ["--dry-run", "eu-north-1\n1e touch {{ test_out }}/pre/marker"]
+      says: "the region is not a region name"
+    - name: "two installs of the kept name refuse: an earlier one is left (round 10, A2)"
+      rc: 1
+      called: true
+      says: "2 installs of the kept cluster: an earlier one is left"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: "kubernetes.io/cluster/labsno-aaaaa", Value: owned}]}
+                - {InstanceId: "i-00000000000000001", State: {Name: running}, Tags: [{Key: "kubernetes.io/cluster/labsno-bbbbb", Value: owned}]}
+    - name: "the kept name is a cluster name: <name>-<5 characters> is its install, and only one install is spared"
+      args: ["--keep-cluster", "labsno-abcde"]
+      rc: 0
+      called: true
+      says: "PASS [(]region eu-north-1, profile lab, kept: cluster labsno-abcde[)]"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: "kubernetes.io/cluster/labsno-abcde-fghij", Value: owned}]}
+    - name: "a relative PATH runs no python3 or aws of the current directory (round 10, A3)"
+      cwd_plant: true
+      path_prefix: ".:"
+      rc: 1
+      called: true
+      says: "instance: cluster other-[.][.][.]"
+      says_not: ["forged"]
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: "kubernetes.io/cluster/other-qwxyz", Value: owned}]}
+    - name: "tags under a lowercase key judge nothing (round 10, A4)"
+      rc: 2
+      called: true
+      says: "tags under another key than Tags"
+      raw:
+        ec2-describe-instances: >-
+          {"Reservations": [{"Instances": [{"State": {"Name": "running"}, "tags": [{"Key": "kubernetes.io/cluster/x-abcde"}]}]}]}
+    - name: "tags under TagSet beside an empty Tags judge nothing"
+      rc: 2
+      called: true
+      says: "tags under another key than Tags"
+      raw:
+        ec2-describe-addresses: >-
+          {"Addresses": [{"Tags": [], "TagSet": [{"Key": "kubernetes.io/cluster/x-abcde", "Value": "o"}]}]}
+    - name: "a second description of one load balancer judges nothing"
+      rc: 2
+      called: true
+      says: "described twice"
+      json:
+        elbv2-describe-load-balancers:
+          LoadBalancers: [{LoadBalancerArn: "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/net/x/y", State: {Code: active}}]
+        elbv2-describe-tags:
+          TagDescriptions:
+            - ResourceArn: "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/net/x/y"
+              Tags: [{Key: "kubernetes.io/cluster/x-abcde", Value: o}]
+            - {ResourceArn: "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/net/x/y", Tags: []}
+    - {name: "a nextToken judges nothing", rc: 2, called: true, says: "answered one page only", raw: {ec2-describe-vpcs: '{"Vpcs": [], "nextToken": "x"}'}}
+    - name: "a Marker judges nothing"
+      rc: 2
+      called: true
+      says: "answered one page only"
+      raw: {elb-describe-load-balancers: '{"LoadBalancerDescriptions": [], "Marker": "x"}'}
+    - name: "a classic load balancer whose name is a list judges nothing"
+      rc: 2
+      called: true
+      says: "no name of the allowed form"
+      raw: {elb-describe-load-balancers: '{"LoadBalancerDescriptions": [{"LoadBalancerName": ["x"]}]}'}
+    - name: "an ARN that starts like an option judges nothing (round 10, A7)"
+      rc: 2
+      called: true
+      says: "has no ARN"
+      raw: {elbv2-describe-load-balancers: '{"LoadBalancers": [{"LoadBalancerArn": "--debug"}]}'}
+    - name: "a cluster being destroyed still counts, and tag keys are compared without case or blanks (round 10, A5)"
+      rc: 1
+      called: true
+      says: "(?s)instance: cluster x-[.][.][.] [(]shutting-down[)].*nat-gateway: cluster y-[.][.][.] [(]deleting[)]"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: shutting-down}, Tags: [{Key: " Kubernetes.io/Cluster/x-abcde ", Value: owned}]}
+        ec2-describe-nat-gateways:
+          NatGateways: [{State: deleting, Tags: [{Key: "kubernetes.io/cluster/y-abcde", Value: owned}]}]
+    - name: "the marks of eksctl and of ROSA count"
+      rc: 1
+      called: true
+      says: "(?s)instance: cluster eks-[.][.][.] .*instance: a ROSA cluster"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: running}, Tags: [{Key: "alpha.eksctl.io/cluster-name", Value: "eks-one"}]}
+                - {InstanceId: "i-00000000000000001", State: {Name: running}, Tags: [{Key: "red-hat-clustertype", Value: "rosa"}]}
+    - name: "no tag value, suffix or address is printed, and an unknown state is a mark (round 10, A6)"
+      rc: 1
+      called: true
+      says: "(?s)instance: a resource with the lsn-socle tag [(][?][)].*elastic-ip: cluster <masked>.*vpc: cluster demo-[.][.][.]"
+      says_not: ["10-0-12", "x7k2p", "planted-state", "k8s1234"]
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - {InstanceId: "i-00000000000000000", State: {Name: planted-state}, Tags: [{Key: lsn-socle, Value: "ip-10-0-12-34"}]}
+        ec2-describe-vpcs:
+          Vpcs: [{VpcId: "vpc-00000000000000000", IsDefault: false, State: available, Tags: [{Key: "kubernetes.io/cluster/demo-x7k2p-extra", Value: owned}]}]
+        ec2-describe-addresses:
+          Addresses: [{PublicIp: "203.0.113.9", Tags: [{Key: "kubernetes.io/cluster/k8s1234-abcde", Value: owned}]}]
+    - {name: "a profile that starts with a dash is refused (round 10, B8)", rc: 2, profile: "--debug", says: "starts with -"}
     - {name: "no profile judges nothing", rc: 2, profile: "", says: "AWS_PROFILE is required", says_not: ["PASS"]}
     - {name: "a call that fails judges nothing", rc: 2, called: true, aws_fails: true, says: "Nothing was judged", says_not: ["PASS"]}
     - {name: "a region that is not a region", rc: 2, args: ["eu-north-1; id"], says: "not a region name"}
@@ -855,7 +1028,10 @@
       - test_pre_called | length == 8
       - test_pre_called | map('last') | reject('match', '^describe-') | list | length == 0
       - test_pre_script | regex_findall('argv = [[]aws, ') | length == 1
-      - test_pre_script is search('exec env -i HOME=')
+      - test_pre_script is search('(?m)^set -- env -i "HOME=[$]HOME" "PATH=[$]CLEAN_PATH" LC_ALL=C$')
+      - test_pre_script is search('(?m)^exec "[$]@" "[$]PY" -I -c ')
+      # the calls the dry run lists are the calls made (round 10, C4)
+      - test_pre_decl[0].split("'")[1].split('|') | sort == test_pre_called | map('join', ' ') | sort
       - test_pre_script is not search('(create|delete|modify|release|terminate|run|put)-[a-z]')
     fail_msg: "{{ test_pre_called | to_json }}"
     quiet: true

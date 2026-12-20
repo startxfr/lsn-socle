@@ -1,18 +1,26 @@
 #!/bin/sh
 # First step of a cluster run: no other cluster may exist in the region (user condition of 2026-12-19). A person runs it, with the AWS profile of the lab: it
-# only READS (describe-* calls of EC2, ELBv2 and ELB), it creates, changes and deletes nothing, and no agent runs it (ADR-0004).
+# only READS (describe-* calls of EC2, ELBv2 and ELB), it creates, changes and deletes nothing, and no agent runs it (ADR-0004). Run it as is, not in a pipe:
+# a pipe hides its exit code.
 #
-# What counts as another cluster (exit 1): any instance, Elastic IP, NAT gateway, VPC or load balancer that carries a tag key kubernetes.io/cluster/<id> (any
-# OpenShift or Kubernetes cluster), the tag key lsn-socle (what this repository creates), or a Name that starts with lsnsocle-; and any VPC that is not the
-# default VPC of the region. The only exception is the cluster named by --keep-cluster, matched by its exact name: its resources carry
-# kubernetes.io/cluster/<name>-<5 characters> or lsn-socle=<name>, and nothing else is spared (a cluster named <name>-b counts). Without --keep-cluster, every
-# cluster counts. A resource without those tags (a reserved Elastic IP, an instance outside a cluster) is not a cluster and is not counted.
+# What counts as another cluster (exit 1): any instance, Elastic IP, NAT gateway, VPC or load balancer that carries a mark of a cluster: a tag key
+# kubernetes.io/cluster/<id> (OpenShift, Kubernetes), eks:cluster-name, alpha.eksctl.io/cluster-name, KubernetesCluster,
+# sigs.k8s.io/cluster-api-provider-aws/cluster/<name>, red-hat-clustertype or api.openshift.com/name (ROSA), the tag key lsn-socle (what this repository
+# creates), or a Name that starts with lsnsocle-; and any VPC that is not the default VPC of the region. Tag keys are compared without case and blanks.
+# A resource that is being destroyed still counts (an instance shutting down, a NAT gateway deleting or failed): only terminated and deleted ones are gone.
+# The only exception is the cluster named by --keep-cluster, which takes the NAME of the cluster (socle_cluster_name), not its infrastructure id: the ids
+# <name>-<5 characters> of the installer, and the marks whose value is exactly <name>.
+# When resources of more than one id <name>-<5 characters> exist (a leftover of an earlier install of the same name), the check refuses. Without
+# --keep-cluster, every cluster counts. A resource with none of these marks (a reserved Elastic IP, an instance outside a cluster) is not counted.
+# Not seen: a cluster with none of these marks in the default VPC, and an EKS control plane without nodes there. Not checked: that the profile is the
+# account the run creates in (the run itself checks it).
 #
-# It fails closed (exit 2, nothing judged): no AWS_PROFILE, an answer that is not the expected JSON, a truncated answer (NextToken or NextMarker), a failed call,
-# any error. aws runs with an empty environment (HOME, PATH and LC_ALL=C only) and with --profile and --region: an AWS_ENDPOINT_URL, AWS_REGION or credential
-# variable of the shell is not used, and credentials or an endpoint set in the shell are refused (AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE, the files
-# of the profile, are passed on). The output never holds a Name tag: a resource is named by
-# its cluster key with the last segment (the installer suffix) masked, in [a-z0-9-], with numbers of 3 digits or more, addresses and identifiers masked.
+# It fails closed (exit 2, nothing judged): no AWS_PROFILE, a value with a line break or another character than allowed, an answer that is not the expected
+# JSON, an item without the keys the judgement needs, tags under another key, a second description of one load balancer, a truncated answer (any key
+# with next or marker in its name), a failed call, more than 15 minutes in all, any error. aws and python are found on the absolute entries of PATH only;
+# aws runs with an empty environment (HOME, PATH, LC_ALL=C, and the profile files AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE when given) and with
+# --profile and --region; credentials, an endpoint or a CA bundle set in the shell are refused. The output never holds a tag value: a resource is named by
+# a fixed word or by the first segment of its cluster id or name, and a state by a known word.
 #
 # usage: AWS_PROFILE=<profile> sh scripts/no-other-cluster.sh [--keep-cluster <name>] [region]     (default region: eu-north-1)
 #        sh scripts/no-other-cluster.sh --dry-run [--keep-cluster <name>] [region]               (prints the calls, runs none)
@@ -22,7 +30,12 @@ set -eu
 umask 077
 
 fail() { echo "no-other-cluster: $*" >&2; exit 2; }
-matches() { printf '%s\n' "$1" | LC_ALL=C grep -Eq "$2"; }
+# matches <value> <pattern>: the whole value, not empty, on one line, in the C locale (grep judges line by line: a second line would pass; round 10, A1)
+matches() {
+  case $1 in ''|*'
+'*) return 1 ;; esac
+  printf '%s\n' "$1" | LC_ALL=C grep -Eq "$2"
+}
 
 DRY=
 KEEP=
@@ -43,40 +56,56 @@ matches "$REGION" '^[a-z]{2}-[a-z]+-[0-9]$' || fail "the region is not a region 
 
 CALLS='ec2 describe-instances|ec2 describe-addresses|ec2 describe-vpcs|ec2 describe-nat-gateways|elbv2 describe-load-balancers|elbv2 describe-tags|elb describe-load-balancers|elb describe-tags'
 if [ -n "$DRY" ]; then
-  echo "dry run: nothing is called. A real run reads, in $REGION, with --profile <AWS_PROFILE> and an empty environment:"
-  printf '%s\n' "$CALLS" | tr '|' '\n' | sed 's/^/  aws --profile <profile> --region '"$REGION"' --output json /; s/describe-tags$/describe-tags (the load balancers found, 20 at a time)/'
-  echo "and keeps: ${KEEP:-no cluster (every cluster counts)}"
+  # the values are printed by printf, never pasted into a program (round 10, A1b: the region went into a sed script)
+  printf 'dry run: nothing is called. A real run reads, in %s, with --profile <AWS_PROFILE> and an empty environment:\n' "$REGION"
+  old_ifs=$IFS; IFS='|'
+  for call in $CALLS; do printf '  aws --profile <profile> --region %s --output json %s\n' "$REGION" "$call"; done
+  IFS=$old_ifs
+  printf '(describe-tags with the load balancers found, 20 at a time)\nand keeps: %s\n' "${KEEP:-no cluster (every cluster counts)}"
   exit 0
 fi
 [ -n "${AWS_PROFILE:-}" ] || fail "AWS_PROFILE is required: the check reads one named profile, never the variables of the shell"
+matches "$AWS_PROFILE" '^[A-Za-z0-9._@][A-Za-z0-9._@-]{0,99}$' || fail "AWS_PROFILE has a character that is not allowed, or starts with -"
 # credentials or an endpoint in the shell would be another account or another API than the profile says: refused, not only left out (round 10)
 for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_ENDPOINT_URL AWS_ENDPOINT_URL_EC2 AWS_ENDPOINT_URL_ELASTIC_LOAD_BALANCING \
             AWS_ENDPOINT_URL_ELASTIC_LOAD_BALANCING_V2 AWS_CA_BUNDLE; do
   eval "[ -z \"\${$name:-}\" ]" || fail "$name is set in the shell: unset it, the check reads the profile $AWS_PROFILE of your AWS files only"
 done
-matches "$AWS_PROFILE" '^[A-Za-z0-9._@-]{1,100}$' || fail "AWS_PROFILE has a character that is not allowed"
-case "${HOME:-}" in /*) ;; *) fail "HOME is not an absolute path" ;; esac
-# the AWS files that hold the profile (the lab ones, ADR-0006), when the shell names them: absolute paths to existing files, passed on
-FILES=
+matches "${HOME:-}" '^/[A-Za-z0-9._/-]{0,300}$' || fail "HOME is not an absolute path of allowed characters"
+# PATH: its absolute entries only, on which aws and python are looked up (round 10, A3: a ./python3 of the current directory was run)
+[ "${#PATH}" -le 4000 ] && [ "$(printf '%s' "$PATH" | LC_ALL=C tr -d ' -~' | wc -c)" -eq 0 ] || fail "PATH is too long or has a character that is not allowed"
+CLEAN_PATH=; old_ifs=$IFS; IFS=:; set -f
+for dir in $PATH; do
+  case $dir in /*) CLEAN_PATH=${CLEAN_PATH:+$CLEAN_PATH:}$dir ;; esac
+done
+IFS=$old_ifs; set +f
+[ -n "$CLEAN_PATH" ] || fail "PATH holds no absolute directory"
+PATH=$CLEAN_PATH; export PATH
+AWS=$(command -v aws) || fail "the aws command is not found"
+PY=$(command -v python3 || command -v python) || fail "python3 is not found (it reads the answers of aws)"
+case "$AWS" in /*) [ -f "$AWS" ] && [ -x "$AWS" ] || fail "the aws command is not a file" ;; *) fail "the aws command is not a file" ;; esac
+case "$PY" in /*) [ -f "$PY" ] && [ -x "$PY" ] || fail "python3 is not a file" ;; *) fail "python3 is not a file" ;; esac
+# the command, word by word: no value is split or read as a command (round 10, A1a: a line break in AWS_CONFIG_FILE ran a program)
+set -- env -i "HOME=$HOME" "PATH=$CLEAN_PATH" LC_ALL=C
 for name in AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE; do
   eval "value=\${$name:-}"
   [ -n "$value" ] || continue
   matches "$value" '^/[A-Za-z0-9._/-]{1,300}$' && [ -f "$value" ] || fail "$name is not the absolute path of a file"
-  FILES="$FILES $name=$value"
+  set -- "$@" "$name=$value"
 done
-AWS=$(command -v aws) || fail "the aws command is not found"
-case "$AWS" in /*) ;; *) fail "the aws command is not a file" ;; esac
-PY=$(command -v python3 || command -v python) || fail "python3 is not found (it reads the answers of aws)"
-# the PATH of aws itself (a pip install of aws v1 needs python on it): the absolute entries of the caller's, one line
-CLEAN_PATH=$(printf '%s' "$PATH" | tr ':' '\n' | LC_ALL=C grep -E '^/[A-Za-z0-9._/+-]*$' | tr '\n' ':' | sed 's/:$//')
 
-# shellcheck disable=SC2086 # FILES holds NAME=/path words without blanks (validated above)
-exec env -i HOME="$HOME" PATH="$CLEAN_PATH" LC_ALL=C $FILES "$PY" -I -c '
-import json, re, subprocess, sys
+exec "$@" "$PY" -I -c '
+import json, os, re, subprocess, sys, time
 
 aws, region, profile, keep = sys.argv[1:5]
 ENV = {"HOME": sys.argv[5], "PATH": sys.argv[6], "LC_ALL": "C"}
-ENV.update({k: v for k, v in __import__("os").environ.items() if k in ("AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE")})
+ENV.update({k: v for k, v in os.environ.items() if k in ("AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE")})
+DEADLINE = time.monotonic() + 900
+STATES = {"pending", "running", "stopping", "stopped", "shutting-down", "available", "deleting", "failed", "active", "provisioning",
+          "active_impaired"}
+NAME_KEYS = ("eks:cluster-name", "alpha.eksctl.io/cluster-name", "kubernetescluster", "api.openshift.com/name")
+CAPA = "sigs.k8s.io/cluster-api-provider-aws/cluster/"
+KUBE = "kubernetes.io/cluster/"
 
 
 def cannot(text):
@@ -85,11 +114,14 @@ def cannot(text):
 
 
 def call(service, command, key, extra=()):
+    left = DEADLINE - time.monotonic()
+    if left <= 0:
+        cannot("the calls took more than 15 minutes.")
     argv = [aws, "--profile", profile, "--region", region, "--output", "json", service, command, *extra]
     try:
-        done = subprocess.run(argv, env=ENV, capture_output=True, timeout=300, check=False)
+        done = subprocess.run(argv, env=ENV, capture_output=True, timeout=min(300, left), check=False)
     except (OSError, subprocess.TimeoutExpired):
-        cannot(f"aws {service} {command} did not run.")
+        cannot(f"aws {service} {command} did not run or did not end.")
     if done.returncode != 0:
         cannot(f"aws {service} {command} failed: no profile, no right to read, or no network.")
     try:
@@ -98,55 +130,63 @@ def call(service, command, key, extra=()):
         cannot(f"aws {service} {command} did not answer JSON.")
     if not isinstance(answer, dict) or not isinstance(answer.get(key), list):
         cannot(f"aws {service} {command} did not answer a list {key}.")
-    if "NextToken" in answer or "NextMarker" in answer:
+    if any(re.search("next|marker", str(k), re.I) for k in answer):
         cannot(f"aws {service} {command} answered one page only.")
-    for item in answer[key]:
-        if not isinstance(item, dict):
-            cannot(f"aws {service} {command} answered an item that is not an object.")
+    if not all(isinstance(item, dict) for item in answer[key]):
+        cannot(f"aws {service} {command} answered an item that is not an object.")
     return answer[key]
 
 
-def tagmap(item):
-    tags = item.get("Tags", item.get("TagSet", []))
+def tags_of(item):
+    """The tags of an item, keys without case and blanks; only under Tags (absent means none)."""
+    other = [k for k in item if str(k).strip().lower() in ("tags", "tagset", "tag") and k != "Tags"]
+    if other:
+        cannot("a resource has tags under another key than Tags.")
+    tags = item.get("Tags", [])
     if tags is None:
         tags = []
     if not isinstance(tags, list) or not all(isinstance(t, dict) and isinstance(t.get("Key"), str) for t in tags):
         cannot("a resource has tags that are not a list of keys.")
-    return {t["Key"]: t.get("Value") if isinstance(t.get("Value"), str) else "" for t in tags}
+    return [(t["Key"].strip().lower(), t["Value"] if isinstance(t.get("Value"), str) else "") for t in tags]
 
 
-def safe(text):
-    text = re.sub(r"[0-9]{1,3}(?:[.][0-9]{1,3}){3}", "\0ip\0", str(text).lower())
-    text = re.sub(r"[^a-z0-9\0-]", "_", text)
-    text = re.sub(r"[0-9a-f]{8,}", "<id>", text)
-    text = re.sub(r"[0-9]{3,}", "<n>", text)
-    return text.replace("\0ip\0", "<ip>")[:60] or "-"
+def first_segment(text):
+    # only a word that looks like the start of a cluster name; anything else (an address, an id, a number) is masked
+    head = str(text).lower().split("-")[0]
+    if re.fullmatch(r"[a-z][a-z0-9]{0,19}", head) and not re.search(r"[0-9]{3,}", head):
+        return head + "-..."
+    return "<masked>"
 
 
-def cluster_label(cluster_id):
-    # the last segment is the random suffix of the installer, whatever its length: masked by position
-    head = cluster_id.rsplit("-", 1)[0] if "-" in cluster_id else ""
-    return "cluster " + (safe(head) + "-<xxxxx>" if head else "<xxxxx>")
+def state(value):
+    return value if value in STATES else "?"
 
 
-def kept(cluster_id):
-    return bool(keep) and (cluster_id == keep or re.fullmatch(re.escape(keep) + r"-[a-z0-9]{5}", cluster_id) is not None)
+kept_ids = set()
+
+
+def kept_id(cluster_id):
+    return bool(keep) and re.fullmatch(re.escape(keep) + r"-[a-z0-9]{5}", cluster_id) is not None
 
 
 def judge(tags, vpc_default=None):
-    """None when the resource is not another cluster, else a label."""
-    ids = [k[len("kubernetes.io/cluster/"):] for k in tags if k.startswith("kubernetes.io/cluster/")]
-    owner = tags.get("lsn-socle")
-    name = tags.get("Name", "")
-    mine = [i for i in ids if kept(i)] + ([owner] if owner is not None and keep and owner == keep else [])
-    other = [i for i in ids if not kept(i)]
-    # a Name tag is never printed (round 10, N7: a free-text Name holds suffixes, addresses, anything): the label comes from a cluster key, preferably one of
-    # this repository, or from the lsn-socle tag
+    """None when the resource is not another cluster, else a label made of fixed words."""
+    ids = [k[len(KUBE):] for k, _v in tags if k.startswith(KUBE)]
+    names = [v.strip().lower() for k, v in tags if k in NAME_KEYS] + [k[len(CAPA):] for k, _v in tags if k.startswith(CAPA)]
+    rosa = any(k == "red-hat-clustertype" for k, _v in tags)
+    owners = [v.strip().lower() for k, v in tags if k == "lsn-socle"]
+    named = [v for k, v in tags if k == "name"]
+    kept_here = [i for i in ids if kept_id(i)]
+    kept_ids.update(kept_here)
+    mine = bool(kept_here) or any(keep and n == keep for n in names + owners)
+    other = [i for i in ids if not kept_id(i)] + [n for n in names if not (keep and n == keep)]
     if other:
-        return cluster_label(sorted(other, key=lambda i: not i.startswith("lsnsocle-"))[0])
-    if owner is not None and not (keep and owner == keep):
-        return "lsn-socle " + safe(owner)
-    if name.startswith("lsnsocle-") and not mine:
+        return "cluster " + first_segment(sorted(other, key=lambda i: not i.startswith("lsnsocle-"))[0])
+    if rosa and not mine:
+        return "a ROSA cluster"
+    if any(not (keep and o == keep) for o in owners):
+        return "a resource with the lsn-socle tag"
+    if any(n.startswith("lsnsocle-") for n in named) and not mine:
         return "a Name lsnsocle-..."
     if vpc_default is False and not mine:
         return "not the default VPC"
@@ -156,60 +196,69 @@ def judge(tags, vpc_default=None):
 found = []
 try:
     for reservation in call("ec2", "describe-instances", "Reservations"):
-        instances = reservation.get("Instances", [])
+        instances = reservation.get("Instances")
         if not isinstance(instances, list) or not all(isinstance(i, dict) for i in instances):
             cannot("a reservation holds instances that are not a list.")
         for instance in instances:
-            state = (instance.get("State") or {}).get("Name", "?")
-            if state in ("terminated", "shutting-down"):
+            current = instance.get("State")
+            if not isinstance(current, dict) or not isinstance(current.get("Name"), str):
+                cannot("an instance has no state.")
+            if current["Name"] == "terminated":
                 continue
-            label = judge(tagmap(instance))
+            label = judge(tags_of(instance))
             if label:
-                found.append(("instance", label, safe(state)))
+                found.append(("instance", label, state(current["Name"])))
     for address in call("ec2", "describe-addresses", "Addresses"):
-        label = judge(tagmap(address))
+        label = judge(tags_of(address))
         if label:
             found.append(("elastic-ip", label, "associated" if address.get("AssociationId") else "unassociated"))
     for vpc in call("ec2", "describe-vpcs", "Vpcs"):
-        label = judge(tagmap(vpc), vpc_default=vpc.get("IsDefault") is True)
+        if not isinstance(vpc.get("IsDefault"), bool) or not isinstance(vpc.get("State"), str):
+            cannot("a VPC has no IsDefault or no State.")
+        label = judge(tags_of(vpc), vpc_default=vpc["IsDefault"])
         if label:
-            found.append(("vpc", label, safe(vpc.get("State", "?"))))
+            found.append(("vpc", label, state(vpc["State"])))
     for nat in call("ec2", "describe-nat-gateways", "NatGateways"):
-        if nat.get("State") in ("deleted", "deleting", "failed"):
+        if not isinstance(nat.get("State"), str):
+            cannot("a NAT gateway has no State.")
+        if nat["State"] == "deleted":
             continue
-        label = judge(tagmap(nat))
+        label = judge(tags_of(nat))
         if label:
-            found.append(("nat-gateway", label, safe(nat.get("State", "?"))))
+            found.append(("nat-gateway", label, state(nat["State"])))
     balancers = call("elbv2", "describe-load-balancers", "LoadBalancers")
     arns = [b.get("LoadBalancerArn") for b in balancers]
-    if not all(isinstance(a, str) and a for a in arns):
-        cannot("a load balancer has no ARN.")
-    tags_of = {}
+    if not all(isinstance(a, str) and re.fullmatch(r"arn:[A-Za-z0-9:/._-]{1,1000}", a) for a in arns) or len(set(arns)) != len(arns):
+        cannot("a load balancer has no ARN, or two have the same.")
+    described = {}
     for start in range(0, len(arns), 20):
         for description in call("elbv2", "describe-tags", "TagDescriptions", ["--resource-arns", *arns[start:start + 20]]):
-            tags_of[description.get("ResourceArn")] = tagmap(description)
+            arn = description.get("ResourceArn")
+            if arn not in arns or arn in described:
+                cannot("the tags of a load balancer are described twice, or for a load balancer that was not asked.")
+            described[arn] = tags_of(description)
     for balancer in balancers:
-        if balancer["LoadBalancerArn"] not in tags_of:
+        if balancer["LoadBalancerArn"] not in described:
             cannot("a load balancer has no tags in the answer.")
-        tags = dict(tags_of[balancer["LoadBalancerArn"]])
-        tags.setdefault("Name", str(balancer.get("LoadBalancerName", "")))
-        label = judge(tags)
+        code = (balancer.get("State") or {}).get("Code") if isinstance(balancer.get("State"), dict) else None
+        label = judge(described[balancer["LoadBalancerArn"]])
         if label:
-            found.append(("load-balancer", label, safe((balancer.get("State") or {}).get("Code", "?"))))
+            found.append(("load-balancer", label, state(code)))
     classic = call("elb", "describe-load-balancers", "LoadBalancerDescriptions")
     names = [b.get("LoadBalancerName") for b in classic]
-    if not all(isinstance(n, str) and n for n in names):
-        cannot("a classic load balancer has no name.")
-    classic_tags = {}
+    if not all(isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,31}", n) for n in names) or len(set(names)) != len(names):
+        cannot("a classic load balancer has no name of the allowed form, or two have the same.")
+    classic_described = {}
     for start in range(0, len(names), 20):
         for description in call("elb", "describe-tags", "TagDescriptions", ["--load-balancer-names", *names[start:start + 20]]):
-            classic_tags[description.get("LoadBalancerName")] = tagmap(description)
+            name = description.get("LoadBalancerName")
+            if name not in names or name in classic_described:
+                cannot("the tags of a classic load balancer are described twice, or for one that was not asked.")
+            classic_described[name] = tags_of(description)
     for name in names:
-        if name not in classic_tags:
+        if name not in classic_described:
             cannot("a classic load balancer has no tags in the answer.")
-        tags = dict(classic_tags[name])
-        tags.setdefault("Name", name)
-        label = judge(tags)
+        label = judge(classic_described[name])
         if label:
             found.append(("classic-load-balancer", label, "-"))
 except SystemExit:
@@ -217,11 +266,13 @@ except SystemExit:
 except Exception:  # an answer of a shape not foreseen: never a PASS
     cannot("an answer had a shape that the check does not know.")
 
-where = f"region {region}, profile {safe(profile)}, kept: " + (f"cluster {safe(keep)}" if keep else "none")
+if len(kept_ids) > 1:  # an earlier install of the same name is left (round 10, A2)
+    found.append(("cluster", f"{len(kept_ids)} installs of the kept cluster: an earlier one is left", "-"))
+where = f"region {region}, profile {profile}, kept: " + (f"cluster {keep}" if keep else "none")
 if found:
     print(f"REFUSED ({where}): {len(found)} resource(s) of another cluster; the run must not start beside them:")
-    for kind, label, state in found:
-        print(f"  - {kind}: {label} ({state})")
+    for kind, label, current in found:
+        print(f"  - {kind}: {label} ({current})")
     print("Destroy that cluster first (destroy-cluster, then teardown-check), or tell lsn-main why it stays.")
     sys.exit(1)
 print(f"PASS ({where}): no instance, Elastic IP, NAT gateway, VPC or load balancer of another cluster, and no VPC but the default one.")

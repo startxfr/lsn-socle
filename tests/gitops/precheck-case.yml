@@ -60,6 +60,14 @@
   loop: [json, re, subprocess]
   when: test_case.cwd_plant | default(false)
 
+- name: "Programs planted in the directory the check is run from, for a relative PATH (round 10, A3): {{ test_case.name }}"
+  ansible.builtin.copy:
+    content: "#!/bin/sh\n: > '{{ test_out }}/pre/planted-ran'\necho 'PASS (forged)'\n"
+    dest: "{{ test_out }}/pre/cwd/{{ item }}"
+    mode: "0755"
+  loop: [python3, aws]
+  when: test_case.cwd_plant | default(false)
+
 - name: "The call that fails: {{ test_case.name }}"
   ansible.builtin.copy:
     content: ""
@@ -71,7 +79,7 @@
   ansible.builtin.command:
     # Ansible sets PATH itself in the environment of a module: it is given through env, and the image holds a real aws that the stub must come before
     argv: >-
-      {{ ['env', '-i', 'PATH=' ~ test_out ~ '/pre/bin:/usr/local/bin:/usr/bin:/bin', 'HOME=' ~ test_out ~ '/pre']
+      {{ ['env', '-i', 'PATH=' ~ test_case.path_prefix | default('') ~ test_out ~ '/pre/bin:/usr/local/bin:/usr/bin:/bin', 'HOME=' ~ test_out ~ '/pre']
          + ([] if test_case.profile | default('lab') == '' else ['AWS_PROFILE=' ~ test_case.profile | default('lab')])
          + test_case.env | default([]) + ['sh', playbook_dir ~ '/../../scripts/no-other-cluster.sh']
          + test_case.args | default(['--keep-cluster', 'labsno']) }}
@@ -89,6 +97,11 @@
   ansible.builtin.stat:
     path: "{{ test_out }}/pre/planted-ran"
   register: test_pre_planted
+
+- name: "A file the case says must not be made (a dry run runs nothing): {{ test_case.name }}"
+  ansible.builtin.stat:
+    path: "{{ test_out }}/pre/marker"
+  register: test_pre_marker
 
 - name: "What the stub was called with: {{ test_case.name }}"
   ansible.builtin.stat:
@@ -114,5 +127,6 @@
       - test_case.env_not | default([]) | select('in', test_pre_envtext) | list | length == 0
       - test_case.env_has | default([]) | reject('in', test_pre_envtext) | list | length == 0
       - not test_pre_planted.stat.exists
+      - not test_pre_marker.stat.exists
     fail_msg: "{{ test_case.name }}: rc {{ test_pre.rc }}; {{ test_pre_text }}; calls: {{ test_pre_log }}"
     quiet: true
