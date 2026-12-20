@@ -6,6 +6,20 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 10 of the lsn-security review, fifth pass (on 23ece67: A-F1 to A-F9, B-1 to B-4, C). **The directories of `make run` have one place each** (user decision of 2026-12-20, given to
+  lsn-main: fixed paths):
+  `OUTPUT_ROOT` is `~/.local/share/lsn-socle` or under it, `CACHE_ROOT` is `~/.cache/lsn-socle` or under it, `AWS_DIR` is `~/.config/lsn/aws`,
+  `SECRETS_DIR` is `~/.config/lsn/secrets`, `AWS_SSO_CACHE` is `~/.aws/sso/cache` (the defaults; `XDG_CACHE_HOME` no longer moves the cache): every list
+  of directories to refuse missed one from which the host runs code (`~/go/bin`, a virtual environment holding the navigator). The deny-lists it replaces
+  are gone (the directories of the system, the hidden directories of the home, the home of the account). The real path is judged as a value before
+  anything is created; a bare repository whose `HEAD` is a dangling link is seen; the search for repositories below a mount is bounded to 60 seconds; the
+  log of the navigator is written to `~/.local/state/lsn-socle`, outside every mount; the refusal of another image names the variable to unset. **The tools
+  of a release** (`git-cliff`, `cosign`) move to `~/.local/share/lsn-socle-tools`, never mounted (they were under the output root and the cache root,
+  mounted read-write), and the archive of `git-cliff` is checked against its SHA-512 before every use and run from a private directory. The role
+  `openshift_install` takes a cluster name of 2 to 19 characters (tests: 1, 19, 20 characters and a double dash). `make test-make` (104 cases) adds the
+  argument rules in a clean environment, and shows that `ee-aws-profile` (used by `ee-check`) keeps its temporary AWS directory: it does not go through
+  `make run`.
+
 - Round 10 of the lsn-security review, fourth pass (on 470d038: B-1, B-2, C-1, B-3, B-4/C-2, B-5, B-7, C-3, A-F1 and nits). `make run`: under the home
   (`HOME` and the home of the account), a mount is allowed only on a path without a hidden directory (not `~/bin`) or on the dedicated directories of
   lsn-socle (`~/.local/share/lsn-socle*`, `~/.cache/lsn-socle*`, `~/.config/lsn/<directory>`, `~/.aws/sso/cache`): a deny-list missed
@@ -25,7 +39,7 @@ it is written by hand until git-cliff is configured, with the first release.
   tree, inside a `.git`, in a Git work tree or holding a repository (a `.git/hooks` mounted read-write would run on the host what the container writes),
   and a hidden directory right under the home, `~/bin`, `~/.local/bin` and the start-up settings of `~/.config`; it mounts the real path that was judged;
   its check of the command line of make compares whole arguments that are assignments (not the value of `-o`, not a line of a value with line breaks).
-  `make run-image` prints the RUN_* values given to the script. `make test-make` (97 cases) covers one word from `MAKEFLAGS` and the other typed, both ways,
+  `make run-image` prints the RUN_* values given to the script. `make test-make` (97 cases at that pass) covers one word from `MAKEFLAGS` and the other typed, both ways,
   the values of `-o` and a value with line breaks, `RUN_*` of the environment with and without `make -e`, runs with `SHELL=/bin/sh`, checks the refusal
   message, has a stub `ansible-navigator` first on `PATH`, and fails in CI when it cannot run `make run`.
 

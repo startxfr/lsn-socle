@@ -143,9 +143,12 @@ the WP-0003 figures of the single node):
       after lsn-security's review; also the sibling check of the survival test on the next cluster)*
 - [ ] T11 (v0.12 backlog, lsn-security round 8, 2026-12-18) Drop the residual of the destination pattern `lasuite-*`. The AppProject `lasuite` of `cluster-argocd`
       21.3.477 and 21.3.502 allows `lasuite-*`, which covers every namespace `lasuite-<x>`, also the ones that this role did not create or check (accepted for v0.11,
-      user decision of 2026-12-17, ADR-0007). helm-hachley has an exact list in its backlog (E1d, no version yet). When that version exists: pin it, make
-      `verify_charts.py` accept only the exact destinations (the two Suite namespaces and the fixed operator ones) and refuse every pattern, remove the exception
-      and its tests, and state it in ADR-0007. *(lsn-socle, after the chart)*
+      user decision of 2026-12-17, ADR-0007). User decision of 2026-12-20 (confirmed to lsn-main): E1d is frozen and there will be no `cluster-argocd`
+      release for La Suite; the La Suite root (the AppProject `lasuite`, its Applications and the guard, today `values-aoa-lasuite.yaml` of `cluster-argocd`)
+      moves into the La Suite chart, renamed `suite` (continuation of `cluster-lasuite`, reviewed by helm-security). So this task waits for the first `suite`
+      version (no date yet). When it exists: pin it, move the `gitops` role and `verify_charts.py` to it, accept only the exact destinations (the two Suite
+      namespaces and the fixed operator ones) and refuse every pattern, remove the exception and its tests, and state it in ADR-0007. Requirements for `suite`
+      go to helm-hachley through lsn-main once round 10 is pushed. *(lsn-socle, after the chart)*
 - [ ] T12 (v0.12 backlog, lsn-security round 10, 2026-12-20) The should-fix items of round 10 not done in v0.11, each with its test or mutant:
       S2 walk up from `CACHE_ROOT`, `OUTPUT_ROOT` and the kubeconfig to `/` (each parent owned by the user or root, not group or world writable without
       the sticky bit; a kubeconfig of mode 0666 refused); S3 tools (`PYTHON`, `NAVIGATOR`) from the command line or absolute paths only, `override SHELL`;
