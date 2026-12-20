@@ -601,11 +601,12 @@
       # the pinned image: another one needs the two words typed on the command line of make (round 10, C1), which a direct run of the script has not
       RUN_EE_IMAGE: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/../../ansible-navigator.yml') | regex_search('(?m)^ *image: *(\\S+)', '\\1'))[0] }}"
       RUN_EE_IMAGE_OVERRIDE: ""
-      OUTPUT_ROOT: "{{ test_out }}/mk/out"
-      CACHE_ROOT: "{{ test_out }}/mk/cache"
-      AWS_DIR: "{{ test_out }}/mk/aws"
-      AWS_SSO_CACHE: "{{ test_out }}/mk/sso"
-      SECRETS_DIR: "{{ test_out }}/mk/secrets"
+      # the dedicated directories under the home of the test: make run mounts no other (round 10, A-F2)
+      OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/share/lsn-socle"
+      CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle"
+      AWS_DIR: "{{ test_out }}/mk/home/.config/lsn/aws"
+      AWS_SSO_CACHE: "{{ test_out }}/mk/home/.aws/sso/cache"
+      SECRETS_DIR: "{{ test_out }}/mk/home/.config/lsn/secrets"
 
 # The first step of a cluster run: no other cluster may exist (scripts/no-other-cluster.sh, user condition of 2026-12-19, round 10 of lsn-security: it fails
 # closed). The identifiers below are made up for the test and are not printed by the script; the cluster kept is a made-up name, labsno.
@@ -1361,20 +1362,20 @@
         OUTPUT_ROOT: "/etc"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT is a directory of the system"
+      msg: "OUTPUT_ROOT must be (under )?its dedicated directory"
     - name: "a directory of the system as the secrets is refused"
       env:
         SECRETS_DIR: "/usr"
       rc: 2
       called: false
-      msg: "SECRETS_DIR is a directory of the system"
+      msg: "SECRETS_DIR must be (under )?its dedicated directory"
     - name: "a refused cache root is not made private first (round 10, S8)"
       home_mode: "0750"
       env:
         CACHE_ROOT: "{{ test_out }}/mk/home"
       rc: 2
       called: false
-      msg: "CACHE_ROOT is your home directory or a directory above it"
+      msg: "CACHE_ROOT must be (under )?its dedicated directory"
     - name: "an output root in .ssh through a link is refused and not created"
       ssh_link: true
       env:
@@ -1382,7 +1383,7 @@
       not_created: "{{ test_out }}/mk/home/.ssh/newdir"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT is or is inside .ssh or .gnupg"
+      msg: "OUTPUT_ROOT is or is inside .ssh, .gnupg or a Git directory"
     - name: "a failing credential check on the host stops the run (round 10, S7)"
       aws_stub: 255
       argv_env: ["PATH={{ test_out }}/mk/bin:/usr/local/bin:/usr/bin:/bin", "AWS_PROFILE=lab"]
@@ -1424,7 +1425,7 @@
         OUTPUT_ROOT: "/proc/self/root/etc"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT (is a directory of the system|is not yours)"
+      msg: "OUTPUT_ROOT must be (under )?its dedicated directory"
     - name: "a .. segment is refused, and the home is not changed first (round 10, B2, B3)"
       home_mode: "0750"
       env:
@@ -1438,7 +1439,7 @@
         SECRETS_DIR: "{{ test_out }}/mk/home/keys"
       rc: 2
       called: false
-      msg: "SECRETS_DIR is or is inside .ssh or .gnupg"
+      msg: "SECRETS_DIR is or is inside .ssh, .gnupg or a Git directory"
     - name: "a home with a / at the end is refused (round 10, B8)"
       env:
         HOME: "{{ test_out }}/mk/home/"
@@ -1453,9 +1454,10 @@
       called: true
     - name: "the working tree as the cache root is refused (round 10, B5)"
       tree: true
+      tree_at: home/.cache/lsn-socle/tree
       tree_cfg: false
       env:
-        CACHE_ROOT: "{{ test_out }}/mk/tree"
+        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/tree"
       rc: 2
       called: false
       msg: "CACHE_ROOT is the working tree or inside it"
@@ -1469,7 +1471,7 @@
         OUTPUT_ROOT: "/var/log"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT (is a directory of the system|is not yours)"
+      msg: "OUTPUT_ROOT must be (under )?its dedicated directory"
     - name: "a last line of the checker without a line break is read (round 10, B6)"
       env:
         PYTHON: "{{ test_out }}/mk/pystub.sh"
@@ -1491,68 +1493,69 @@
       msg: "AWS_PROFILE is empty or has a character that is not allowed"
     - name: "a directory above the working tree is refused (round 10, M1)"
       tree: true
+      tree_at: home/.local/share/lsn-socle/tree
       tree_cfg: false
       env:
-        CACHE_ROOT: "{{ test_out }}/mk"
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/share/lsn-socle"
       rc: 2
       called: false
-      msg: "CACHE_ROOT is a directory above the working tree"
+      msg: "OUTPUT_ROOT is a directory above the working tree"
     - name: "another Git repository is refused"
-      dirs: ["repo/.git/hooks"]
+      dirs: ["home/.cache/lsn-socle/repo/.git/hooks"]
       env:
-        CACHE_ROOT: "{{ test_out }}/mk/repo"
+        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/repo"
       rc: 2
       called: false
       msg: "CACHE_ROOT (is in|holds) a Git repository"
     - name: "the hooks of another Git repository are refused"
-      dirs: ["repo/.git/hooks"]
+      dirs: ["home/.cache/lsn-socle/repo/.git/hooks"]
       env:
-        CACHE_ROOT: "{{ test_out }}/mk/repo/.git/hooks"
+        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/repo/.git/hooks"
       rc: 2
       called: false
-      msg: "CACHE_ROOT is inside a Git directory"
+      msg: "CACHE_ROOT is or is inside .ssh, .gnupg or a Git directory"
     - name: "a directory that holds clones is refused"
-      dirs: ["clones/one/.git"]
+      dirs: ["home/.local/share/lsn-socle/clones/one/.git"]
       env:
-        SECRETS_DIR: "{{ test_out }}/mk/clones"
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/share/lsn-socle/clones"
       rc: 2
       called: false
-      msg: "SECRETS_DIR holds a Git repository"
+      msg: "OUTPUT_ROOT holds a Git repository"
     - name: "a dot-directory right under the home is refused (round 10, S1)"
       dirs: ["home/.aws"]
       env:
         AWS_SSO_CACHE: "{{ test_out }}/mk/home/.aws"
       rc: 2
       called: false
-      msg: "AWS_SSO_CACHE is under a hidden directory of your home"
+      msg: "AWS_SSO_CACHE must be (under )?its dedicated directory"
     - name: "the programs of the home are refused"
       dirs: ["home/.local/bin"]
       env:
         OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/bin"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT is under a hidden directory of your home"
+      msg: "OUTPUT_ROOT must be (under )?its dedicated directory"
     - name: "what is mounted is the real path that was judged (round 10, S2)"
       out_link: true
       env:
         OUTPUT_ROOT: "{{ test_out }}/mk/outlink"
       rc: 0
       called: true
-      argv_has: ["{{ test_out }}/mk/out:{{ test_out }}/mk/out:rw"]
+      argv_has: ["{{ test_out }}/mk/home/.local/share/lsn-socle:{{ test_out }}/mk/home/.local/share/lsn-socle:rw"]
     - name: "under the home, a hidden directory other than the dedicated ones is refused (round 10, B-1)"
       dirs: ["home/.local/lib/python3.9/site-packages"]
       env:
         OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/lib/python3.9/site-packages"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT is under a hidden directory of your home"
+      msg: "OUTPUT_ROOT must be (under )?its dedicated directory"
     - name: "the settings of git under the home are refused"
       dirs: ["home/.config/git"]
       env:
         CACHE_ROOT: "{{ test_out }}/mk/home/.config/git"
       rc: 2
       called: false
-      msg: "CACHE_ROOT is under a hidden directory of your home"
+      msg: "CACHE_ROOT must be (under )?its dedicated directory"
     - name: "a dedicated directory of lsn-socle under the home is mounted"
       dirs: ["home/.local/share/lsn-socle"]
       env:
@@ -1565,59 +1568,106 @@
         SECRETS_DIR: "{{ test_out }}/mk/home/bin"
       rc: 2
       called: false
-      msg: "SECRETS_DIR is ~/bin"
-    - name: "the home of the account is judged too, whatever HOME says (round 10, B-3)"
+      msg: "SECRETS_DIR must be (under )?its dedicated directory"
+    - name: "the dedicated directory of another home is refused (round 10, B-3, A-F2)"
       env:
-        OUTPUT_ROOT: "/root/.config/lsn-test"
+        OUTPUT_ROOT: "/root/.local/share/lsn-socle"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT (is under a hidden directory of your home|is a directory of the system)"
+      msg: "OUTPUT_ROOT must be (under )?its dedicated directory"
     - name: "clones two levels down are refused (round 10, B-2)"
-      dirs: ["holder/org/repo/.git"]
+      dirs: ["home/.local/share/lsn-socle/holder/org/repo/.git"]
       env:
-        OUTPUT_ROOT: "{{ test_out }}/mk/holder"
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/share/lsn-socle/holder"
       rc: 2
       called: false
       msg: "OUTPUT_ROOT holds a Git repository"
     - name: "a directory of bare repositories is refused"
-      dirs: ["bares/x.git/objects", "bares/x.git/refs"]
-      files: ["bares/x.git/HEAD"]
+      dirs: ["home/.cache/lsn-socle/bares/x/objects", "home/.cache/lsn-socle/bares/x/refs"]
+      files: ["home/.cache/lsn-socle/bares/x/HEAD"]
       env:
-        CACHE_ROOT: "{{ test_out }}/mk/bares"
+        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/bares"
       rc: 2
       called: false
       msg: "CACHE_ROOT holds a Git repository"
-    - name: "the hooks of a bare repository are refused, with GIT_DIR planted"
-      dirs: ["bares/y/objects", "bares/y/refs", "bares/y/hooks"]
-      files: ["bares/y/HEAD"]
+    - name: "a dedicated directory that is a bare repository is refused, with GIT_DIR planted"
+      dirs: ["home/.config/lsn/secrets/objects", "home/.config/lsn/secrets/refs"]
+      files: ["home/.config/lsn/secrets/HEAD"]
       argv_env: ["GIT_DIR=/nonexistent"]
-      env:
-        SECRETS_DIR: "{{ test_out }}/mk/bares/y/hooks"
       rc: 2
       called: false
       msg: "SECRETS_DIR is in a Git repository"
     - name: "an output root in a Git work tree stops with exit 2 (round 10, B-7)"
-      dirs: ["repo/.git"]
+      dirs: ["home/.local/share/lsn-socle/.git"]
       env:
-        OUTPUT_ROOT: "{{ test_out }}/mk/repo/out"
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/share/lsn-socle/out"
       rc: 2
       called: false
       msg: "OUTPUT_ROOT is inside a Git work tree"
     - name: "the secrets are mounted by their real path (round 10, C-1)"
-      dirs: ["secrets-real"]
-      links: [{src: "secrets-real", dest: "secretslink"}]
+      dirs: ["home/.config/lsn/secrets"]
+      links: [{src: "home/.config/lsn/secrets", dest: "secretslink"}]
       env:
         SECRETS_DIR: "{{ test_out }}/mk/secretslink"
       rc: 0
       called: true
-      argv_has: ["{{ test_out }}/mk/secrets-real:{{ test_out }}/mk/secrets-real:ro"]
+      argv_has: ["{{ test_out }}/mk/home/.config/lsn/secrets:{{ test_out }}/mk/home/.config/lsn/secrets:ro"]
     - name: "under umask 002 what the run creates is private (round 10, B-5)"
       umask002: true
       env:
-        OUTPUT_ROOT: "{{ test_out }}/mk/newout/deeper"
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/share/lsn-socle/newout/deeper"
       rc: 0
       called: true
-      mode_of: {path: "newout/deeper", mode: "0700"}
+      mode_of: {path: "home/.local/share/lsn-socle/newout", mode: "0700"}
+    - name: "a read-only directory as the output root is refused: mounts are never nested or equal (round 10, A-F7)"
+      dirs: ["home/.config/lsn/secrets"]
+      env:
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/.config/lsn/secrets"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT must be under its dedicated directory"
+    - name: "the AWS directory as the cache root is refused"
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/home/.config/lsn/aws"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT must be under its dedicated directory"
+    - name: "a directory under the AWS directory is refused: the read-only ones are exact"
+      dirs: ["home/.config/lsn/aws/sub"]
+      files: ["home/.config/lsn/aws/sub/config"]
+      env:
+        AWS_DIR: "{{ test_out }}/mk/home/.config/lsn/aws/sub"
+      rc: 2
+      called: false
+      msg: "AWS_DIR must be its dedicated directory"
+    - name: "a component ending in .git inside a dedicated directory is refused (round 10, MM8)"
+      dirs: ["home/.cache/lsn-socle/plain.git/sub"]
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/plain.git/sub"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT is or is inside .ssh, .gnupg or a Git directory"
+    - name: "a link whose target holds a ':' is refused before anything is created (round 10, A-F5)"
+      dirs: ["home/.cache/lsn-socle/a:b"]
+      links: [{src: "home/.cache/lsn-socle/a:b", dest: "home/.cache/lsn-socle/linkc"}]
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/linkc/new"
+      not_created: "{{ test_out }}/mk/home/.cache/lsn-socle/a:b/new"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT resolves to a path with a character that is not allowed"
+    - name: "the log of the navigator is outside every mounted directory (round 10, A-F8)"
+      rc: 0
+      called: true
+      argv_has: ["{{ test_out }}/mk/home/.local/state/lsn-socle/ansible-navigator.log"]
+    - name: "a bare repository above the mount whose HEAD is a dangling link is seen (round 10, A-F6)"
+      dirs: ["home/.cache/lsn-socle/bare2/objects", "home/.cache/lsn-socle/bare2/refs", "home/.cache/lsn-socle/bare2/sub"]
+      links: [{src: "nowhere", dest: "home/.cache/lsn-socle/bare2/HEAD"}]
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/bare2/sub"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT is in a Git repository"
     - name: "a checker that writes no file of extra variables stops the run (round 9, S3)"
       env:
         PYTHON: "{{ test_out }}/mk/pystub.sh"
@@ -1631,13 +1681,13 @@
         CACHE_ROOT: "{{ test_out }}/mk/home"
       rc: 2
       called: false
-      msg: "home directory"
+      msg: "must be (under )?its dedicated directory"
     - name: "the home directory as the output"
       env:
         OUTPUT_ROOT: "{{ test_out }}/mk/home"
       rc: 2
       called: false
-      msg: "home directory"
+      msg: "must be (under )?its dedicated directory"
     - name: "the ssh keys as the secrets"
       env:
         SECRETS_DIR: "{{ test_out }}/mk/home/.ssh"

@@ -46,7 +46,8 @@ EE_REVISION     ?= $(shell git rev-parse HEAD 2>/dev/null)$(shell git diff --qui
 EE_CREATED      ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 # Host directories, mounted at the same absolute paths (printed paths stay valid on the host).
 OUTPUT_ROOT     ?= $(HOME)/.local/share/lsn-socle
-CACHE_ROOT      ?= $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/lsn-socle
+# the dedicated directories of the run, the only places make run accepts (round 10, A-F2): XDG_CACHE_HOME no longer moves the cache
+CACHE_ROOT      ?= $(HOME)/.cache/lsn-socle
 SECRETS_DIR     ?= $(HOME)/.config/lsn/secrets
 # The AWS files the execution environment sees (ADR-0006, lsn-security E1): a directory made for the lab, with `config` and,
 # only for a profile of static keys, `credentials`, plus the SSO token cache. Never the whole ~/.aws: its profiles may

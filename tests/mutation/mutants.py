@@ -5,6 +5,10 @@ Each entry is (name, file, old text, new text, how many times the old text occur
   precheck  the same driver, tag precheck (scripts/no-other-cluster.sh)
   full      tests/gitops/test.yml (the whole play: about two hours)
   make      tests/make/test-make.sh on the host (what GNU make itself does with typed and inherited values; the image has no make)
+Equivalent mutants, left out (round 10, fifth pass): MP51 (another lsn-socle value beside a kept id: the resource is refused as "a resource
+with the lsn-socle tag" anyway), MM9 (GIT_* given to refuse-git-path.sh: the walk up by the shape of the files finds the repository first), MK16 (the
+.ssh check of the written path: the same check of the real path follows); and the deny-lists that the allow-list of the dedicated directories replaced
+(the directories of the system, the hidden directories of the home, the home of the account) are gone with their mutants.
 Equivalent mutants, left out: MP18 with one layer only (aws gets an empty environment twice, from env -i and from env=ENV: the mutant drops both).
 Also: ME4 (no -E) and ME11 (no -P) of the checker: it runs under env -i, with no PYTHON* variable, and the script removes its own
 directory from sys.path itself, so neither flag changes what runs (lsn-security, round 10, saw them killed by text only).
@@ -101,11 +105,8 @@ MUTANTS = [
  ('MK13 KUBECONFIG_ABS is not validated', M, "  valid KUBECONFIG_ABS '/[A-Za-z0-9._/~-]{1,300}'\n", "", 1, 'runpath'),
  ('MK14 a kubeconfig in .ssh', M, '  case "$KUBECONFIG_ABS/" in */.ssh/*|*/.gnupg/*) fail "the kubeconfig is inside .ssh or .gnupg" ;; esac\n', '', 1, 'runpath'),
  ('MK15 no mount check', M, 'for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do safe_mount "$name"; done', ':', 2, 'runpath'),
- ('MK16 the .ssh text check is gone', M, '  case "$d/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac\n', '', 1, 'runpath'),
- ('MK17 a directory above home is accepted', M, '  case "$3/" in "${2%/}/"*) fail "$1 is your home directory', '  case "$3/" in "x"*) fail "$1 is your home directory', 1, 'runpath'),
  ('MM3 a directory above the working tree is accepted', M, 'case "$TREE_REAL/" in "${r%/}/"*) fail', 'case "$TREE_REAL/" in "x"*) fail', 1, 'runpath'),
  ('MM4 a directory that holds a Git repository below is accepted', M, '  done || fail "$1 holds a Git repository', '  done || true "$1 holds a Git repository', 1, 'runpath'),
- ('MM5 a hidden directory of the home is accepted', M, '    */.*) fail "$1 is under a hidden directory of your home', '    x) fail "$1 is under a hidden directory of your home', 1, 'runpath'),
  ('MM6 the mount is the path as written, not the real one', M, '  if [ -d "$d" ]; then eval "$name=\\$r"; valid "$name"', '  if false; then eval "$name=\\$r"; valid "$name"', 1, 'runpath'),
  ('MK18 another image needs no confirmation', M, '  [ "${RUN_EE_IMAGE_OVERRIDE:-}" = yes ] || fail', '  true || fail', 1, 'runpath'),
  ('MK19 an image can start with a dash', M, "valid EE_IMAGE '[A-Za-z0-9][A-Za-z0-9._/:@-]{0,299}'", "valid EE_IMAGE '[A-Za-z0-9._/:@-]{1,300}'", 1, 'runpath'),
@@ -149,7 +150,6 @@ MUTANTS = [
  ('MP39 a second description of one load balancer is accepted', P, 'if arn not in arns or arn in described:', 'if arn not in arns:', 1, 'precheck'),
  ('MP40 tag keys are compared with their case', P, 'return [(t["Key"].strip().lower(),', 'return [(t["Key"],', 1, 'precheck'),
  ('MP41 an ARN of any form is passed on', P, 're.fullmatch(r"arn:[A-Za-z0-9:/._-]{1,1000}", a)', 'True', 1, 'precheck'),
- ('MS1 a directory of the system is mounted', M, '      fail "$1 is a directory of the system ($r): it would be mounted into the container" ;;', '      true ;;', 1, 'runpath'),
  ('MS2 the directories are created before they are judged', M, 'for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do safe_mount "$name"; done\nmkdir -p', 'mkdir -p', 1, 'runpath'),
  ('MS3 a directory not there yet is not judged by its parent', M, '  while [ ! -d "$a" ]; do a=$(dirname "$a"); done\n', '  [ -d "$a" ] || return 0\n', 1, 'runpath'),
  ('MS4 credentials of the shell reach the credential check', M, 'eval "[ -z \\"\\${$name:-}\\" ]" || fail "$name is set in the shell: unset it, the run reads', 'true || fail "$name is set in the shell: unset it, the run reads', 1, 'runpath'),
@@ -170,7 +170,6 @@ MUTANTS = [
  ('MB5 a last line without a line break is dropped', M, 'while IFS= read -r line || [ -n "$line" ]; do', 'while IFS= read -r line; do', 1, 'runpath'),
  ('MB6 the account is judged line by line', M, "  case $acct in *'\n'*) fail", '  case $acct in x) fail', 1, 'runpath'),
  ('MB7 a profile may start with a dash', M, "validif AWS_PROFILE '[A-Za-z0-9._@][A-Za-z0-9._@-]{0,99}'", "validif AWS_PROFILE '[A-Za-z0-9._@-]{1,100}'", 1, 'runpath'),
- ('MB8 /var/log is not a directory of the system', M, '/var/log|/var/log/*|', '', 1, 'runpath'),
  ('MB9 the home may be written with a / at the end', M, 'plain_path HOME\n', '', 1, 'runpath'),
  ('MC1 another image needs no word typed on make', M, '  typed_on_make "EE_IMAGE=$EE_IMAGE" "LSN_SOCLE_EE_IMAGE_OVERRIDE=yes" ||', '  true ||', 1, 'make'),
  ('MC2 a typed MAKE name is made plain, not refused', MK, '$(foreach v,$(filter MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(error ', '$(foreach v,,$(if $(filter command%,$(origin $(v))),$(error ', 1, 'make'),
@@ -183,17 +182,19 @@ MUTANTS = [
  ('MC9 the value of an option counts as typed', M, '      case $before in -*) ;; *) case $arg in', '      case $before in x) ;; *) case $arg in', 1, 'make'),
  ('MC10 an argument with line breaks counts as several', M, '  [ "$(tr -cd \'\\0\' < "/proc/$pid/cmdline" | wc -c)" -eq "$(printf \'%s\\n\' "$args" | wc -l)" ] || return 1\n', '', 1, 'make'),
  ('MP50 a kept id written with capitals is spared', P, 'ids = [(k[len(KUBE):], o == k and owners_ok) for k, _v, o in tags if k.startswith(KUBE)]', 'ids = [(k[len(KUBE):], owners_ok) for k, _v, o in tags if k.startswith(KUBE)]', 1, 'precheck'),
- ('MP51 a kept id beside another lsn-socle value is spared', P, 'owners_ok = all(keep and o == keep for o in owners)', 'owners_ok = True', 1, 'precheck'),
- ('MM7 a bare repository above the mount is not seen', M, ' || { [ -f "$p/HEAD" ] && [ -d "$p/objects" ] && [ -d "$p/refs" ]; }; then', '; then', 1, 'runpath'),
- ('MM8 a component ending in .git is accepted', M, '  case "$2/" in */.git/*|*.git/*) fail "$1 is inside a Git directory"', '  case "$2/" in x) fail "$1 is inside a Git directory"', 1, 'runpath'),
- ('MM9 GIT_* reach the check of the work tree', M, '  env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$2"', '  sh roles/tofu/files/refuse-git-path.sh "$2"', 1, 'runpath'),
+ ('MM7 a bare repository above the mount is not seen', M, ' || { { [ -f "$p/HEAD" ] || [ -L "$p/HEAD" ]; } && [ -d "$p/objects" ] && [ -d "$p/refs" ]; }; then', '; then', 1, 'runpath'),
+ ('MM8 a component ending in .git is accepted', M, '*/.ssh/*|*/.gnupg/*|*/.git/*|*.git/*) fail', '*/.ssh/*|*/.gnupg/*) fail', 2, 'runpath'),
  ('MM10 the bare repositories below are not seen', M, '      */HEAD) h=$(dirname "$hit"); if [ -d "$h/objects" ] && [ -d "$h/refs" ]; then exit 1; fi ;;', '      */HEAD) ;;', 1, 'runpath'),
- ('MM11 the home of the account is not judged', M, '  home_rule "$1" "$r" "$ACCOUNT_REAL"\n', '', 1, 'runpath'),
- ('MM12 the dedicated directories are any hidden ones', M, '    "$3"/.aws/sso/cache/*) return 0 ;;', '    "$3"/.*) return 0 ;;', 1, 'runpath'),
- ('MM13 ~/bin is accepted', M, '    "$3"/bin/*) fail "$1 is ~/bin', '    x) fail "$1 is ~/bin', 1, 'runpath'),
  ('MM15 what the run creates follows the umask of the caller', M, 'umask 077  # what this script creates is private', ':  # what this script creates is private', 1, 'runpath'),
  ('MM16 an output root in a Git work tree exits 1', M, ' || fail "OUTPUT_ROOT is inside a Git work tree"\n', '\n', 1, 'runpath'),
- ('MC11 MAKEFLAGS in the environment of make is not looked at', M, "  ! printf '%s\\n' \"$menv\" | grep -qE '^(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES)=' || return 1", '  :', 1, 'make'),
+ ('MC11 MAKEFLAGS in the environment of make is not looked at', M, '  if [ -n "$GATE_WHY" ]; then GATE_WHY="$GATE_WHY is in the environment of make', '  if false; then GATE_WHY="$GATE_WHY is in the environment of make', 1, 'make'),
+ ('MA1 any directory is accepted as its dedicated one', M, '  fail "$1 must be ${under:+under }its dedicated directory $want', '  return 0 # "$1 must be ${under:+under }its dedicated directory $want', 1, 'runpath'),
+ ('MA2 a read-only directory may be under its dedicated one', M, '    AWS_DIR) want=$HOME_REAL/.config/lsn/aws; under= ;;', '    AWS_DIR) want=$HOME_REAL/.config/lsn/aws; under=yes ;;', 1, 'runpath'),
+ ('MA3 the output root may be anywhere under the home', M, '    OUTPUT_ROOT) want=$HOME_REAL/.local/share/lsn-socle; under=yes ;;', '    OUTPUT_ROOT) want=$HOME_REAL; under=yes ;;', 1, 'runpath'),
+ ('MA4 the cache root may be anywhere under the home', M, '    CACHE_ROOT) want=$HOME_REAL/.cache/lsn-socle; under=yes ;;', '    CACHE_ROOT) want=$HOME_REAL; under=yes ;;', 1, 'runpath'),
+ ('MA5 the real path is not judged as a value before anything is made', M, '  case $r in *[!A-Za-z0-9._/-]*) fail "$1 resolves to a path', '  case $r in x) fail "$1 resolves to a path', 1, 'runpath'),
+ ('MA6 a HEAD that is a dangling link is not a bare repository', M, '{ { [ -f "$p/HEAD" ] || [ -L "$p/HEAD" ]; } && [ -d "$p/objects" ]', '{ [ -f "$p/HEAD" ] && [ -d "$p/objects" ]', 1, 'runpath'),
+ ('MA7 the log of the navigator in the cache root', M, '--lf "$LOG_DIR/ansible-navigator.log"', '--lf "$CACHE_ROOT/ansible-navigator.log"', 1, 'runpath'),
  ('MN1 the checker keeps the user site of HOME', M, '"PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" $PYFLAGS scripts/normalise-run.py', '"$PYTHON" $PYFLAGS scripts/normalise-run.py', 1, 'runpath'),
  ('MN1c a probe reads the user site of HOME', M, 'env -i "HOME=$HOME" "PATH=$PATH" "PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" $PYFLAGS -P -c 0', 'env -i "HOME=$HOME" "PATH=$PATH" "$PYTHON" $PYFLAGS -P -c 0', 1, 'runpath'),
  ('MN1b the user site is not checked to be the empty one', M, '  case "$user_site" in "$NO_USER_BASE"/*) ;; *) fail', '  case "$user_site" in *) ;; x) fail', 1, 'runpath'),

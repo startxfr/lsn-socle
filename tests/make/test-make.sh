@@ -69,6 +69,15 @@ check "RUN_* of the environment do not beat what is typed, with make -e" \
      make -e -s --no-print-directory run-image STEP=render 2>&1)" \
   "RUN_STEP=render" "RUN_EXTRA=" "RUN_PLAYBOOK=" "RUN_ENV=" "RUN_SHA=" "RUN_KUBECONFIG_FILE="
 
+# ee-check proves the AWS mounts with a temporary AWS directory through ee-aws-profile: that target runs the navigator itself, not scripts/make-run.sh,
+# so the fixed paths of make run (user decision of 2026-12-20) do not apply to it (make -n: printed, nothing run)
+T=$D/aws-tmp; mkdir -p "$T/cache"; printf '[profile lsn-socle-fake]\nregion = eu-west-3\n' > "$T/config"
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -n --no-print-directory ee-aws-profile AWS_DIR="$T" AWS_SSO_CACHE="$T/cache" 2>&1)
+check_has "ee-aws-profile mounts its temporary AWS directory" "$out" "--eev \"$T:$T:ro\" --senv \"AWS_CONFIG_FILE=$T/config\""
+check_has "ee-aws-profile mounts its temporary SSO cache" "$out" "--eev \"$T/cache:/root/.aws/sso/cache:ro\""
+CASES=$((CASES + 1))
+if printf '%s\n' "$out" | grep -qF make-run.sh; then echo "FAIL ee-aws-profile goes through make-run.sh"; FAILED=$((FAILED + 1)); else echo "ok   ee-aws-profile does not go through make-run.sh"; fi
+
 # a typed name in MAKE% or .% is refused before anything is expanded (round 10, C2)
 for v in MAKE_FOO .FOO; do
   m="$D/marker-make-$v"
@@ -101,8 +110,10 @@ done
 [ "$FAILED" -eq 0 ] && echo "ok   no typed or inherited command substitution ran"
 
 # End to end: make run with a stub navigator. Another image runs only when both words are typed on the command line of make (round 10, C1).
-mkdir -m 700 "$D/home" "$D/aws" "$D/out" "$D/cache"
-printf '[default]\nregion = eu-north-1\n' > "$D/aws/config"
+# the dedicated directories of the run under the home of the test (round 10, A-F2: make run mounts no other directory)
+H=$D/home
+(umask 077; mkdir -p "$H/.local/share/lsn-socle" "$H/.cache/lsn-socle" "$H/.config/lsn/aws")
+printf '[default]\nregion = eu-north-1\n' > "$H/.config/lsn/aws/config"
 printf 'socle_cluster_name: lsnsocle-test\nsocle_gitops: {suiteplatform: {name: dev}}\n' > "$D/env.yml"
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/nav-argv"\n' "$D" > "$D/nav.sh"
 chmod 755 "$D/nav.sh"
@@ -117,7 +128,8 @@ $1"; shift; done
   # shellcheck disable=SC2086
   (IFS='
 '; env -i PATH="$D/bin:$PATH" SHELL=/bin/sh HOME="$D/home" $envs make -s --no-print-directory run PLAYBOOK=gitops ENV="$D/env.yml" STEP=render NAVIGATOR="$D/nav.sh" \
-     AWS_DIR="$D/aws" OUTPUT_ROOT="$D/out" CACHE_ROOT="$D/cache" AWS_SSO_CACHE="$D/sso" SECRETS_DIR="$D/secrets" "$@" 2>&1)
+     AWS_DIR="$H/.config/lsn/aws" OUTPUT_ROOT="$H/.local/share/lsn-socle" CACHE_ROOT="$H/.cache/lsn-socle" AWS_SSO_CACHE="$H/.aws/sso/cache" \
+     SECRETS_DIR="$H/.config/lsn/secrets" "$@" 2>&1)
 }
 if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null && [ -r /proc/self/cmdline ]; then
   out=$(run -- EE_IMAGE=localhost/lsn-socle-ee:dev LSN_SOCLE_EE_IMAGE_OVERRIDE=yes)
@@ -157,6 +169,12 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   attack "the words inside a typed value with line breaks" "MAKEFLAGS=$BOTH" -- "FOO=1
 EE_IMAGE=attacker.example.invalid/ee:1
 LSN_SOCLE_EE_IMAGE_OVERRIDE=yes"
+  # the same rules in a clean environment, where the check of the environment of make does not refuse first (round 10, fifth pass: MC6, MC9, MC10)
+  IMG=attacker.example.invalid/ee:1
+  attack "the image given with := and only the word typed as an assignment" -- "EE_IMAGE:=$IMG" LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
+  attack "the image as the value of -o, in a clean environment" -- "EE_IMAGE:=$IMG" -o "EE_IMAGE=$IMG" LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
+  attack "the image inside a typed value with line breaks, in a clean environment" -- "EE_IMAGE:=$IMG" "FOO=1
+EE_IMAGE=$IMG" LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
 elif [ -n "${CI:-}" ]; then
   CASES=$((CASES + 1)); FAILED=$((FAILED + 1))
   echo "FAIL make run end to end did not run in CI: python3 with PyYAML, or /proc, is missing"

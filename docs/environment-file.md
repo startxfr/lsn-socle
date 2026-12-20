@@ -91,7 +91,7 @@ See [How a playbook runs](#how-a-playbook-runs) and [The steps](#the-steps).
 
 | Key | Required | Meaning |
 |---|---|---|
-| `socle_cluster_name` | yes, for a cluster | The name of the cluster, a DNS label: lowercase letters, digits and hyphens, starting and ending with a letter or a digit, **19 characters at most**, starting with a letter, without a double dash (the installer cuts a name at 21 characters and collapses dashes in the infrastructure ID of the cloud: a longer name could not be told from another cluster by `scripts/no-other-cluster.sh`). It is in the DNS names of the cluster, in the tag `lsn-socle=<cluster>` of every resource of the run, in the default output directory and in the state key. |
+| `socle_cluster_name` | yes, for a cluster | The name of the cluster, a DNS label: lowercase letters, digits and hyphens, **2 to 19 characters**, starting with a letter, ending with a letter or a digit, without a double dash (the installer cuts a name at 21 characters and collapses dashes in the infrastructure ID of the cloud: a longer name could not be told from another cluster by `scripts/no-other-cluster.sh`). It is in the DNS names of the cluster, in the tag `lsn-socle=<cluster>` of every resource of the run, in the default output directory and in the state key. |
 | `socle_target` | for the playbook `tofu` | The OpenTofu root to run, relative to `extensions/tofu`, such as `targets/aws-ipi`. The target playbooks set it themselves. |
 | `socle_output_dir` | no | Where the outputs of the cluster go. Default `~/.local/share/lsn-socle/clusters/<cluster>/`. **Refused inside a Git repository**, and it must stay under `~/.local/share/lsn-socle` ([below](#how-a-playbook-runs)). |
 | `socle_openshift.version` | yes, for `aws_ipi` | The version, **pinned**: `4.22.24` for OpenShift, `4.22.0-okd-scos.9` for OKD. It selects the `openshift-install` that the role downloads and the release that the cluster gets. |
@@ -378,17 +378,18 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   Python from your home (`PYTHONUSERBASE=$HOME/.local`, where `pip install --user` puts it), and reads your own user site.
   The run refuses to start when there is an `ansible.cfg` in the directory (Ansible would read it).
 - **What is mounted.** `KUBECONFIG_FILE` must be an existing file whose **real path** (links resolved) is made of `[A-Za-z0-9._/~-]` only, in a directory that only you
-  can write (owner, no group or world write): a link to a file in a directory that someone else named is refused. `OUTPUT_ROOT`, `CACHE_ROOT`, `SECRETS_DIR`, `AWS_DIR` and
-  `AWS_SSO_CACHE` are written plainly (no `//`, `.` or `..` segment, no `/` at the end) and may not be your home directory, a directory above it, inside `.ssh` or
-  `.gnupg`, the working tree or inside it, or a directory of the system (`/etc`, `/usr`, `/var` and most of it, `/opt`, `/srv`, `/mnt`, `/media`, `/tmp` itself,
-  and the like); one that exists must be yours, and neither the group nor everyone may write it. None may be above the working tree, in a Git
-  repository (a `.git`, or a bare repository: `HEAD` with `objects/` and `refs/`, or a name ending in `.git`), whatever `GIT_*` says, or hold one down to
-  four levels (`~/src/<host>/<org>/<repository>`): a mounted `.git/hooks` would run on the host what the container writes. **Under your home** (`HOME`, and
-  the home of your account, which `HOME` cannot hide) only these are allowed: a path without a hidden directory in it, except `~/bin`; and the dedicated
-  directories of lsn-socle, `~/.local/share/lsn-socle*`, `~/.cache/lsn-socle*`, `~/.config/lsn/<directory>` and `~/.aws/sso/cache` (the defaults). Every
-  other hidden directory is refused: many hold what the host runs (`~/.local/lib/python3.X/site-packages`, `~/.config/git`, `~/.cargo/bin`...). What is
-  mounted is the real path that was judged, checked again as a value. The script runs under `umask 077`. They are judged by their real path (`realpath`), or that of
-  their nearest existing parent, before anything is created, and again after. The credential check on the host reads the SSO tokens of `~/.aws/sso/cache`
+  can write (owner, no group or world write): a link to a file in a directory that someone else named is refused. **The other directories of the run have one place each** (user
+  decision of 2026-12-20, fixed paths; lsn-security round 10: a list of what to refuse always missed a directory from which the host runs code): `OUTPUT_ROOT` is `~/.local/share/lsn-socle` or a directory under it,
+  `CACHE_ROOT` is `~/.cache/lsn-socle` or a directory under it (both mounted read-write), `AWS_DIR` is `~/.config/lsn/aws`, `SECRETS_DIR` is
+  `~/.config/lsn/secrets` and `AWS_SSO_CACHE` is `~/.aws/sso/cache`, exactly (read-only). These are the defaults; any other value is refused, so no mount is
+  equal to or inside another, and `XDG_CACHE_HOME` no longer moves the cache. `make ee-check` proves the AWS mounts with a temporary directory of its own:
+  it runs the navigator itself, not `make run`. They are written plainly (no `//`, `.` or `..` segment, no `/` at the end), judged by their real path (`realpath`), or that
+  of their nearest existing parent, before anything is created and again after, and the real path judged is the one mounted. One that exists must be
+  yours, and neither the group nor everyone may write it. None may be the working tree, above it, in a Git repository (a `.git`, or a bare repository:
+  `HEAD`, a file or a link, with `objects/` and `refs/`, or a name ending in `.git`), whatever `GIT_*` says, or hold one down to four levels: a mounted
+  `.git/hooks` would run on the host what the container writes. The script runs under `umask 077`, and the log of the navigator is written to
+  `~/.local/state/lsn-socle`, outside every mount. The tools of a release (`git-cliff`, `cosign`) live in `~/.local/share/lsn-socle-tools`, which is never
+  mounted, and are checked against their digest before every use. The credential check on the host reads the SSO tokens of `~/.aws/sso/cache`
   (the AWS CLI looks there whatever `AWS_SSO_CACHE` says). The checker's answer is read as a protocol: a line other than
   `FLAG --check`, `FLAG --diff` or one `KUBECONFIG <absolute path>` stops the run.
 - **The image.** The image pinned by digest in `ansible-navigator.yml` is the default, and `EE_PUBLISHED` is always read from that file. Another image, for
@@ -399,7 +400,8 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   when both words are there as typed, as whole arguments that are assignments and not after an option (not the value of `-o`, `--eval` and the
   like), and when `MAKEFLAGS`, `GNUMAKEFLAGS` and `MAKEFILES` are not in the environment of that make (unset them to try another image); when it cannot
   read them, another image does not run. This checks what the person typed, not who runs: a program named `make` or another Makefile that calls the script passes,
-  but only through code the person runs on purpose; the environment alone cannot choose the image. `make run-image` prints what `make run` would give
+  but only through code the person runs on purpose. The environment cannot pass the check by itself; but the code that a `MAKEFILES` or a `MAKEFLAGS` of
+  the environment runs can do anything you can, a `make run` that names another image included. `make run-image` prints what `make run` would give
   the script as the Makefile sees it (not the `/proc` check), and runs nothing; `make test-make` tests this on the host with the real make, `make run` included (with a stub navigator), and CI runs it.
 - **What make does with what you type.** Every variable given **on the make command line** is made plain text at the top of the Makefile, so that make never runs a
   command held in it (`make run STEP='...'`, `TOFU='...'`), except the names that start with `MAKE` or `.`, which make keeps for itself: typed, they are
@@ -407,7 +409,7 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   `GNUMAKEFLAGS` and `MAKEFILES` of the environment, and a `MAKEFILES` typed on the command line, before the Makefile (a typed `MAKEFILES` is refused
   only after make has read it), and evaluates while it reads the command line the forms `X:=$(shell ...)`, `X::=...`, `X:::=...`, `X!=command`, `--eval`
   and a `$(shell ...)` in the name of a variable: those run what they hold, as typed by you. A `MAKEFLAGS` or `GNUMAKEFLAGS` of the environment runs
-  commands by itself the same way (`X:=$(shell ...)`, `--eval=...`): whoever sets your environment runs code as you; it can still not choose the image. It
+  commands by itself the same way (`X:=$(shell ...)`, `--eval=...`): whoever sets your environment runs code as you, and that code can do anything you can. It
   expands the other variables of the environment as it always does: whoever can set the environment of your shell already runs code as you.
 - A cloud credential, a pull secret, an SSH key, a token, a kubeconfig or a password. Give the **path** of
   the file in `~/.config/lsn/secrets/`, not its content. AWS credentials come from the AWS profile of the lab (`AWS_PROFILE`, `~/.config/lsn/aws/`), never from the file.

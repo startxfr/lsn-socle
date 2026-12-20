@@ -90,8 +90,9 @@ typed_on_make() {
   case $comm in make|gmake) ;; *) return 1 ;; esac
   # the source first (round 10, B-4): MAKEFLAGS, GNUMAKEFLAGS or MAKEFILES in the environment of that make can give it words and code; then none counts.
   # An environment that cannot be read is a no.
-  menv=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null) || return 1
-  ! printf '%s\n' "$menv" | grep -qE '^(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES)=' || return 1
+  menv=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null) || { GATE_WHY="the environment of make cannot be read"; return 1; }
+  GATE_WHY=$(printf '%s\n' "$menv" | sed -n 's/^\(MAKEFLAGS\|GNUMAKEFLAGS\|MAKEFILES\)=.*/\1/p' | head -n 1)
+  if [ -n "$GATE_WHY" ]; then GATE_WHY="$GATE_WHY is in the environment of make: unset it to run another image"; return 1; fi
   # whole arguments (round 10, N2): an argument that holds a line break would be read as two, so there must be as many lines as arguments; and an argument
   # counts only when it is an assignment and the argument before it is not an option (its value: -o, --eval, -sW and the like; a flag without a value
   # before an assignment makes it not count, which only refuses)
@@ -108,8 +109,9 @@ typed_on_make() {
 }
 if [ "$EE_IMAGE" != "$PINNED" ]; then
   [ "${RUN_EE_IMAGE_OVERRIDE:-}" = yes ] || fail "EE_IMAGE is $EE_IMAGE, not the image pinned by digest in ansible-navigator.yml: another image is another collection, without the guard of this one. Confirm with LSN_SOCLE_EE_IMAGE_OVERRIDE=yes (for the image built from your tree: make run ... EE_IMAGE=localhost/lsn-socle-ee:dev LSN_SOCLE_EE_IMAGE_OVERRIDE=yes)."
+  GATE_WHY=
   typed_on_make "EE_IMAGE=$EE_IMAGE" "LSN_SOCLE_EE_IMAGE_OVERRIDE=yes" ||
-    fail "another image than the pinned one runs only when EE_IMAGE=$EE_IMAGE and LSN_SOCLE_EE_IMAGE_OVERRIDE=yes are typed on the command line of make run (not MAKEFLAGS, GNUMAKEFLAGS or MAKEFILES)"
+    fail "another image than the pinned one runs only when EE_IMAGE=$EE_IMAGE and LSN_SOCLE_EE_IMAGE_OVERRIDE=yes are typed on the command line of make run (not MAKEFLAGS, GNUMAKEFLAGS or MAKEFILES)${GATE_WHY:+: $GATE_WHY}"
   echo "warning: the run uses $EE_IMAGE, not the pinned image: the digest pin is not in force." >&2
 fi
 for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do
@@ -132,33 +134,29 @@ env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$OUTPUT
 case "$(stat -c %A "$HOME")" in ?????w????|????????w?) fail "HOME can be written by the group or by everyone" ;; esac
 HOME_REAL=$(realpath --canonicalize-existing -- "$HOME") || fail "HOME cannot be resolved"
 TREE_REAL=$(realpath --canonicalize-existing -- "$(pwd)") || fail "the working tree cannot be resolved"
-# the home of the account too, beside $HOME (round 10, B-3: with HOME set to another directory, the real home was not judged)
-ACCOUNT_REAL=
-account_home=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6) || account_home=
-if [ -n "$account_home" ] && [ -d "$account_home" ]; then ACCOUNT_REAL=$(realpath --canonicalize-existing -- "$account_home") || ACCOUNT_REAL=; fi
-# home_rule <name> <real path> <home>: under a home, an ALLOW-list (round 10, B-1: a deny-list missed ~/.local/lib/python3.X/site-packages, ~/.config/git,
-# ~/.cargo/bin and more, each a way to run code on the host): a path without a hidden component and not ~/bin, or a dedicated directory of lsn-socle
-home_rule() {
-  [ -n "$3" ] || return 0
-  case "$3/" in "${2%/}/"*) fail "$1 is your home directory or a directory above it: it would be mounted whole into the container" ;; esac
-  case "$2/" in "$3"/*) ;; *) return 0 ;; esac
-  case "$2/" in
-    "$3"/.local/share/lsn-socle/*|"$3"/.local/share/lsn-socle-*/*|"$3"/.cache/lsn-socle/*|"$3"/.cache/lsn-socle-*/*|"$3"/.config/lsn/?*/*|\
-    "$3"/.aws/sso/cache/*) return 0 ;;
-    "$3"/bin/*) fail "$1 is ~/bin, which the host runs programs from" ;;
+# dedicated <name> <real path>: the only place of each directory of the run (round 10, A-F2: a deny-list under the home let through ~/go/bin, a virtual
+# environment holding the navigator, and other directories of programs): the two that are mounted read-write under their own directory of lsn-socle, the
+# three read-only ones at theirs exactly; so none is equal to, or inside, another.
+dedicated() {
+  case $1 in
+    OUTPUT_ROOT) want=$HOME_REAL/.local/share/lsn-socle; under=yes ;;
+    CACHE_ROOT) want=$HOME_REAL/.cache/lsn-socle; under=yes ;;
+    AWS_DIR) want=$HOME_REAL/.config/lsn/aws; under= ;;
+    SECRETS_DIR) want=$HOME_REAL/.config/lsn/secrets; under= ;;
+    AWS_SSO_CACHE) want=$HOME_REAL/.aws/sso/cache; under= ;;
+    *) fail "$1 has no dedicated directory" ;;
   esac
-  case "${2#"$3"}/" in
-    */.*) fail "$1 is under a hidden directory of your home: there only the dedicated directories of lsn-socle are mounted (~/.local/share/lsn-socle, ~/.cache/lsn-socle, ~/.config/lsn/<directory>, ~/.aws/sso/cache)" ;;
-  esac
+  [ "$2" != "$want" ] || return 0
+  if [ -n "$under" ]; then case "$2/" in "$want"/*) return 0 ;; esac; fi
+  fail "$1 must be ${under:+under }its dedicated directory $want (the run mounts no other directory of yours)"
 }
 # git_rule <name> <real path>: not in, around or below a Git repository, found by the shape of its files (a .git, or HEAD with objects/ and refs/: a bare
-# repository), whatever GIT_* says (round 10, M1, B-2: clones two levels down, a directory of bare repositories, GIT_DIR=/nonexistent)
+# repository, HEAD a file or a link), whatever GIT_* says (round 10, M1, B-2, A-F6): your home or a directory of lsn-socle kept in Git
 git_rule() {
-  case "$2/" in */.git/*|*.git/*) fail "$1 is inside a Git directory" ;; esac
   p=$2
   while [ ! -d "$p" ]; do p=$(dirname "$p"); done
   while :; do
-    if [ -d "$p/.git" ] || [ -f "$p/.git" ] || [ -L "$p/.git" ] || { [ -f "$p/HEAD" ] && [ -d "$p/objects" ] && [ -d "$p/refs" ]; }; then
+    if [ -d "$p/.git" ] || [ -f "$p/.git" ] || [ -L "$p/.git" ] || { { [ -f "$p/HEAD" ] || [ -L "$p/HEAD" ]; } && [ -d "$p/objects" ] && [ -d "$p/refs" ]; }; then
       fail "$1 is in a Git repository ($p): its hooks would be mounted into the container"
     fi
     [ "$p" = / ] && break
@@ -166,8 +164,8 @@ git_rule() {
   done
   env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$2" >/dev/null 2>&1 || fail "$1 is inside a Git work tree"
   [ -d "$2" ] || return 0
-  # down four levels (~/src/<host>/<org>/<repository>); an error of the search or more than 1000 names found is a no
-  found=$(find "$2" -maxdepth 4 \( -name .git -o -name HEAD \) -print 2>&1) || fail "$1 cannot be searched for Git repositories"
+  # down four levels; an error of the search, more than 60 seconds, or more than 1000 names found is a no
+  found=$(timeout 60 find "$2" -maxdepth 4 \( -name .git -o -name HEAD \) -print 2>&1) || fail "$1 cannot be searched for Git repositories"
   [ "$(printf '%s\n' "$found" | wc -l)" -le 1000 ] || fail "$1 holds too many names to be searched for Git repositories"
   printf '%s\n' "$found" | while IFS= read -r hit; do
     case $hit in
@@ -177,31 +175,27 @@ git_rule() {
     esac
   done || fail "$1 holds a Git repository: its hooks would be mounted into the container"
 }
-# A directory that is mounted into the container (round 8, SF-3 to round 10): checked on the text and on the real path of the directory, or of its nearest
-# existing parent when it is not there yet; before anything is created or changed, and again after. The real path judged is the one that is mounted.
+# A directory that is mounted into the container (round 8, SF-3 to round 10): judged on its real path, or that of its nearest existing parent when it is
+# not there yet; the cheap checks first; before anything is created or changed, and again after. The real path judged is the one that is mounted.
 safe_mount() {
   eval "d=\$$1"
-  case "$d/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac
+  case "$d/" in */.ssh/*|*/.gnupg/*|*/.git/*|*.git/*) fail "$1 is or is inside .ssh, .gnupg or a Git directory: it would be mounted into the container" ;; esac
   a=$d
   while [ ! -d "$a" ]; do a=$(dirname "$a"); done
   r=$(realpath --canonicalize-existing -- "$a") || fail "$1 cannot be resolved"
   [ "$a" = "$d" ] || r=${r%/}/${d#"${a%/}"/}
-  case "$r/" in */.ssh/*|*/.gnupg/*) fail "$1 is or is inside .ssh or .gnupg: it would be mounted into the container" ;; esac
+  # the real path as a value, before anything is created (round 10, A-F5: a ':' in the target of a link went into --eev, after a directory was made)
+  case $r in /*) ;; *) fail "$1 does not resolve to an absolute path" ;; esac
+  case $r in *[!A-Za-z0-9._/-]*) fail "$1 resolves to a path with a character that is not allowed" ;; esac
+  case "$r/" in */.ssh/*|*/.gnupg/*|*/.git/*|*.git/*) fail "$1 is or is inside .ssh, .gnupg or a Git directory: it would be mounted into the container" ;; esac
+  dedicated "$1" "$r"
   case "$r/" in "$TREE_REAL"/*) fail "$1 is the working tree or inside it: the tree would be mounted into the container" ;; esac
   case "$TREE_REAL/" in "${r%/}/"*) fail "$1 is a directory above the working tree: the tree would be mounted into the container" ;; esac
-  git_rule "$1" "$r"
-  home_rule "$1" "$r" "$HOME_REAL"
-  home_rule "$1" "$r" "$ACCOUNT_REAL"
   if [ -d "$r" ]; then  # a directory that exists is yours alone (round 10, B5: a 0777 AWS_DIR holds the profile that the run trusts)
     [ "$(stat -c %u "$r")" = "$(id -u)" ] || fail "$1 is not yours: its owner is another user"
     case "$(stat -c %A "$r")" in ?????w????|????????w?) fail "$1 can be written by the group or by everyone" ;; esac
   fi
-  case "$r" in
-    /|/etc|/etc/*|/usr|/usr/*|/bin|/bin/*|/sbin|/sbin/*|/lib|/lib/*|/lib64|/lib64/*|/boot|/boot/*|/dev|/dev/*|/proc|/proc/*|/sys|/sys/*|/run|/run/*|\
-    /var|/var/lib|/var/lib/*|/var/run|/var/run/*|/var/log|/var/log/*|/var/cache|/var/cache/*|/var/spool|/var/spool/*|/var/mail|/var/mail/*|\
-    /opt|/opt/*|/srv|/srv/*|/mnt|/mnt/*|/media|/media/*|/home|/root|/tmp|/var/tmp|/nix|/nix/*)
-      fail "$1 is a directory of the system ($r): it would be mounted into the container" ;;
-  esac
+  git_rule "$1" "$r"
   eval "REAL_$1=\$r"
 }
 for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do safe_mount "$name"; done
@@ -286,7 +280,12 @@ elif [ -z "$CHECK_MODE" ]; then
   echo "AWS profile $AWS_PROFILE: credentials valid"
 fi
 
-set -- "$NAVIGATOR" run --eei "$EE_IMAGE" --lf "$CACHE_ROOT/ansible-navigator.log" "startx.lasuite_socle.$PLAYBOOK"
+# the log of the navigator outside every mounted directory (round 10, A-F8: in the cache root, a link planted from the container would make the navigator
+# on the host append to any file of yours)
+LOG_DIR=$HOME_REAL/.local/state/lsn-socle
+mkdir -p "$LOG_DIR"
+[ -d "$LOG_DIR" ] && [ ! -L "$LOG_DIR" ] && [ "$(stat -c %u "$LOG_DIR")" = "$(id -u)" ] || fail "$LOG_DIR is not a directory of yours"
+set -- "$NAVIGATOR" run --eei "$EE_IMAGE" --lf "$LOG_DIR/ansible-navigator.log" "startx.lasuite_socle.$PLAYBOOK"
 set -- "$@" --eev "$VARS_JSON:$VARS_JSON:ro" --eev "$OUTPUT_ROOT:$OUTPUT_ROOT:rw" --eev "$CACHE_ROOT:$CACHE_ROOT:rw"
 [ -z "$EEV_SECRETS" ] || set -- "$@" --eev "$EEV_SECRETS:$EEV_SECRETS:ro"
 if [ -f "$AWS_DIR/config" ]; then
