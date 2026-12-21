@@ -1962,8 +1962,10 @@
       - >-
         test_script_text is search('(?m)^env -i "HOME=[$]HOME" "PATH=[$]PATH" "PYTHONUSERBASE=[$]NO_USER_BASE" "[$]PYTHON" [$]PYFLAGS -P -c 0 2>/dev/null'
         ~ ' && PYFLAGS="[$]PYFLAGS -P"$')
+      # every line that runs PYTHON names the empty user base; the line that judges the program (B-1) runs nothing, and is the only one left out, word for word
       - >-
-        test_script_text | regex_findall('(?m)^[^#]*"[$]PYTHON" ') | reject('search', 'PYTHONUSERBASE=[$]NO_USER_BASE') | list | length == 0
+        test_script_text | regex_findall('(?m)^[^#]*"[$]PYTHON" ') | reject('search', 'PYTHONUSERBASE=[$]NO_USER_BASE')
+        | reject('equalto', 'resolve_program PYTHON "$PYTHON" ') | list | length == 0
       - test_script_text is search('(?m)^env -i "HOME=[$]HOME" "PATH=[$]PATH" "RUN_ENV=')
       - test_script_text is search('"PYTHONUSERBASE=[$]HOME/[.]local"')
       - test_script_text is not search(':=[$]HOME')
