@@ -1,7 +1,7 @@
 ---
 # One cluster name given to the role tofu with a target (lsn-security, round 10, B-2): refused by the name check, or accepted by it (then the unlock
 # without a confirmation is what refuses, after the check).
-- name: "A cluster name with a target: {{ test_case.name | to_json }} {{ test_case.target }}"
+- name: "A cluster name with a target: {{ (test_case.name | to_json) ~ ' ' ~ test_case.target }}"
   block:
     - name: Unlock with that name and target
       ansible.builtin.include_role:
