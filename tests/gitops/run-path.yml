@@ -1951,7 +1951,7 @@
       - test_makefile is not search('(?m)^export RUN_[A-Z_]+ :=')
       - test_script_text is search('(?m)^set -- env -i "HOME=[$]RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=[$]TREE_REAL/ansible-navigator.yml" "[$]@"$')
       # the navigator runs from the empty directory of the run, which is in the state directory, never in a mounted one (round 10, sixth pass, H1, F2)
-      - test_script_text is search('(?m)^cd "[$]RUN_DIR/cwd"\n"[$]@"$')
+      - test_script_text is search('(?m)^cd "[$]RUN_DIR/cwd"\nrun_filtered "[$]RUN_DIR/status" "[$]@"')
       - test_script_text is search('(?m)^RUN_DIR=[$][(]mktemp -d "[$]STATE_DIR/run[.]XXXXXXXXXX"[)]$')
       - test_script_text is not search('mktemp -d "[$]CACHE_ROOT')
       - test_script_text is search('"[$]PYTHON" [$]PYFLAGS scripts/normalise-run.py --out')

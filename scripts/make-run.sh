@@ -92,8 +92,14 @@ typed_on_make() {
   # the source first (round 10, B-4): MAKEFLAGS, GNUMAKEFLAGS or MAKEFILES in the environment of that make can give it words and code; then none counts.
   # An environment that cannot be read is a no.
   menv=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null) || { GATE_WHY="the environment of make cannot be read"; return 1; }
-  # grep -E, not a sed BRE with \| (GNU only: another sed would find nothing and skip the check, round 10, sixth pass)
-  GATE_WHY=$(printf '%s\n' "$menv" | LC_ALL=C grep -Eo '^(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES)=' | head -n 1 | tr -d =)
+  # a case on each line, no other program: a sed BRE with \| is GNU only (sixth pass), and a pipeline took the status of its last command, so an error
+  # of grep left GATE_WHY empty and the gate open (lsn-security, round 10, B-6). A line break inside a value can only add a refusal.
+  GATE_WHY=
+  while IFS= read -r line; do
+    case $line in MAKEFLAGS=*|GNUMAKEFLAGS=*|MAKEFILES=*) GATE_WHY=${line%%=*}; break ;; esac
+  done <<EOF_MENV
+$menv
+EOF_MENV
   if [ -n "$GATE_WHY" ]; then GATE_WHY="$GATE_WHY is in the environment of make: unset it to run another image"; return 1; fi
   # whole arguments (round 10, N2): an argument that holds a line break would be read as two, so there must be as many lines as arguments; and an argument
   # counts only when it is an assignment and the argument before it is not an option (its value: -o, --eval, -sW and the like; a flag without a value
@@ -227,7 +233,9 @@ EEV_SECRETS=
 [ -d "$SECRETS_DIR" ] && EEV_SECRETS=$SECRETS_DIR
 # The containers of the runs write in the output root: a program kept there (a bin/ or a virtual environment) is what a container may have rewritten.
 progs=$(find "$OUTPUT_ROOT" -maxdepth 2 -type d \( -name bin -o -name venv -o -name .venv \) -print 2>/dev/null | head -n 3)
-[ -z "$progs" ] || printf 'warning: the output root holds programs that the containers of the runs could rewrite, never run them on the host:\n%s\n' "$progs" >&2
+# the names were made by containers: printed through the filter of run_filtered (L-d)
+[ -z "$progs" ] || printf 'warning: the output root holds programs that the containers of the runs could rewrite, never run them on the host:\n%s\n' "$progs" \
+  | LC_ALL=C tr -d '\000-\010\013-\037\177' >&2
 
 # The directory of the run: the file of extra variables (mounted read-only, the only thing of it that is), the answer of the checker, the empty user base, the
 # HOME of the navigator and its empty working directory. Created by mktemp (0700, unpredictable name) under ~/.local/state/lsn-socle, which no run mounts
@@ -347,4 +355,4 @@ if [ -d "$RUNTIME_DIR" ]; then set -- "XDG_RUNTIME_DIR=$RUNTIME_DIR" "$@"; fi
 if [ -S "$RUNTIME_DIR/bus" ]; then set -- "DBUS_SESSION_BUS_ADDRESS=unix:path=$RUNTIME_DIR/bus" "$@"; fi
 set -- env -i "HOME=$RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=$TREE_REAL/ansible-navigator.yml" "$@"
 cd "$RUN_DIR/cwd"
-"$@"
+run_filtered "$RUN_DIR/status" "$@"  # stdin from /dev/null, the output filtered, the status kept (L-d)

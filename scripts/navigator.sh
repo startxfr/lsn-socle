@@ -1,7 +1,10 @@
 #!/bin/sh
 # Runs ansible-navigator for the targets of the Makefile other than `make run` (which scripts/make-run.sh runs the same way):
-#   sh scripts/navigator.sh test <image> tests/<role>/<playbook>.yml     the test-* targets
-#   sh scripts/navigator.sh aws-profile <image>                          ee-check: a fake AWS profile is seen inside the image as make run mounts one
+#   NAV_IMAGE=<image> sh scripts/navigator.sh test tests/<role>/<playbook>.yml   the test-* targets
+#   NAV_IMAGE=<image> sh scripts/navigator.sh aws-profile                        ee-check: a fake AWS profile is seen inside the image as make run mounts one
+#   NAV_IMAGE=<image> sh scripts/navigator.sh versions                           ee-check: the versions of the tools inside the image (podman, no network)
+# The image comes from the environment (the Makefile exports it raw), never from a recipe line that the shell would expand first (lsn-security, round
+# 10, L-i). stdin is /dev/null and the output is filtered (scripts/run-rules.sh, run_filtered; L-d).
 # Run it from the root of the repository. It calls no cloud API.
 #
 # What the container gets (lsn-security, round 10, sixth pass):
@@ -17,8 +20,9 @@
 set -eu
 umask 077
 fail() { echo "navigator.sh: $*" >&2; exit 2; }
-[ $# -ge 2 ] || fail "usage: sh scripts/navigator.sh test <image> tests/<role>/<playbook>.yml | aws-profile <image>"
-MODE=$1; IMAGE=$2; shift 2
+[ $# -ge 1 ] || fail "usage: NAV_IMAGE=<image> sh scripts/navigator.sh test tests/<role>/<playbook>.yml | aws-profile | versions"
+MODE=$1; shift
+IMAGE=${NAV_IMAGE:-}
 case $IMAGE in ''|-*|*[!A-Za-z0-9._/:@-]*) fail "the image is not a plain image reference" ;; esac
 # PATH: the rule of make-run.sh (round 10, sixth pass, lsn-main N3): printable ASCII, at most 4000 characters, absolute directories only (an empty or
 # relative entry means the current directory)
@@ -82,11 +86,22 @@ case $MODE in
       --eev "$A/cache:/root/.aws/sso/cache:ro" -- \
       'aws configure list --profile lsn-socle-fake | grep -q "eu-west-3" && test -d /root/.aws/sso/cache && test ! -e /root/.aws/credentials && test ! -e /root/.aws/config'
     ;;
+  versions)
+    [ $# -eq 0 ] || fail "versions takes no argument"
+    ;;
   *) fail "unknown mode $MODE" ;;
 esac
 
 # the environment of make-run.sh: what podman and the navigator need, derived from the checked home, never from the caller
-set -- "$NAVIGATOR" "$@"
+if [ "$MODE" = versions ]; then
+  # podman itself, not the navigator: no mount, no network, no relabelling (ADR-0006)
+  resolve_program podman podman "$TREE"
+  set -- "$PROGRAM" run --rm --network=none --security-opt=label=disable "$IMAGE" sh -c 'ansible --version | head -3; \
+ansible-galaxy collection list 2>/dev/null | grep -E "startx|kubernetes"; tofu version | head -1; oc version --client | head -1; \
+openshift-install version | head -1; helm version --short; aws --version; python3.14 --version'
+else
+  set -- "$NAVIGATOR" "$@"
+fi
 for name in LANG LC_ALL LC_CTYPE TERM; do
   eval "value=\${$name:-}"
   if [ -n "$value" ]; then set -- "$name=$value" "$@"; fi
@@ -97,5 +112,5 @@ if [ -d "$RUNTIME_DIR" ]; then set -- "XDG_RUNTIME_DIR=$RUNTIME_DIR" "$@"; fi
 if [ -S "$RUNTIME_DIR/bus" ]; then set -- "DBUS_SESSION_BUS_ADDRESS=unix:path=$RUNTIME_DIR/bus" "$@"; fi
 cd "$RUN/cwd"
 rc=0
-env -i "HOME=$RUN/home" "ANSIBLE_NAVIGATOR_CONFIG=$TREE/ansible-navigator.yml" "$@" || rc=$?
+run_filtered "$RUN/status" env -i "HOME=$RUN/home" "ANSIBLE_NAVIGATOR_CONFIG=$TREE/ansible-navigator.yml" "$@" || rc=$?
 exit "$rc"

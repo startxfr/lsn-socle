@@ -103,3 +103,16 @@ own_walk() {
   done
   [ "$q" = "$HOME_REAL" ] || fail "$1: $2 is not under your home ($HOME_REAL)"
 }
+
+# run_filtered <status file> <command...>: runs the command with stdin from /dev/null (no playbook asks for input, and a container does not read what you
+# type), and its output, stdout and stderr together, through a filter that keeps printable characters, line breaks and tabs: what a container prints
+# cannot move the cursor, write the clipboard (OSC 52), make links or make the terminal answer (lsn-security, round 10, L-d). Returns the status of the
+# command, kept in a file of the caller (sh has no pipefail). Bytes of 0x80 and above stay (UTF-8): a terminal in UTF-8 mode does not read them as controls.
+run_filtered() {
+  st=$1; shift
+  rm -f -- "$st"
+  { "$@" </dev/null 2>&1; echo "$?" > "$st"; } | LC_ALL=C tr -d '\000-\010\013-\037\177'
+  rc=; read -r rc < "$st" 2>/dev/null || rc=
+  case $rc in ''|*[!0-9]*) rc=1 ;; esac
+  return "$rc"
+}

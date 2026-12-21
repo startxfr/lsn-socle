@@ -57,7 +57,11 @@ AWS_DIR         ?= $(HOME)/.config/lsn/aws
 AWS_SSO_CACHE   ?= $(HOME)/.aws/sso/cache
 # The other navigator runs (test-*, ee-check) go through scripts/navigator.sh: from an empty private directory, the tree mounted read-only, an empty
 # environment and HOME, the log in ~/.local/state/lsn-socle (lsn-security, round 10, sixth pass: H1, M1, M2).
-NAVIGATOR_TEST   = sh scripts/navigator.sh test $(EE_LOCAL)
+# The images reach scripts/navigator.sh through the environment, raw: the recipes name only the shell variable, so the shell never expands the value
+# before the script judges it (lsn-security, round 10, L-i). EE_IMAGE not given is the pinned image.
+override export NAV_EE_LOCAL := $(value EE_LOCAL)
+override export NAV_EE_IMAGE := $(if $(filter undefined,$(ORIGIN_EE_IMAGE)),$(EE_PUBLISHED),$(value EE_IMAGE))
+NAVIGATOR_TEST   = NAV_IMAGE="$$NAV_EE_LOCAL" sh scripts/navigator.sh test
 # AWS profiles inside the EE, where HOME is /root (ADR-0006): the lab directory at its host path with the files by
 # environment variable, and the SSO token cache at /root/.aws/sso/cache, where the AWS CLI looks for it (no variable).
 AWS_MOUNTS       = $(if $(wildcard $(AWS_DIR)/config),--eev "$(AWS_DIR):$(AWS_DIR):ro" \
@@ -148,14 +152,13 @@ ee-pin: ## Propose the digest of the published devel image as the pin of ansible
 
 .PHONY: ee-check
 ee-check: ## Print the versions of the tools inside the execution environment (EE_IMAGE=$(EE_LOCAL) for a local build)
-	$(ENGINE) run --rm $(EE_IMAGE) sh -c 'ansible --version | head -3; ansible-galaxy collection list 2>/dev/null | grep -E "startx|kubernetes"; \
-	  tofu version | head -1; oc version --client | head -1; openshift-install version | head -1; helm version --short; aws --version; python3.14 --version'
+	@NAV_IMAGE="$$NAV_EE_IMAGE" sh scripts/navigator.sh versions
 	@$(MAKE) --no-print-directory ee-aws-profile
 
 .PHONY: ee-aws-profile
 ee-aws-profile: # used by ee-check: offline proof that an AWS profile mounted as make run does is seen inside the EE, by its file variable and under /root/.aws
 	@# scripts/navigator.sh makes the fake AWS directory itself: never AWS_DIR or AWS_SSO_CACHE, so no directory of yours is mounted (round 10, M2)
-	@sh scripts/navigator.sh aws-profile $(EE_IMAGE) && \
+	@NAV_IMAGE="$$NAV_EE_IMAGE" sh scripts/navigator.sh aws-profile && \
 	  echo "AWS profile mounts: ok (the lab config by AWS_CONFIG_FILE, the SSO cache at /root/.aws/sso/cache, nothing else of ~/.aws)" \
 	  || { echo "AWS profile mounts: the fake profile or the SSO cache is not seen inside the EE as expected" >&2; exit 1; }
 

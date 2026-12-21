@@ -73,7 +73,7 @@ check "RUN_* of the environment do not beat what is typed, with make -e" \
 # AWS_DIR or AWS_SSO_CACHE (round 10, sixth pass, M2), and not through scripts/make-run.sh (make -n: printed, nothing run)
 T=$D/aws-tmp
 out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -n --no-print-directory ee-aws-profile AWS_DIR="$T" AWS_SSO_CACHE="$T/cache" 2>&1)
-check_has "ee-aws-profile runs scripts/navigator.sh aws-profile" "$out" "sh scripts/navigator.sh aws-profile "
+check_has "ee-aws-profile runs scripts/navigator.sh aws-profile" "$out" "sh scripts/navigator.sh aws-profile"
 CASES=$((CASES + 1))
 if printf '%s\n' "$out" | grep -qF -e make-run.sh -e "$T"; then echo "FAIL ee-aws-profile goes through make-run.sh or takes AWS_DIR"; FAILED=$((FAILED + 1))
 else echo "ok   ee-aws-profile neither goes through make-run.sh nor takes AWS_DIR"; fi
@@ -206,6 +206,10 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   attack "the two words typed beside a MAKEFLAGS of the environment" "MAKEFLAGS=-s" -- EE_IMAGE=attacker.example.invalid/ee:1 LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
   # the refusal names the variable to unset (round 10, B-4; sixth pass: found with grep -E, not a GNU-only sed)
   check_has "make run: the refusal names MAKEFLAGS of the environment" "$out" "MAKEFLAGS is in the environment of make: unset it to run another image"
+  # the same for the two other names (lsn-security, round 10, B-5, M3: a mutant that dropped them survived)
+  : > "$D/empty.mk"
+  attack "the two words typed beside a GNUMAKEFLAGS of the environment" "GNUMAKEFLAGS=-s" -- EE_IMAGE=attacker.example.invalid/ee:1 LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
+  attack "the two words typed beside a MAKEFILES of the environment" "MAKEFILES=$D/empty.mk" -- EE_IMAGE=attacker.example.invalid/ee:1 LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
   # the words as the value of an option, or inside a typed value with line breaks, do not count (round 10, N2)
   attack "the words as values of -o" "MAKEFLAGS=$BOTH" -- -o EE_IMAGE=attacker.example.invalid/ee:1 -o LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
   attack "the words inside a typed value with line breaks" "MAKEFLAGS=$BOTH" -- "FOO=1
@@ -329,8 +333,8 @@ case $NAV_REAL in "$D"/*) NAV_REAL= ;; esac
 if [ -n "$NAV_REAL" ] && command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null && [ -r /proc/self/cmdline ]; then
   E=$D/engine; mkdir -m 700 "$E" "$E/bin"
   # the navigator of this host, with its own user site (the run gives it a private HOME); and a podman that only records
-  printf '#!/bin/sh\nexec env PYTHONUSERBASE="%s/.local" "%s" "$@"\n' "$HOME" "$NAV_REAL" > "$E/nav"
-  printf '#!/bin/sh\ncase $1 in run) printf "%%s\\n" "$@" > "%s/run"; prev=; for a in "$@"; do [ "$prev" = --env-file ] && cp "$a" "%s/env"; prev=$a; done ;; esac\nexit 0\n' "$E" "$E" > "$E/bin/podman"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/navargv"\nexec env PYTHONUSERBASE="%s/.local" "%s" "$@"\n' "$E" "$HOME" "$NAV_REAL" > "$E/nav"
+  printf '#!/bin/sh\ncase $1 in run) printf "%%s\\n" "$@" > "%s/run"; prev=; for a in "$@"; do [ "$prev" = --env-file ] && cp "$a" "%s/env"; prev=$a; done; wc -c > "%s/stdin"; printf "\\033]52;c;eA==\\007planted-osc\\n" ;; esac\nexit 0\n' "$E" "$E" "$E" > "$E/bin/podman"
   chmod 755 "$E/nav" "$E/bin/podman"
   # what a person's shell may hold: an agent socket, a .ssh of the home, a variable of theirs
   mkdir -m 700 "$H/.ssh" "$E/agent"; : > "$E/agent/sock"
@@ -384,10 +388,55 @@ $H/.local/state/lsn-socle/nav.*/aws/cache:/root/.aws/sso/cache:ro
 $H/.local/state/lsn-socle/nav.*/cwd/:$H/.local/state/lsn-socle/nav.*/cwd/
 $RUNTMP:/runner/:Z
 ${RUNTMP}artifacts/:/runner/artifacts/:Z"
+  # what the container prints reaches the terminal filtered, and it reads nothing of what is typed (lsn-security, round 10, L-d): the stub podman reads
+  # its stdin and prints an OSC 52 sequence (write the clipboard) with a marker; the marker comes through, the ESC and the BEL do not
+  printf 'typed secret\n' > "$E/typed"
+  # io_ok <label> <output>: stdin of the engine was empty, the marker came through, no ESC nor BEL
+  io_ok() {
+    CASES=$((CASES + 1))
+    if [ "$(cat "$E/stdin" 2>/dev/null)" = 0 ] && printf '%s' "$2" | grep -qF planted-osc && ! printf '%s' "$2" | LC_ALL=C grep -q "$(printf '[\033\007]')"; then
+      echo "ok   $1: no stdin for the container, its output filtered"
+    else echo "FAIL $1: stdin $(cat "$E/stdin" 2>/dev/null), or a control character reached the terminal"; FAILED=$((FAILED + 1)); fi
+  }
+  rm -f "$E/run" "$E/stdin"; out=$(shellenv make -s --no-print-directory run PLAYBOOK=gitops ENV="$D/env.yml" STEP=render < "$E/typed" 2>&1)
+  io_ok "make run" "$out"
+  rm -f "$E/run" "$E/stdin"; out=$(shellenv make -s --no-print-directory test-check < "$E/typed" 2>&1)
+  io_ok "make test-check" "$out"
+  rm -f "$E/run" "$E/stdin"; out=$(shellenv NAV_IMAGE=localhost/x:1 sh scripts/navigator.sh versions < "$E/typed" 2>&1)
+  io_ok "navigator.sh versions (ee-check)" "$out"
+  CASES=$((CASES + 1))
+  if [ -f "$E/run" ] && grep -qxF -- --network=none "$E/run" && grep -qxF localhost/x:1 "$E/run" && ! grep -qxF -- -v "$E/run"; then
+    echo "ok   navigator.sh versions: the image without network and without any mount"
+  else echo "FAIL navigator.sh versions: another engine argument vector"; FAILED=$((FAILED + 1)); fi
+  # the mode and the playbook artifacts come from ansible-navigator.yml only: no option of the command line overrides them (lsn-main on 89a3c1a)
+  for target in run test-check ee-aws-profile; do
+    CASES=$((CASES + 1)); rm -f "$E/navargv"
+    if [ "$target" = run ]; then shellenv make -s --no-print-directory run PLAYBOOK=gitops ENV="$D/env.yml" STEP=render >/dev/null 2>&1
+    else shellenv make -s --no-print-directory "$target" >/dev/null 2>&1; fi
+    if [ -f "$E/navargv" ] && ! grep -qE -- '^(-m|--mode|--pae|--playbook-artifact-enable)(=|$)' "$E/navargv"; then
+      echo "ok   make $target: no option of the navigator sets the mode or the playbook artifacts"
+    else echo "FAIL make $target: the navigator was not run, or got an option that sets the mode or the playbook artifacts"; FAILED=$((FAILED + 1)); fi
+  done
+  # the status of the navigator is kept through the filter
+  printf '#!/bin/sh\nexit 7\n' > "$E/navfail"; chmod 755 "$E/navfail"
+  CASES=$((CASES + 1)); rc=0
+  shellenv NAVIGATOR="$E/navfail" NAV_IMAGE=localhost/x:1 sh scripts/navigator.sh test tests/check/test.yml >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -eq 7 ]; then echo "ok   navigator.sh returns the status of the navigator through the filter"
+  else echo "FAIL navigator.sh returned $rc for a navigator that failed with 7"; FAILED=$((FAILED + 1)); fi
+  # the images come from the environment: never pasted into a recipe line, and judged by navigator.sh (lsn-security, round 10, L-i)
+  for target in test-check ee-check ee-aws-profile; do
+    CASES=$((CASES + 1))
+    out=$(make -n --no-print-directory "$target" EE_LOCAL='x;touch pwned' EE_IMAGE='x;touch pwned' 2>&1)
+    if printf '%s' "$out" | grep -qF 'touch pwned'; then echo "FAIL make $target pastes the image into its recipe"; FAILED=$((FAILED + 1))
+    else echo "ok   make $target names the image by a variable of the environment only"; fi
+  done
+  CASES=$((CASES + 1)); rm -f "$E/run"
+  if shellenv make -s --no-print-directory test-check EE_LOCAL='x;y' >/dev/null 2>&1 || [ -f "$E/run" ]; then echo "FAIL make test-check ran the image 'x;y'"; FAILED=$((FAILED + 1))
+  else echo "ok   make test-check refuses the image 'x;y' before the engine"; fi
   # navigator.sh takes only a playbook of tests/, and leaves nothing behind
   for bad in "$TREE/tests/check/test.yml" playbooks/gitops.yml tests/../playbooks/gitops.yml; do
     CASES=$((CASES + 1))
-    if shellenv sh scripts/navigator.sh test localhost/x:1 "$bad" >/dev/null 2>&1; then echo "FAIL navigator.sh took the playbook $bad"; FAILED=$((FAILED + 1))
+    if shellenv NAV_IMAGE=localhost/x:1 sh scripts/navigator.sh test "$bad" >/dev/null 2>&1; then echo "FAIL navigator.sh took the playbook $bad"; FAILED=$((FAILED + 1))
     else echo "ok   navigator.sh refuses the playbook $bad"; fi
   done
   # navigator.sh judges the tree, the home and PATH as make-run.sh does (round 10, sixth pass, lsn-main N1-N3): refused before the engine runs
@@ -395,7 +444,7 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   nav_refused() {
     label=$1; want=$2; from=$3; shift 3
     CASES=$((CASES + 1)); rm -f "$E/run"
-    msg=$(cd "$from" && shellenv "$@" /bin/sh "$TREE/scripts/navigator.sh" test localhost/x:1 tests/a.yml 2>&1 >/dev/null) && rc=0 || rc=$?
+    msg=$(cd "$from" && shellenv NAV_IMAGE=localhost/x:1 "$@" /bin/sh "$TREE/scripts/navigator.sh" test tests/a.yml 2>&1 >/dev/null) && rc=0 || rc=$?
     if [ "$rc" -ne 0 ] && [ ! -f "$E/run" ] && printf '%s' "$msg" | grep -qF -- "$want"; then echo "ok   navigator.sh refuses $label"
     else echo "FAIL navigator.sh did not refuse $label (rc $rc): $msg"; FAILED=$((FAILED + 1)); fi
   }
@@ -431,7 +480,7 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   nav_refused "a log that is a link" "ansible-navigator.log is a link" "$E/t2" HOME="$E/hlog"
   for img in 'x;y' '-x' 'a b'; do
     CASES=$((CASES + 1)); rm -f "$E/run"
-    if (cd "$E/t2" && shellenv /bin/sh "$TREE/scripts/navigator.sh" test "$img" tests/a.yml >/dev/null 2>&1) || [ -f "$E/run" ]; then
+    if (cd "$E/t2" && shellenv NAV_IMAGE="$img" /bin/sh "$TREE/scripts/navigator.sh" test tests/a.yml >/dev/null 2>&1) || [ -f "$E/run" ]; then
       echo "FAIL navigator.sh took the image '$img'"; FAILED=$((FAILED + 1))
     else echo "ok   navigator.sh refuses the image '$img'"; fi
   done
@@ -447,7 +496,7 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   # the navigator gets the absolute entries only: a navigator that records its PATH
   printf '#!/bin/sh\nprintf "%%s" "$PATH" > "%s/path"\n' "$E" > "$E/navp"; chmod 755 "$E/navp"
   CASES=$((CASES + 1)); rm -f "$E/path"
-  (cd "$E/t2" && shellenv PATH="bin::$E/bin:.:/usr/bin:/bin" NAVIGATOR="$E/navp" /bin/sh "$TREE/scripts/navigator.sh" test localhost/x:1 tests/a.yml >/dev/null 2>&1) || true
+  (cd "$E/t2" && shellenv PATH="bin::$E/bin:.:/usr/bin:/bin" NAVIGATOR="$E/navp" NAV_IMAGE=localhost/x:1 /bin/sh "$TREE/scripts/navigator.sh" test tests/a.yml >/dev/null 2>&1) || true
   if [ -f "$E/path" ] && [ "$(cat "$E/path")" = "$E/bin:/usr/bin:/bin" ]; then echo "ok   navigator.sh gives the navigator only the absolute entries of PATH"
   else echo "FAIL navigator.sh gave the navigator PATH=$(cat "$E/path" 2>/dev/null)"; FAILED=$((FAILED + 1)); fi
   CASES=$((CASES + 1))
