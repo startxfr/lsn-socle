@@ -2086,6 +2086,7 @@
     - {name: lab--sno, refused: true}
     - {name: 1abc, refused: true}
     - {name: a, refused: true}
+    - {name: "labsno\n", refused: true}
     - {name: abcdefghijklmnopqrs, refused: false}
   loop_control:
     loop_var: test_case

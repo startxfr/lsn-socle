@@ -62,7 +62,7 @@
 
     - name: Require it
       ansible.builtin.assert:
-        that: openshift_install_sha256 is match('^[0-9a-f]{64}$')
+        that: openshift_install_sha256 is match('^[0-9a-f]{64}\Z')
         fail_msg: "No checksum for {{ openshift_install_archive }} in {{ openshift_install_base_url }}/sha256sum.txt."
         quiet: true
 

@@ -1,0 +1,25 @@
+---
+# One cluster name given to the role tofu with a target (lsn-security, round 10, B-2): refused by the name check, or accepted by it (then the unlock
+# without a confirmation is what refuses, after the check).
+- name: "Cluster name {{ test_case.name | to_json }} with {{ test_case.target }}"
+  block:
+    - name: Unlock with that name and target
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.tofu
+      vars:
+        tofu_cluster: "{{ test_case.name }}"
+        tofu_target: "{{ test_case.target }}"
+        tofu_action: unlock
+        tofu_unlock_id: 0a1b2c3d
+        tofu_unlock_confirm: ""
+
+    - name: Not reached
+      ansible.builtin.fail:
+        msg: the unlock without a confirmation was accepted
+  rescue:
+    - name: The refusal is the one the case expects
+      ansible.builtin.assert:
+        that: >-
+          ansible_failed_result.msg | default('') is search('2 to 19 characters' if test_case.refused else 'tofu_unlock_confirm')
+        fail_msg: "{{ ansible_failed_result.msg | default('') }}"
+        quiet: true

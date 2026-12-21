@@ -136,7 +136,7 @@ gitops_bucket_prefix: >-
 # The S3 endpoint of the chart (helm-hachley, E1c): https, a DNS name of at least three labels whose last label starts with a letter, an optional port, no
 # path, query or fragment, and no local or cluster name (localhost, local, localdomain, internal, svc, cluster, pod, home.arpa).
 gitops_s3_endpoint_pattern: "^https://([A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?[.]){2,}\
-  [A-Za-z]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?(:[1-9][0-9]{0,4})?$"
+  [A-Za-z]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?(:[1-9][0-9]{0,4})?\\Z"
 gitops_s3_endpoint_local_names: "(^|[.])(localhost|local|localdomain|internal|svc|cluster|pod|home[.]arpa)(:[0-9]+)?$"
 gitops_root_vars: >-
   {{ {'domain': gitops_apps_domain, 'platformNamespace': gitops_platform_namespace,

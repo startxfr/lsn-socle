@@ -109,6 +109,9 @@
         - name: a cluster name of one character
           vars: {openshift_install_action: install-config, openshift_install_cluster: a}
           msg: 2 to 19 characters
+        - name: a cluster name with a line break at the end ($ of Python matches before it; lsn-security, L-h)
+          vars: {openshift_install_action: install-config, openshift_install_cluster: "labsno\n"}
+          msg: 2 to 19 characters
       loop_control:
         loop_var: test_case
         label: "{{ test_case.name }}"

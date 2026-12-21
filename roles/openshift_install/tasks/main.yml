@@ -5,13 +5,13 @@
       - openshift_install_action in ['install-config', 'install', 'destroy']
       # 2 to 19 characters and no double dash: the installer cuts names at 21 characters and collapses dashes in the infrastructure ID, so a longer
       # name could not be told from another cluster (scripts/no-other-cluster.sh, lsn-security round 10, A8, A-F1)
-      - openshift_install_cluster is match('^[a-z][-a-z0-9]{0,17}[a-z0-9]$')
+      - openshift_install_cluster is match('^[a-z][-a-z0-9]{0,17}[a-z0-9]\Z')
       - "'--' not in openshift_install_cluster"
       - openshift_install_base_domain | length > 0
       - openshift_install_aws_region | length > 0
       - openshift_install_distribution in ['ocp', 'okd']
-      - openshift_install_version is match('^4\.[0-9]+\.[0-9]+$' if openshift_install_distribution == 'ocp'
-        else '^[0-9]+\.[0-9]+\.[0-9]+-okd-scos\.[0-9]+$')
+      - openshift_install_version is match('^4\.[0-9]+\.[0-9]+\Z' if openshift_install_distribution == 'ocp'
+        else '^[0-9]+\.[0-9]+\.[0-9]+-okd-scos\.[0-9]+\Z')
       - openshift_install_control_plane_replicas | int in [1, 3]
       - openshift_install_compute_replicas | int >= 0
       - openshift_install_action != 'destroy' or openshift_install_confirm_destroy == openshift_install_cluster

@@ -2,7 +2,7 @@
 - name: Check the inputs
   ansible.builtin.assert:
     that:
-      - teardown_check_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - teardown_check_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\Z')
       - teardown_check_region | length > 0
       - teardown_check_base_domain | length > 0
     fail_msg: "Invalid input: a cluster name (DNS label), socle_aws.region and socle_dns.base_domain are required."

@@ -8,8 +8,8 @@
   ansible.builtin.assert:
     that:
       - gitops_cnpg_source in ['certified-operators', 'community-operators']
-      - gitops_platform_namespace is match('^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$')
-      - gitops_suite_namespace is match('^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$')
+      - gitops_platform_namespace is match('^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?\Z')
+      - gitops_suite_namespace is match('^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?\Z')
       - gitops_platform_namespace == gitops_platform_namespace | trim
       - gitops_suite_namespace == gitops_suite_namespace | trim
       - gitops_platform_namespace != gitops_suite_namespace

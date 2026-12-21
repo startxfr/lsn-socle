@@ -55,7 +55,7 @@
     - name: Check the cluster name
       ansible.builtin.assert:
         that:
-          - socle_cluster_name | default('') is match('^[a-z][-a-z0-9]{0,17}[a-z0-9]$')
+          - socle_cluster_name | default('') is match('^[a-z][-a-z0-9]{0,17}[a-z0-9]\Z')
           - "'--' not in socle_cluster_name | default('')"
         fail_msg: >-
           socle_cluster_name must be a DNS label of 2 to 19 characters, starting with a letter, without a double dash
@@ -78,7 +78,7 @@
     - name: Check the AWS account ID (12 digits, as AWS prints it)
       ansible.builtin.assert:
         that:
-          - socle_aws.account_id | string is match('^[0-9]{12}$')
+          - socle_aws.account_id | string is match('^[0-9]{12}\Z')
         fail_msg: >-
           socle_aws.account_id must be the 12 digits of the account, quoted and without dashes
           (the console shows 1234-5678-9012: write "123456789012"). Got {{ socle_aws.account_id }}.

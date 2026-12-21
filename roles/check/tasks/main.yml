@@ -3,8 +3,8 @@
   ansible.builtin.assert:
     that:
       - check_scope in ['cluster', 'day2']
-      - check_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
-      - check_openshift_minor is match('^4\.[0-9]+$')
+      - check_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\Z')
+      - check_openshift_minor is match('^4\.[0-9]+\Z')
     fail_msg: "Invalid input: the scope is cluster or day2, the cluster name a DNS label, the OpenShift minor 4.x."
     quiet: true
 

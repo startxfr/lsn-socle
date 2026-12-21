@@ -1,14 +1,28 @@
 ---
+# The target aws-ipi makes the cluster of openshift-install: its name follows the rule of the role openshift_install and of the playbook aws_ipi, whatever
+# the entry point (lsn-security, round 10, B-2: the playbook tofu ran this role with a name of 63 characters, a leading digit or a double dash). Any part
+# of the target path that is aws-ipi counts (targets/aws-ipi/. too).
+- name: Check the cluster name of the target aws-ipi
+  ansible.builtin.assert:
+    that:
+      - tofu_cluster is match('^[a-z][-a-z0-9]{0,17}[a-z0-9]\Z')
+      - "'--' not in tofu_cluster"
+    fail_msg: >-
+      The target aws-ipi takes the cluster name of openshift-install: 2 to 19 characters ([a-z0-9-]), starting with a letter and ending with a letter
+      or a digit, without a double dash.
+    quiet: true
+  when: "'aws-ipi' in (tofu_target | string).split('/')"
+
 - name: Check the inputs
   ansible.builtin.assert:
     that:
-      - tofu_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+      - tofu_cluster is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\Z')
       - tofu_environment | length > 0
       - tofu_target | length > 0
       - tofu_action in ['plan', 'apply', 'output', 'state-list', 'unlock']
       - tofu_backend in ['s3', 'local']
       - tofu_backend != 's3' or (tofu_state_bucket | length > 0 and tofu_state_region | length > 0)
-      - tofu_action != 'apply' or tofu_apply_sha256 is match('^[0-9a-f]{64}$')
+      - tofu_action != 'apply' or tofu_apply_sha256 is match('^[0-9a-f]{64}\Z')
       - tofu_action != 'unlock' or (tofu_unlock_id | length > 0 and tofu_unlock_confirm == tofu_unlock_id)
     fail_msg: >-
       Invalid input: the cluster name must be a DNS label, the target and the environment are required,

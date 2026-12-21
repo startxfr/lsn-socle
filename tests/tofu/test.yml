@@ -110,6 +110,20 @@
         loop_var: test_case
         label: "id={{ test_case.id }} confirm={{ test_case.confirm }}"
 
+    - name: The target aws-ipi takes the cluster name of openshift-install only (B-2)
+      ansible.builtin.include_tasks: name-case.yml
+      loop:
+        - {name: abcdefghijklmnopqrst, target: targets/aws-ipi, refused: true}
+        - {name: lab--sno, target: targets/aws-ipi, refused: true}
+        - {name: 1abc, target: targets/aws-ipi, refused: true}
+        - {name: "labsno\n", target: targets/aws-ipi, refused: true}
+        - {name: abcdefghijklmnopqrst, target: targets/aws-ipi/., refused: true}
+        - {name: abcdefghijklmnopqrs, target: targets/aws-ipi, refused: false}
+        - {name: abcdefghijklmnopqrst, target: targets/dns-zone, refused: false}
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name | to_json }} {{ test_case.target }}"
+
     - name: A second apply of the same plan is refused
       block:
         - name: Apply the same SHA-256 again
