@@ -22,7 +22,9 @@ it is written by hand until git-cliff is configured, with the first release.
   installer of the cache never run on the host, the log path, the name rule. Mutants: MP51, MM9 and MK16 back with cases, MA8 to MA19, MM8b, MB4w, MQ1 to
   MQ11. `scripts/navigator.sh` judges like `make-run.sh` (lsn-main review: N1 to N3): a tree or a home with a character outside `A-Za-z0-9._/-`
   (a `:` or a `,` would reach `--eev`), a `HOME` inside the tree (before anything is made under it), and `PATH` (printable, at most 4000 characters,
-  absolute entries only).
+  absolute entries only). The walks from a place up to the home (in `make-run.sh` and `navigator.sh`) also stop at `/` and refuse a walk that did not end
+  at the home: unreachable while the exact check holds, but without it the walk looped forever on `dirname /` (MA1, MA3 and MA9 went UNKNOWN on the
+  timeout of the harness). Mutant MA20.
 - Round 10 of the lsn-security review, fifth pass (on 23ece67: A-F1 to A-F9, B-1 to B-4, C). **The directories of `make run` have one place each** (user decision of 2026-12-20, given to
   lsn-main: fixed paths):
   `OUTPUT_ROOT` is `~/.local/share/lsn-socle` or under it, `CACHE_ROOT` is `~/.cache/lsn-socle` or under it, `AWS_DIR` is `~/.config/lsn/aws`,
