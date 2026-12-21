@@ -160,6 +160,13 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
     if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "PATH holds $p, a directory of lsn-socle"; then echo "ok   make run: refuses PATH with $p"
     else echo "FAIL make run: PATH with $p was not refused:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
   done
+  # the check of Git work trees does not read the GIT_* of the shell: a GIT_DIR of another repository does not make a clean place refused (MM9 survived
+  # the whole run-path driver on 34adae4: the shape walk sees every repository, so the empty environment only keeps a GIT_DIR of yours out of the verdict)
+  git init -q "$D/other-repo"
+  rm -f "$D/nav-argv"; out=$(run "GIT_DIR=$D/other-repo/.git" -- )
+  CASES=$((CASES + 1))
+  if [ -f "$D/nav-argv" ]; then echo "ok   make run: a GIT_DIR of the shell does not change the check of the work trees"
+  else echo "FAIL make run: a GIT_DIR of the shell made the run refused:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
   # no program of a directory of lsn-socle runs on the host: the navigator, its interpreter, python3, the AWS CLI (lsn-security, round 10, B-1)
   mkdir -p "$H/.local/share/lsn-socle/x"
   for f in "$H/.local/share/lsn-socle/x/nav" "$H/.cache/lsn-socle/py" "$H/.cache/lsn-socle/sh" "$H/.cache/lsn-socle/aws"; do
@@ -478,6 +485,10 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   else echo "FAIL navigator.sh made the state directory under a parent that the group can write"; FAILED=$((FAILED + 1)); fi
   mkdir -p -m 700 "$E/hlog/.local/state/lsn-socle"; ln -s "$E/elsewhere-log" "$E/hlog/.local/state/lsn-socle/ansible-navigator.log"
   nav_refused "a log that is a link" "ansible-navigator.log is a link" "$E/t2" HOME="$E/hlog"
+  # a stat that fails is a no, with its own message (MA19 survived on 34adae4: the owner check refused too, with another message)
+  mkdir -m 700 "$E/statbin"; mkdir -p -m 700 "$E/hst/.local/state/lsn-socle"
+  printf '#!/bin/sh\ncase "$*" in *"%s/.local/state/lsn-socle"*) exit 1 ;; esac\nexec /usr/bin/stat "$@"\n' "$E/hst" > "$E/statbin/stat"; chmod 755 "$E/statbin/stat"
+  nav_refused "a state directory that stat cannot read" "the state directory: $E/hst/.local/state/lsn-socle cannot be read" "$E/t2" HOME="$E/hst" PATH="$E/statbin:$E/bin:/usr/bin:/bin"
   for img in 'x;y' '-x' 'a b'; do
     CASES=$((CASES + 1)); rm -f "$E/run"
     if (cd "$E/t2" && shellenv NAV_IMAGE="$img" /bin/sh "$TREE/scripts/navigator.sh" test tests/a.yml >/dev/null 2>&1) || [ -f "$E/run" ]; then
