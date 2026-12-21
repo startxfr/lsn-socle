@@ -6,6 +6,19 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 10 of the lsn-security review, the low items and the review of reviewer B (on 5cabf67: L-a to L-j, B-1 to B-9). **One file of rules,
+  `scripts/run-rules.sh`,** sourced by `make-run.sh`, `navigator.sh` and `ee/pin.sh`: HOME (yours, not a link, only you can write it, a plain real path,
+  not inside a directory of lsn-socle), the variables of the terminal, PATH (no entry is, or resolves into, a directory of lsn-socle), and the programs
+  that run on the host (the navigator, python3, the AWS CLI, skopeo, cosign: refused when their path, their real path or the interpreter of their `#!`
+  line is in a directory of lsn-socle; what runs is the path that was judged). The state directory and the tools directory are judged with their
+  parents before anything is made or changed (a link in the middle was followed). **What a container prints is filtered** (control characters other
+  than line breaks and tabs are removed) and it reads nothing of the terminal; `ee-check` runs its versions without network. The images of `test-*` and
+  `ee-check` reach `scripts/navigator.sh` through the environment, never pasted into a recipe. The image gate reads the environment of make without a
+  pipeline. The role `tofu` takes the cluster name rule of openshift-install for the target `aws-ipi`; every `is match` of the roles ends with `\Z`
+  (a value ending in a line break matched `$`). The pin of git-cliff cannot be replaced from the environment or the command line; `ee/pin.sh` copies
+  cosign into the checked tools directory, never under `TMPDIR`. Docs: what the test images can read from the tree, the troubleshooting command
+  without network, the umask 002 refusals. `make test-make` has 179 cases (`ee/pin.sh` offline with stubs among them); mutants ML, MO, MX, MZ, MD, MG3
+  to MG5, MI1, MY1, MY2, MR1, MR2.
 - Round 10 of the lsn-security review, sixth pass (on dc9743a: H1, F2, M1, M2, L1, L3, L4, F4 to F7 and the rest of the list). **The navigator
   runs from an empty directory, never from the tree**: ansible_runner mounts the current directory read-write into the container (and the directory of a
   playbook given by a host path), so every `make run` and `make test-*` gave the container `release.mk`, `ee/pin.sh`, the `Makefile`, `.git` and the

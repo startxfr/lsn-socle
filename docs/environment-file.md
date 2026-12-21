@@ -373,8 +373,10 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   playbook given by a host path), so run from the tree it gave the container `release.mk`, `ee/pin.sh`, the `Makefile`, `.git` and the `.terraform` of the host
   to rewrite (lsn-security, round 10, sixth pass). The playbook is a name of the collection, and every file given is an absolute path. The targets `test-*` and
   `ee-check` run the navigator the same way through `scripts/navigator.sh` (an empty directory, `env -i`, a private empty `HOME`, the log in
-  `~/.local/state/lsn-socle`, the tree, the home and `PATH` judged as `make run` judges them, a `HOME` inside the tree refused); the tests get the tree **read-only** at `/lsn-socle-tree`, and `ee-check` a fake AWS directory that the script makes. Their
-  image is free (`EE_LOCAL`, `EE_IMAGE`) because nothing of yours is mounted there; `make test-make` checks the argument vector given to podman for `make run`,
+  `~/.local/state/lsn-socle`; the home, the variables of the terminal and `PATH` judged by the same rules as `make run`, from `scripts/run-rules.sh`; the
+  tree and the home with plain characters; a `HOME` inside the tree refused); the tests get the tree **read-only** at `/lsn-socle-tree`, and `ee-check` a fake AWS directory that the script makes. Their
+  image is free (`EE_LOCAL`, `EE_IMAGE`): `ee-check` mounts nothing of yours, but the tests mount the tree read-only, so anything secret left in it
+  (untracked or ignored files, credentials in `.git/config`) is readable by that image, which has network access: keep no secret in the tree; `make test-make` checks the argument vector given to podman for `make run`,
   `test-*` and `ee-aws-profile` (no other mount, no `.ssh`, no agent, a fixed list of variables). **Residual:** the host-side runner writes its status files into a directory the container can write. **Residual:** podman
   still reads your own `~/.config/containers/containers.conf` (volumes, environment, another engine): it is yours, as are the files that podman and the navigator find in
   your home. The checker runs under `env -i` too, with `HOME`, `PATH` and the `RUN_*` it reads, and `python -E` (and `-P` where Python has it), and never with the user
