@@ -8,7 +8,8 @@ it is written by hand until git-cliff is configured, with the first release.
 
 - ADR-0010: the Red Hat Keycloak operator must start at `rhbk-operator.v26.6.10-opr.1` at least (user decision of 2026-12-21: a Critical update,
   CVE-2026-127227). `cluster-argocd` 21.3.502, the default of the role, still starts it at `v26.6.9-opr.2`: the default moves when the
-  helm-repository publishes the chart with the new pin. The community Keycloak of the OKD path must be pinned to a fixed release (to name).
+  helm-repository publishes the chart with the new pin. The community Keycloak of the OKD path: 26.8.3 at least, 26.8.4 by digest to test
+  before it becomes the pin.
 
 - **The La Suite root moves to chart `suite`** (helm-repository, 2026-12-28; plan reviewed by lsn-main). The role `gitops` installs the root from
   `suite` 21.3.509 and the two passes from `cluster-argocd` 21.3.513 (`values-gitops.yaml`, renamed from `values-lasuite-gitops.yaml`).

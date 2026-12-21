@@ -262,7 +262,13 @@ What this settles, and what it changes in the analysis above:
   of the RHBK 26.6.9 of the charts and of the 26.6.4 that lsn-operator tests**: the OKD run of the chain is the first
   test on that version. The chart writes `v2alpha1`, which `fast` still serves. The OKD path stays on its pin under
   Manual approval, so its pinned CSV must be a release that fixes CVE-2026-127227 (the RHBK side moves to
-  26.6.10, user decision of 2026-12-21): *to name*, with its source, before the OKD charts exist.
+  26.6.10, user decision of 2026-12-21). **The first community release with the fix is Keycloak 26.8.3** (the
+  Keycloak 26.8.3 release notes and blog post on keycloak.org, 2026-12-15, issue #56244; the fix is commit
+  `af9472e700d3d63fef7aa6cbebf183c7a19e2890`, in 26.8.3 and 26.8.4, not in 26.8.2). No community 26.6 or 26.7
+  release has it, so the OKD minimum is a minor ahead of the RHBK 26.6 line, not a patch. The OKD pin to test is
+  **26.8.4**, by digest (lsn-security, 2026-12-21: 16 more CVEs fixed, and #56328 on the flows after a broker login).
+  **Condition:** the community operator and the `Keycloak` CR are tested on 26.8 before it becomes the OKD pin;
+  the 26.8.2 of the trial does not count.
 - **Images (rule 3):** the operators and their operands are **referenced by tag** in `relatedImages`; only the bundle itself is a
   digest. Recorded as a **known gap of the OKD path**. The three bundle digests above are the values for the digest pin
   of rule 2 (`status.bundleLookups[].path`), to be confirmed against the InstallPlan at the install.
