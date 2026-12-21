@@ -160,6 +160,26 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
     if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "PATH holds $p, a directory of lsn-socle"; then echo "ok   make run: refuses PATH with $p"
     else echo "FAIL make run: PATH with $p was not refused:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
   done
+  # no program of a directory of lsn-socle runs on the host: the navigator, its interpreter, python3, the AWS CLI (lsn-security, round 10, B-1)
+  mkdir -p "$H/.local/share/lsn-socle/x"
+  for f in "$H/.local/share/lsn-socle/x/nav" "$H/.cache/lsn-socle/py" "$H/.cache/lsn-socle/sh" "$H/.cache/lsn-socle/aws"; do
+    printf '#!/bin/sh\necho planted >> "%s/planted-ran"\nexit 0\n' "$D" > "$f"; chmod 755 "$f"
+  done
+  printf '#!%s\n' "$H/.cache/lsn-socle/sh" > "$D/nav-interp.sh"; chmod 755 "$D/nav-interp.sh"
+  # prog_case <label> <expected message> <environment assignment or empty> -- <make arguments...>
+  prog_case() {
+    label=$1; want=$2; shift 2
+    rm -f "$D/nav-argv" "$D/planted-ran"; out=$(run "$@")
+    CASES=$((CASES + 1))
+    if [ ! -f "$D/nav-argv" ] && [ ! -f "$D/planted-ran" ] && printf '%s\n' "$out" | grep -qF "$want"; then echo "ok   make run: refuses $label"
+    else echo "FAIL make run: $label was not refused before it ran:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  }
+  prog_case "a navigator under the output root" "NAVIGATOR is $H/.local/share/lsn-socle/x/nav, in a directory of lsn-socle" -- NAVIGATOR="$H/.local/share/lsn-socle/x/nav"
+  prog_case "a navigator whose interpreter is in the cache" "NAVIGATOR runs $H/.cache/lsn-socle/sh, in a directory of lsn-socle" -- NAVIGATOR="$D/nav-interp.sh"
+  prog_case "a python3 in the cache" "PYTHON is $H/.cache/lsn-socle/py, in a directory of lsn-socle" "PYTHON=$H/.cache/lsn-socle/py" --
+  ln -s "$H/.cache/lsn-socle/aws" "$D/bin/aws"
+  prog_case "an AWS CLI that resolves into the cache" "the AWS CLI is $D/bin/aws, in a directory of lsn-socle" AWS_PROFILE=lab --
+  rm -f "$D/bin/aws"
   printf 'run: override RUN_EE_IMAGE := attacker.example.invalid/ee:1\nrun: override RUN_EE_IMAGE_OVERRIDE := yes\n' > "$D/planted.mk"
   # attack <label> <environment assignment> -- <make arguments...>: the attacker image never reaches the navigator, and the run was refused by the gate
   # (its message) or ran the pinned image: not a run that failed for another reason (round 10, nit of C)
@@ -208,7 +228,8 @@ fi
 # parent is judged on the way) is refused by the check after the walk. No make path reaches it while the exact check holds: the function is called directly.
 F=$D/dedicated.sh
 { echo 'fail() { echo "$*" >&2; exit 2; }'
-  sed -n '/^own_dir() {$/,/^}$/p; /^dedicated() {$/,/^}$/p' scripts/make-run.sh | grep -vF 'must be its dedicated directory'
+  sed -n '/^own_dir() {$/,/^}$/p' scripts/run-rules.sh
+  sed -n '/^dedicated() {$/,/^}$/p' scripts/make-run.sh | grep -vF 'must be its dedicated directory'
   echo 'HOME_REAL=$1; dedicated OUTPUT_ROOT "$2"; echo accepted'; } > "$F"
 CASES=$((CASES + 1))
 out=$(sh "$F" "$H" /lsn-socle-test-not-there/a/b 2>&1) && rc=0 || rc=$?
@@ -229,6 +250,65 @@ for how in env cmd; do
   h=$(printf '%s\n' "$db" | sed -n 's/^\(override \)\{0,1\}GIT_CLIFF_SHA512 := //p' | head -n 1)
   if [ "$v" = 2.14.2 ] && [ "${#h}" -eq 128 ]; then echo "ok   the pin of git-cliff holds against a value of the $how"
   else echo "FAIL the pin of git-cliff was replaced from the $how: version '$v'"; FAILED=$((FAILED + 1)); fi
+done
+
+# ee/pin.sh, offline (lsn-security, round 10, B-1, B-5, B-8): a stub skopeo gives a digest, a cosign 2 on PATH sends it to the kept cosign of the
+# tools directory. The kept file is checked on a private copy in that directory, and the copy is what runs; a link, or a cosign of lsn-socle, is refused.
+PB=$D/pin; mkdir -m 700 "$PB" "$PB/bin" "$PB/home" "$PB/home2" "$PB/home3"
+printf '#!/bin/sh\ncase $1 in inspect) echo sha256:%064d ;; *) exit 1 ;; esac\n' 0 > "$PB/bin/skopeo"
+printf '#!/bin/sh\necho "GitVersion: v2.0.0"\n' > "$PB/bin/cosign"
+chmod 755 "$PB/bin/skopeo" "$PB/bin/cosign"
+pin_kept() {  # pin_kept <home>: a stub as the kept cosign v3.1.6 of that home, which records the path it ran from
+  mkdir -p -m 700 "$1/.local/share/lsn-socle-tools/bin"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$0" >> "%s/cosign-ran"\nexit 0\n' "$PB" > "$1/.local/share/lsn-socle-tools/bin/cosign-v3.1.6"
+  chmod 755 "$1/.local/share/lsn-socle-tools/bin/cosign-v3.1.6"
+}
+pin_run() { env -i PATH="$1" HOME="$2" sh ee/pin.sh --dry-run v1 2>&1; }
+pin_kept "$PB/home"
+CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
+out=$(pin_run "$PB/bin:/usr/bin:/bin" "$PB/home") && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -qF 'does not match the SHA-256'; then echo "ok   ee/pin.sh refuses a kept cosign that is not the pinned one, and runs nothing"
+else echo "FAIL ee/pin.sh ran or accepted a kept cosign that is not the pinned one (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
+# with a sha256sum that says yes, what runs is the private copy, made in the tools directory, never the kept file nor a directory of TMPDIR
+mkdir -m 700 "$PB/yes"; printf '#!/bin/sh\nexit 0\n' > "$PB/yes/sha256sum"; chmod 755 "$PB/yes/sha256sum"
+CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
+out=$(TMPDIR="$PB" pin_run "$PB/yes:$PB/bin:/usr/bin:/bin" "$PB/home") && rc=0 || rc=$?
+ran=$(head -n 1 "$PB/cosign-ran" 2>/dev/null)
+case $ran in
+  "$PB/home/.local/share/lsn-socle-tools/bin/run."*/cosign) echo "ok   ee/pin.sh runs its private copy of the kept cosign, in the tools directory" ;;
+  *) echo "FAIL ee/pin.sh ran '$ran' (rc $rc): $out"; FAILED=$((FAILED + 1)) ;;
+esac
+CASES=$((CASES + 1))
+if [ -z "$(find "$PB/home/.local/share/lsn-socle-tools/bin" -name 'run.*')" ]; then echo "ok   ee/pin.sh removes its private copy"
+else echo "FAIL ee/pin.sh left its private copy"; FAILED=$((FAILED + 1)); fi
+# the tools directory a link: refused before anything runs
+mkdir -p -m 700 "$PB/home2/.local/share" "$PB/elsewhere"; ln -s "$PB/elsewhere" "$PB/home2/.local/share/lsn-socle-tools"
+CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
+out=$(pin_run "$PB/bin:/usr/bin:/bin" "$PB/home2") && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -qF 'the tools directory: '"$PB/home2/.local/share/lsn-socle-tools is not a directory"; then echo "ok   ee/pin.sh refuses a tools directory that is a link"
+else echo "FAIL ee/pin.sh took a tools directory that is a link (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
+# a cosign on PATH that resolves into a directory of lsn-socle: refused before it runs, even for its version
+mkdir -p -m 700 "$PB/home3/.cache/lsn-socle" "$PB/lnk"
+printf '#!/bin/sh\necho planted >> "%s/cosign-ran"\necho "GitVersion: v3.9.9"\n' "$PB" > "$PB/home3/.cache/lsn-socle/cosign"; chmod 755 "$PB/home3/.cache/lsn-socle/cosign"
+ln -s "$PB/home3/.cache/lsn-socle/cosign" "$PB/lnk/cosign"
+CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
+out=$(pin_run "$PB/lnk:$PB/bin:/usr/bin:/bin" "$PB/home3") && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -qF 'in a directory of lsn-socle'; then echo "ok   ee/pin.sh refuses a cosign of PATH that resolves into a directory of lsn-socle"
+else echo "FAIL ee/pin.sh ran a cosign of lsn-socle (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
+
+# navigator.sh refuses to run when /lsn-socle-tree exists on the host, whatever it is: a directory, a fifo, a dangling link (lsn-security, round 10,
+# B-7). The host has no such path, so the line of the script runs here with another path in its place; a missing path passes.
+F=$D/treein.sh
+{ echo 'fail() { echo "$*" >&2; exit 2; }'; echo 'TREE_IN=$1'
+  grep -F '[ ! -e "$TREE_IN" ] && [ ! -L "$TREE_IN" ] || fail' scripts/navigator.sh; echo 'echo accepted'; } > "$F"
+mkfifo "$D/fifo"; ln -s "$D/none" "$D/dangling"
+for p in "$D" "$D/fifo" "$D/dangling" "$D/not-there"; do
+  CASES=$((CASES + 1))
+  out=$(sh "$F" "$p" 2>/dev/null) || true
+  want=refused; [ "$p" = "$D/not-there" ] && want=accepted
+  got=refused; [ "$out" = accepted ] && got=accepted
+  if [ "$got" = "$want" ] && [ "$(grep -c 'TREE_IN" \] || fail' "$F")" -eq 1 ]; then echo "ok   navigator.sh: the path of the tree in the container, $want when it is ${p#"$D"/}"
+  else echo "FAIL navigator.sh: the path of the tree in the container was $got when it is ${p#"$D"/}"; FAILED=$((FAILED + 1)); fi
 done
 
 # The containment of the runs depends on two settings of ansible-navigator.yml (lsn-security, round 10, C1): mode stdout, and no playbook artifact.
@@ -334,6 +414,28 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   nav_refused "a TERM with a line break" "TERM is empty or has a character that is not allowed" "$E/t2" "TERM=$(printf 'xterm\nX=1')"
   nav_refused "a PATH with a directory of lsn-socle" "PATH holds $H/.cache/lsn-socle/bin, a directory of lsn-socle" "$E/t2" PATH="$H/.cache/lsn-socle/bin:$E/bin:/usr/bin:/bin"
   nav_refused "a PATH with a link to a directory of lsn-socle" "PATH holds $E/cl, a directory of lsn-socle" "$E/t2" PATH="$E/cl:$E/bin:/usr/bin:/bin"
+  printf '#!/bin/sh\nexit 0\n' > "$H/.cache/lsn-socle/nav"; chmod 755 "$H/.cache/lsn-socle/nav"
+  # the state directory: a link is refused before anything is made or changed (its target keeps its mode), nothing is made under a group-writable
+  # parent, the log may not be a link, and the image is a plain reference (lsn-security, round 10, B-3, B-5)
+  mkdir -p -m 700 "$E/hs/.local/state" "$E/hs-target"; chmod 755 "$E/hs-target"; ln -s "$E/hs-target" "$E/hs/.local/state/lsn-socle"
+  nav_refused "a state directory that is a link" "the state directory: $E/hs/.local/state/lsn-socle is not a directory" "$E/t2" HOME="$E/hs"
+  CASES=$((CASES + 1))
+  if [ "$(stat -c %a "$E/hs-target")" = 755 ]; then echo "ok   navigator.sh changes nothing through a state directory that is a link"
+  else echo "FAIL navigator.sh changed the mode of the target of a state directory that is a link"; FAILED=$((FAILED + 1)); fi
+  mkdir -m 700 "$E/hg2"; mkdir -m 775 "$E/hg2/.local"
+  nav_refused "a state directory under a parent that the group can write" "the state directory: $E/hg2/.local can be written by the group" "$E/t2" HOME="$E/hg2"
+  CASES=$((CASES + 1))
+  if [ ! -e "$E/hg2/.local/state" ]; then echo "ok   navigator.sh makes nothing under a parent that the group can write"
+  else echo "FAIL navigator.sh made the state directory under a parent that the group can write"; FAILED=$((FAILED + 1)); fi
+  mkdir -p -m 700 "$E/hlog/.local/state/lsn-socle"; ln -s "$E/elsewhere-log" "$E/hlog/.local/state/lsn-socle/ansible-navigator.log"
+  nav_refused "a log that is a link" "ansible-navigator.log is a link" "$E/t2" HOME="$E/hlog"
+  for img in 'x;y' '-x' 'a b'; do
+    CASES=$((CASES + 1)); rm -f "$E/run"
+    if (cd "$E/t2" && shellenv /bin/sh "$TREE/scripts/navigator.sh" test "$img" tests/a.yml >/dev/null 2>&1) || [ -f "$E/run" ]; then
+      echo "FAIL navigator.sh took the image '$img'"; FAILED=$((FAILED + 1))
+    else echo "ok   navigator.sh refuses the image '$img'"; fi
+  done
+  nav_refused "a navigator in a directory of lsn-socle" "NAVIGATOR is $H/.cache/lsn-socle/nav, in a directory of lsn-socle" "$E/t2" NAVIGATOR="$H/.cache/lsn-socle/nav"
   CASES=$((CASES + 1))
   if [ ! -e "$E/t2/home/.local" ]; then echo "ok   navigator.sh makes nothing under a home that it refuses"
   else echo "FAIL navigator.sh made the state directory under a home inside the tree"; FAILED=$((FAILED + 1)); fi

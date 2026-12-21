@@ -39,37 +39,25 @@ case $TREE in *[!A-Za-z0-9._/-]*) fail "the working tree has a character that is
 [ -f "$TREE/ansible-navigator.yml" ] || fail "run it from the root of the repository"
 TREE_IN=/lsn-socle-tree
 # the runner mounts a playbook path that exists on the host: the path of the tree inside the container must not exist here
-[ ! -d "$TREE_IN" ] && [ ! -f "$TREE_IN" ] && [ ! -L "$TREE_IN" ] || fail "$TREE_IN exists on this host: the tree could not be mounted read-only only"
-NAVIGATOR=${NAVIGATOR:-ansible-navigator}
-case $NAVIGATOR in
-  /*) ;;
-  */*) NAVIGATOR=$TREE/$NAVIGATOR ;;
-  *) NAVIGATOR=$(command -v "$NAVIGATOR") || fail "$NAVIGATOR is not found" ;;
-esac
+[ ! -e "$TREE_IN" ] && [ ! -L "$TREE_IN" ] || fail "$TREE_IN exists on this host: the tree could not be mounted read-only only"
 # HOME, the variables of the terminal and PATH: the rules of make run, from the same file (lsn-security, round 10, L-a to L-c)
 [ -f ./scripts/run-rules.sh ] || fail "run it from the root of the repository"
 . ./scripts/run-rules.sh
 home_rules
 locale_rules
 path_rules
+resolve_program NAVIGATOR "${NAVIGATOR:-ansible-navigator}" "$TREE"  # not from a directory of lsn-socle (B-1)
+NAVIGATOR=$PROGRAM
 # a HOME in the tree would put the state directory, the log and the directory of the run into the mounted tree (lsn-main N2; make-run.sh refuses it by
 # the output root, which would be inside the tree); checked before anything is made under HOME
 case "$HOME_REAL/" in "$TREE"/*) fail "HOME is the working tree or inside it ($HOME_REAL): give your own home" ;; esac
 STATE=$HOME_REAL/.local/state/lsn-socle
+# the state directory and its parents up to HOME: directories, not links, yours, not writable by others, judged before anything is made or changed,
+# and again after (scripts/run-rules.sh, own_walk; B-3)
+own_walk "the state directory" "$STATE"
 mkdir -p "$STATE"
+own_walk "the state directory" "$STATE"
 chmod 700 "$STATE"
-# the state directory and its parents up to HOME: directories, not links, yours, not writable by others (a stat that fails is a no)
-q=$STATE
-while [ "$q" != "$HOME_REAL" ] && [ "$q" != / ]; do
-  [ -d "$q" ] && [ ! -L "$q" ] || fail "$q is not a directory"
-  o=$(stat -c %u "$q") && m=$(stat -c %A "$q") || fail "$q cannot be read"
-  [ "$o" = "$(id -u)" ] || fail "$q is not yours"
-  case $m in d?????????) ;; *) fail "$q cannot be read" ;; esac
-  case $m in ?????w????|????????w?) fail "$q can be written by the group or by everyone" ;; esac
-  q=$(dirname "$q")
-done
-# a walk that did not end at the home fails closed (lsn-main on be1d6c4)
-[ "$q" = "$HOME_REAL" ] || fail "$STATE is not under your home ($HOME_REAL)"
 [ ! -L "$STATE/ansible-navigator.log" ] || fail "$STATE/ansible-navigator.log is a link"
 RUN=$(mktemp -d "$STATE/nav.XXXXXXXXXX")
 trap 'case $RUN in "$STATE"/nav.?*) rm -rf -- "$RUN" ;; esac' EXIT

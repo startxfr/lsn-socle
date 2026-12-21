@@ -25,9 +25,16 @@ done
 repo=quay.io/startx_lsn/lsn-socle-ee
 file=ansible-navigator.yml
 [ -f "$file" ] || { echo "run it from the root of lsn-socle ($file not found)" >&2; exit 2; }
+# HOME and PATH by the rules of make run, and no program of a directory of lsn-socle runs here (lsn-security, round 10, B-1: cosign was found on PATH)
+fail() { echo "ee/pin.sh: $*" >&2; exit 1; }
+. ./scripts/run-rules.sh
+home_rules
+path_rules
 command -v skopeo >/dev/null 2>&1 || { echo "skopeo is needed" >&2; exit 1; }
+resolve_program skopeo skopeo "$PWD"
+skopeo=$PROGRAM
 
-digest=$(skopeo inspect --no-tags "docker://$repo:$tag" --format '{{.Digest}}')
+digest=$("$skopeo" inspect --no-tags "docker://$repo:$tag" --format '{{.Digest}}')
 case "$digest" in
   sha256:*) ;;
   *) echo "no digest for $repo:$tag" >&2; exit 1 ;;
@@ -36,8 +43,8 @@ esac
 # Name the devel-<sha12> tag of that digest, so the comment says which commit the image comes from.
 source=$tag
 if [ "$tag" = devel ]; then
-  for t in $(skopeo list-tags "docker://$repo" | sed -n 's/^ *"\(devel-[0-9a-f]\{12\}\)",\{0,1\}$/\1/p'); do
-    if [ "$(skopeo inspect --no-tags "docker://$repo:$t" --format '{{.Digest}}')" = "$digest" ]; then
+  for t in $("$skopeo" list-tags "docker://$repo" | sed -n 's/^ *"\(devel-[0-9a-f]\{12\}\)",\{0,1\}$/\1/p'); do
+    if [ "$("$skopeo" inspect --no-tags "docker://$repo:$t" --format '{{.Digest}}')" = "$digest" ]; then
       source=$t
       break
     fi
@@ -69,18 +76,20 @@ part=""
 run=""
 trap 'rm -f "$tmp" "$part"; [ -z "$run" ] || rm -rf "$run"' EXIT
 if command -v cosign >/dev/null 2>&1; then
-  major=$(cosign_major cosign)
+  resolve_program cosign cosign "$PWD"  # judged before it runs at all (B-1)
+  major=$(cosign_major "$PROGRAM")
   case "$major" in ''|*[!0-9]*) major=0 ;; esac
-  [ "$major" -ge 3 ] && cosign=cosign
+  [ "$major" -ge 3 ] && cosign=$PROGRAM
 fi
 if [ -z "$cosign" ]; then
   # outside every directory that make run mounts into the container (round 10, A-F1: ~/.cache/lsn-socle is mounted read-write)
   cache="$HOME/.local/share/lsn-socle-tools/bin"
   kept="$cache/cosign-$cosign_version"
   # the directory of the tools is yours alone, not a link (round 10, sixth pass, L1)
+  # with its parents up to the home, before anything is made, and again after (scripts/run-rules.sh, own_walk; B-3: a link in the middle was followed)
+  own_walk "the tools directory" "$cache"
   mkdir -p -m 700 "$cache"
-  { [ -d "$cache" ] && [ ! -L "$cache" ] && [ "$(stat -c %u "$cache")" = "$(id -u)" ]; } \
-    || { echo "refused: $cache is not a directory of yours" >&2; exit 1; }
+  own_walk "the tools directory" "$cache"
   chmod 700 "$cache"
   if [ ! -f "$kept" ]; then
     [ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] \
@@ -99,7 +108,7 @@ if [ -z "$cosign" ]; then
   # Checked at every run, on a private copy that is the one run (round 10, sixth pass, L1: checking the kept file then running it left a window between
   # the two): a file of the cache that changed is refused.
   command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum is needed to check $kept, and it is missing" >&2; exit 1; }
-  run=$(mktemp -d)
+  run=$(mktemp -d "$cache/run.XXXXXX")  # in the checked cache, never under TMPDIR (B-8: a TMPDIR in a mounted root reopened the window)
   cp "$kept" "$run/cosign"
   echo "$cosign_sha256  $run/cosign" | sha256sum -c - >/dev/null 2>&1 \
     || { echo "refused: $kept does not match the SHA-256 $cosign_sha256 (remove it to download again)" >&2; exit 1; }

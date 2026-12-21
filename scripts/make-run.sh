@@ -135,15 +135,7 @@ env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$OUTPUT
 home_rules
 path_rules
 TREE_REAL=$(realpath --canonicalize-existing -- "$(pwd)") || fail "the working tree cannot be resolved"
-# own_dir <label> <path>: a directory, not a link, yours, and not writable by the group or by everyone
-# (fails closed: a stat that fails is a no)
-own_dir() {
-  [ -d "$2" ] && [ ! -L "$2" ] || fail "$1: $2 is not a directory"
-  o=$(stat -c %u "$2") && m=$(stat -c %A "$2") || fail "$1: $2 cannot be read"
-  [ "$o" = "$(id -u)" ] || fail "$1: $2 is not yours: its owner is another user"
-  case $m in d?????????) ;; *) fail "$1: $2 cannot be read" ;; esac
-  case $m in ?????w????|????????w?) fail "$1: $2 can be written by the group or by everyone" ;; esac
-}
+# own_dir <label> <path>: in scripts/run-rules.sh
 # dedicated <name> <real path>: the only place of each directory of the run, exactly (round 10, A-F2: a deny-list under the home let through ~/go/bin, a
 # virtual environment holding the navigator, and other directories of programs; sixth pass, F2: a subdirectory chosen under a read-write root could be swapped
 # for a link by the container of a run in progress, after the check). The five places are disjoint: none is equal to, or inside, another.
@@ -242,11 +234,10 @@ progs=$(find "$OUTPUT_ROOT" -maxdepth 2 -type d \( -name bin -o -name venv -o -n
 # (round 10, sixth pass, F2: under the cache root, the container of a run in progress could plant home/.ssh, replace the file of extra variables or the
 # answer of the checker, or drop a .pth into the user base of the next run); removed on exit. The log of the navigator is there too (A-F8, M1).
 STATE_DIR=$HOME_REAL/.local/state/lsn-socle
+own_walk "the state directory" "$STATE_DIR"  # before anything is made or changed (B-3)
 mkdir -p "$STATE_DIR"
+own_walk "the state directory" "$STATE_DIR"
 chmod 700 "$STATE_DIR"
-q=$STATE_DIR
-while [ "$q" != "$HOME_REAL" ] && [ "$q" != / ]; do own_dir "the state directory" "$q"; q=$(dirname "$q"); done
-[ "$q" = "$HOME_REAL" ] || fail "the state directory is not under your home ($HOME_REAL)"
 RUN_DIR=$(mktemp -d "$STATE_DIR/run.XXXXXXXXXX")
 # removed only when it is what mktemp made under the state directory (never an empty or another path)
 trap 'case $RUN_DIR in "$STATE_DIR"/run.?*) rm -rf -- "$RUN_DIR" ;; esac' EXIT
@@ -260,6 +251,8 @@ NO_USER_BASE="$RUN_DIR/no-user-base"
 mkdir -m 700 "$NO_USER_BASE"
 # every start of Python here, the probes too, has the empty user base: none reads the user site of HOME
 # -I for this probe (round 10, B4: with -c the current directory comes first on the import path, and a yaml.py there ran); -I is -E -s and more
+resolve_program PYTHON "$PYTHON" "$TREE_REAL"  # the checker runs on the host: not from a directory of lsn-socle (B-1)
+PYTHON=$PROGRAM
 if env -i "HOME=$HOME" "PATH=$PATH" "PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" -I -c 'import yaml' 2>/dev/null; then
   PYFLAGS="-E -s"
 else
@@ -303,8 +296,9 @@ elif [ -z "$CHECK_MODE" ]; then
   for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_ENDPOINT_URL AWS_ENDPOINT_URL_STS AWS_CA_BUNDLE; do
     eval "[ -z \"\${$name:-}\" ]" || fail "$name is set in the shell: unset it, the run reads the profile $AWS_PROFILE of $AWS_DIR only"
   done
+  resolve_program "the AWS CLI" aws "$TREE_REAL"  # it runs on the host with the profile of the lab: not from a directory of lsn-socle (B-1)
   acct=$(env -i "HOME=$HOME" "PATH=$PATH" LC_ALL=C "AWS_CONFIG_FILE=$AWS_DIR/config" "AWS_SHARED_CREDENTIALS_FILE=$AWS_DIR/credentials" \
-    aws --profile "$AWS_PROFILE" sts get-caller-identity --query Account --output text 2>/dev/null) || {
+    "$PROGRAM" --profile "$AWS_PROFILE" sts get-caller-identity --query Account --output text 2>/dev/null) || {
     echo "AWS profile '$AWS_PROFILE' has no valid credentials in $AWS_DIR." >&2
     echo "For an SSO profile, run first: AWS_CONFIG_FILE=$AWS_DIR/config aws sso login --profile $AWS_PROFILE" >&2
     exit 2
@@ -320,11 +314,8 @@ fi
 LOG_DIR=$STATE_DIR
 [ ! -L "$LOG_DIR/ansible-navigator.log" ] || fail "$LOG_DIR/ansible-navigator.log is a link"
 # the navigator by an absolute path, found before it runs from the empty directory of the run (H1)
-case $NAVIGATOR in
-  /*) ;;
-  */*) NAVIGATOR=$TREE_REAL/$NAVIGATOR ;;
-  *) NAVIGATOR=$(command -v "$NAVIGATOR") || fail "$NAVIGATOR is not found" ;;
-esac
+resolve_program NAVIGATOR "$NAVIGATOR" "$TREE_REAL"  # not from a directory of lsn-socle (B-1)
+NAVIGATOR=$PROGRAM
 set -- "$NAVIGATOR" run --eei "$EE_IMAGE" --lf "$LOG_DIR/ansible-navigator.log" "startx.lasuite_socle.$PLAYBOOK"
 set -- "$@" --eev "$VARS_JSON:$VARS_JSON:ro" --eev "$OUTPUT_ROOT:$OUTPUT_ROOT:rw" --eev "$CACHE_ROOT:$CACHE_ROOT:rw"
 [ -z "$EEV_SECRETS" ] || set -- "$@" --eev "$EEV_SECRETS:$EEV_SECRETS:ro"
