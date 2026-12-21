@@ -18,6 +18,8 @@ built from the release-prep commit, and the release workflow re-tags and signs t
 3. **The user** runs `make changelog` in the clone, on `devel` with the version of step 2 set: it adds the
    section `## [<version>]` on top of `CHANGELOG.md`, from the Conventional Commits since the last final tag
    (git-cliff, downloaded once to `~/.local/share/lsn-socle-tools/bin`, outside every directory that `make run` mounts, and checked before every use against a SHA-512 pinned in `release.mk`).
+   Run it from a clone that never ran `make run` or `make test-*` with a version before the sixth pass of round 10 of lsn-security (those runs
+   mounted the tree read-write into the container): a fresh clone is the safe choice.
    Agents do not run it. lsn-socle then writes the opening note of the section by hand: what a person must
    know, what to change in the environment file. For `v0.1.0`, the hand-written list of `## Unreleased`
    becomes that note, and the generated section replaces the `## Unreleased` heading.

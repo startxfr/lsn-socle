@@ -355,7 +355,8 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   key that starts with `__ansible`, a format, private-use or unassigned character (a right-to-left mark, a zero-width space, a byte-order mark inside a string), and
   `socle_step`, `socle_kubeconfig` as keys (the checker sets them from `STEP` and `KUBECONFIG_FILE`; `EXTRA` cannot give them either, nor `tofu_apply_sha256`).
 - **How the file reaches Ansible.** `make run` does not give your file to Ansible. `scripts/normalise-run.py` parses it with a YAML loader that accepts no tag, judges it,
-  and writes the **one** file of extra variables that Ansible gets (strict JSON, mode 0600, in a fresh directory of the cache root that is removed on exit), with
+  and writes the **one** file of extra variables that Ansible gets (strict JSON, mode 0600, in a fresh directory of the run under `~/.local/state/lsn-socle`, which no run mounts, removed on exit; only that file is
+  mounted, read-only), with
   `socle_step`, `tofu_apply_sha256` (from `SHA=`), `socle_kubeconfig` (from `KUBECONFIG_FILE=`) and the pairs of `EXTRA`. `scripts/make-run.sh` builds the command
   from validated words; `STEP` is `[a-z0-9-]` up to 40 characters, `SHA` is 64 hexadecimal digits, a path has no `..`, `EXTRA` has no quote, backslash, `$` or
   other shell character. **The only supported and checked path is `make run`.** A direct `ansible-playbook -e @file` gets the guard of the playbook and nothing
@@ -366,8 +367,15 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   `AWS_DEFAULT_REGION` (validated in every mode, in the C locale so that no letter outside ASCII passes, or left out when empty), `PATH` (at most 4000
   printable ASCII characters, absolute directories only), and, **derived from your home directory, never taken
   from your shell**: `XDG_CONFIG_HOME`, `XDG_DATA_HOME` (podman finds its images there), `PYTHONUSERBASE`, `XDG_RUNTIME_DIR` (`/run/user/<uid>`, when it exists) and
-  `DBUS_SESSION_BUS_ADDRESS` (its `bus`, when it exists); plus `ANSIBLE_NAVIGATOR_CONFIG` set to the `ansible-navigator.yml` of the tree. Its `HOME` is an empty directory
-  of the run, so the runner mounts no `~/.ssh` into the container and the navigator reads no settings file of your home. `SSH_AUTH_SOCK` is not passed. **Residual:** podman
+  `DBUS_SESSION_BUS_ADDRESS` (its `bus`, when it exists); plus `ANSIBLE_NAVIGATOR_CONFIG` set to the `ansible-navigator.yml` of the tree, by its absolute path. Its
+  `HOME` is an empty directory of the run, so the runner mounts no `~/.ssh` into the container and the navigator reads no settings file of your home. `SSH_AUTH_SOCK` is
+  not passed. **It runs from an empty directory of the run:** ansible_runner mounts the current directory read-write into the container (and the directory of a
+  playbook given by a host path), so run from the tree it gave the container `release.mk`, `ee/pin.sh`, the `Makefile`, `.git` and the `.terraform` of the host
+  to rewrite (lsn-security, round 10, sixth pass). The playbook is a name of the collection, and every file given is an absolute path. The targets `test-*` and
+  `ee-check` run the navigator the same way through `scripts/navigator.sh` (an empty directory, `env -i`, a private empty `HOME`, the log in
+  `~/.local/state/lsn-socle`); the tests get the tree **read-only** at `/lsn-socle-tree`, and `ee-check` a fake AWS directory that the script makes. Their
+  image is free (`EE_LOCAL`, `EE_IMAGE`) because nothing of yours is mounted there; `make test-make` checks the argument vector given to podman for `make run`,
+  `test-*` and `ee-aws-profile` (no other mount, no `.ssh`, no agent, a fixed list of variables). **Residual:** podman
   still reads your own `~/.config/containers/containers.conf` (volumes, environment, another engine): it is yours, as are the files that podman and the navigator find in
   your home. The checker runs under `env -i` too, with `HOME`, `PATH` and the `RUN_*` it reads, and `python -E` (and `-P` where Python has it), and never with the user
   site of `HOME`: `-s` where PyYAML is still found with it, otherwise an empty user base of the run (the Python of Fedora and RHEL also drops
@@ -379,17 +387,27 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   The run refuses to start when there is an `ansible.cfg` in the directory (Ansible would read it).
 - **What is mounted.** `KUBECONFIG_FILE` must be an existing file whose **real path** (links resolved) is made of `[A-Za-z0-9._/~-]` only, in a directory that only you
   can write (owner, no group or world write): a link to a file in a directory that someone else named is refused. **The other directories of the run have one place each** (user
-  decision of 2026-12-20, fixed paths; lsn-security round 10: a list of what to refuse always missed a directory from which the host runs code): `OUTPUT_ROOT` is `~/.local/share/lsn-socle` or a directory under it,
-  `CACHE_ROOT` is `~/.cache/lsn-socle` or a directory under it (both mounted read-write), `AWS_DIR` is `~/.config/lsn/aws`, `SECRETS_DIR` is
-  `~/.config/lsn/secrets` and `AWS_SSO_CACHE` is `~/.aws/sso/cache`, exactly (read-only). These are the defaults; any other value is refused, so no mount is
-  equal to or inside another, and `XDG_CACHE_HOME` no longer moves the cache. `make ee-check` proves the AWS mounts with a temporary directory of its own:
-  it runs the navigator itself, not `make run`. They are written plainly (no `//`, `.` or `..` segment, no `/` at the end), judged by their real path (`realpath`), or that
+  decision of 2026-12-20, fixed paths; lsn-security round 10: a list of what to refuse always missed a directory from which the host runs code), **exactly**:
+  `OUTPUT_ROOT` is `~/.local/share/lsn-socle` and `CACHE_ROOT` is `~/.cache/lsn-socle` (mounted read-write), `AWS_DIR` is `~/.config/lsn/aws`, `SECRETS_DIR` is
+  `~/.config/lsn/secrets` and `AWS_SSO_CACHE` is `~/.aws/sso/cache` (read-only). These are the defaults; any other value, a directory under one of them too, is
+  refused (sixth pass, F2: the container of a run in progress could swap a chosen subdirectory for a link after the check), so no mount is equal to or inside
+  another, and `XDG_CACHE_HOME` no longer moves the cache. The directories between each of them and your home (`~/.local`, `~/.local/share`, `~/.cache`,
+  `~/.config`, `~/.config/lsn`, `~/.aws`, `~/.aws/sso`) must be yours and not writable by the group or by everyone, and `HOME` may not be inside a directory of
+  lsn-socle. `make ee-check` proves the AWS mounts with a fake directory of its own, never `AWS_DIR`. They are written plainly (no `//`, `.` or `..` segment, no `/` at the end), judged by their real path (`realpath`), or that
   of their nearest existing parent, before anything is created and again after, and the real path judged is the one mounted. One that exists must be
   yours, and neither the group nor everyone may write it. None may be the working tree, above it, in a Git repository (a `.git`, or a bare repository:
   `HEAD`, a file or a link, with `objects/` and `refs/`, or a name ending in `.git`), whatever `GIT_*` says, or hold one down to four levels: a mounted
-  `.git/hooks` would run on the host what the container writes. The script runs under `umask 077`, and the log of the navigator is written to
-  `~/.local/state/lsn-socle`, outside every mount. The tools of a release (`git-cliff`, `cosign`) live in `~/.local/share/lsn-socle-tools`, which is never
-  mounted, and are checked against their digest before every use. The credential check on the host reads the SSO tokens of `~/.aws/sso/cache`
+  `.git/hooks` would run on the host what the container writes (the Git directory of a linked work tree, `HEAD` with a `commondir`, counts too). The script
+  runs under `umask 077`; the directory of the run and the log of the navigator are in `~/.local/state/lsn-socle` (yours, 0700, not a link, and the log not a
+  link), outside every mount. The tools of a release (`git-cliff`, `cosign`) live in `~/.local/share/lsn-socle-tools`, which is never mounted, and each is
+  run from a private copy checked against its digest just before. **What a container writes stays untrusted on the host:** never run a program kept in
+  the output root or the cache (`make run` warns when the output root holds a `bin/` or a virtual environment); the kubeconfig that the install writes under
+  `OUTPUT_ROOT` is written by the container, and a `users[].exec` entry in it would run a command at your next `oc` or `kubectl`: read it before you use it
+  (`grep -n 'exec:\|auth-provider' <kubeconfig>` finds none in a kubeconfig of the installer); a container can also plant a `.git` with `core.fsmonitor` in
+  `OUTPUT_ROOT`, which a shell prompt that runs `git status` would run when you `cd` there (`safe.directory` does not help: rootless podman makes you the
+  owner): do not `cd` into the output root with such a prompt, or check that it holds no `.git` first. **Before this fix** (commits up to the fifth pass of
+  round 10), the navigator mounted the tree read-write: run a release (`make changelog`, `make ee-pin`, the signed commit) from a fresh clone, not from one
+  that ran `make run` or `make test-*` with an older version. The credential check on the host reads the SSO tokens of `~/.aws/sso/cache`
   (the AWS CLI looks there whatever `AWS_SSO_CACHE` says). The checker's answer is read as a protocol: a line other than
   `FLAG --check`, `FLAG --diff` or one `KUBECONFIG <absolute path>` stops the run.
 - **The image.** The image pinned by digest in `ansible-navigator.yml` is the default, and `EE_PUBLISHED` is always read from that file. Another image, for

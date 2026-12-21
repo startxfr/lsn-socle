@@ -6,6 +6,21 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 10 of the lsn-security review, sixth pass (on dc9743a: H1, F2, M1, M2, L1, L3, L4, F4 to F7 and the rest of the list). **The navigator
+  runs from an empty directory, never from the tree**: ansible_runner mounts the current directory read-write into the container (and the directory of a
+  playbook given by a host path), so every `make run` and `make test-*` gave the container `release.mk`, `ee/pin.sh`, the `Makefile`, `.git` and the
+  `.terraform` of the host to rewrite. `make run` now runs it from an empty directory of the run, and the directory of the run (the file of extra
+  variables, the answer of the checker, the empty user base, the `HOME` of the navigator) moves from the cache root to `~/.local/state/lsn-socle`, which no
+  run mounts: the container of a run in progress could rewrite them for the next run. The targets `test-*` and `ee-check` go through the new
+  `scripts/navigator.sh` (an empty directory, `env -i`, a private empty `HOME`, the log in `~/.local/state/lsn-socle`, the tree **read-only** at
+  `/lsn-socle-tree`, a fake AWS directory made by the script); `make test-make` checks the argument vector given to podman by the real navigator for
+  `make run`, `test-*` and `ee-aws-profile`. **The five directories of `make run` are exact** (a subdirectory could be swapped for a link by a running
+  container), their parents up to the home must be yours and not writable by others, and a `HOME` inside a directory of lsn-socle is refused. The shape of a
+  Git directory includes a `commondir`; the check of the variable named in the refusal of another image uses `grep -E` (a sed BRE with `\|` is GNU only).
+  `ee/pin.sh` runs cosign from a private copy checked just before; the playbook `aws_ipi` judges the cluster name (2 to 19 characters, no double dash)
+  before its tofu steps. Docs: the residuals of what a container writes (the kubeconfig, a `.git` in the output root), a release from a fresh clone, the
+  installer of the cache never run on the host, the log path, the name rule. Mutants: MP51, MM9 and MK16 back with cases, MA8 to MA19, MM8b, MB4w, MQ1 to
+  MQ5.
 - Round 10 of the lsn-security review, fifth pass (on 23ece67: A-F1 to A-F9, B-1 to B-4, C). **The directories of `make run` have one place each** (user decision of 2026-12-20, given to
   lsn-main: fixed paths):
   `OUTPUT_ROOT` is `~/.local/share/lsn-socle` or under it, `CACHE_ROOT` is `~/.cache/lsn-socle` or under it, `AWS_DIR` is `~/.config/lsn/aws`,
