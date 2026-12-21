@@ -26,3 +26,9 @@ argument_specs:
       check_argocd_namespace: {type: str, default: openshift-gitops, description: Namespace of the Argo CD Applications (day2).}
       check_argocd_projects: {type: list, elements: str, description: "AppProjects whose Applications count (default lasuite and lsn-socle-root)."}
       check_suiteplatform_name: {type: str, description: "SuitePlatform that must be Available (day2); empty skips it."}
+      check_keycloak_package: {type: str, description: "OLM package of the Keycloak operator (day2): rhbk-operator, on OKD keycloak-operator."}
+      check_keycloak_min_csv:
+        type: str
+        description: "Lowest CSV of that package that passes (day2): rhbk-operator.v26.6.10-opr.1, on OKD keycloak-operator.v26.8.3 (CVE-2026-127227)."
+      check_keycloak_csv_re: {type: str, description: "The shape of a CSV name of the package, with the four version numbers as groups."}
+      check_keycloak_pod_labels: {type: list, elements: str, description: "Label selectors of the Keycloak server pods (day2)."}

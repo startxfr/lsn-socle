@@ -6,6 +6,11 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- `check` (day2, lsn-security F8): **the Keycloak operator that OLM installed and what its pods run**, not the pin. The CSVs of `rhbk-operator`
+  (on OKD `keycloak-operator`; copies excluded) must be `Succeeded` and at least `rhbk-operator.v26.6.10-opr.1` (on OKD
+  `keycloak-operator.v26.8.3`), in each namespace that has one, and every container of each Keycloak pod there must run an image digest that a
+  good CSV of its namespace lists. Only names, phases and digests are kept, under `no_log`. 21 judgement cases and the projection on fake
+  objects in `make test-check`; replayed read-only on the lab (PASS, 2 pods; FAIL with a minimum of 26.6.11); 27 hand mutants killed.
 - ADR-0010: the Red Hat Keycloak operator must start at `rhbk-operator.v26.6.10-opr.1` at least (user decision of 2026-12-21: a Critical update,
   CVE-2026-127227). `cluster-argocd` 21.3.502, the default of the role, still starts it at `v26.6.9-opr.2`: the default moves when the
   helm-repository publishes the chart with the new pin. The community Keycloak of the OKD path: 26.8.3 at least, 26.8.4 by digest to test

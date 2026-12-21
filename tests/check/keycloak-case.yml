@@ -1,0 +1,19 @@
+---
+# One case of the judgement of the Keycloak operator and its pods: test_case.keycloak (the facts), the expected status and detail, and optional vars
+# (test_case.okd: the OKD minimum).
+- name: "Judge: {{ test_case.name }}"
+  ansible.builtin.include_role:
+    name: startx.lasuite_socle.check
+    tasks_from: evaluate.yml
+  vars:
+    check_facts: "{{ test_good | combine({'keycloak': test_case.keycloak}) }}"
+    socle_openshift: "{{ {'distribution': 'okd'} if test_case.okd | default(false) else {} }}"
+
+- name: "Status and detail: {{ test_case.name }}"
+  ansible.builtin.assert:
+    that:
+      - test_kc_result.status == test_case.status
+      - test_kc_result.detail is search(test_case.detail)
+    fail_msg: "{{ test_kc_result | to_json }}"
+  vars:
+    test_kc_result: "{{ check_results | selectattr('name', 'equalto', 'Keycloak operator and pods') | first }}"

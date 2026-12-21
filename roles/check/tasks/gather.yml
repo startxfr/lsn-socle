@@ -83,6 +83,36 @@
       ansible.builtin.set_fact:
         check_app_secret: {rc: 2, names: [], error: "the Applications could not be read (Forbidden, a timeout or an API that is not served)"}
 
+# The Keycloak operator that OLM installed and what its pods run (keycloak.yml). The CSVs are read without their copies (an operator for all
+# namespaces is copied into each of them), and only the pods with the labels of a Keycloak server. A failed read is a FAIL, never a PASS.
+- name: Read the Keycloak operator and its pods
+  when: check_scope == 'day2'
+  block:
+    - name: Read the CSVs (not the copies) and the Keycloak pods
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ check_kubeconfig_path }}"
+        api_version: "{{ item.api }}"
+        kind: "{{ item.kind }}"
+        label_selectors: "{{ item.labels }}"
+      loop:
+        - {api: operators.coreos.com/v1alpha1, kind: ClusterServiceVersion, labels: ['!olm.copiedFrom']}
+        - {api: v1, kind: Pod, labels: "{{ check_keycloak_pod_labels }}"}
+      loop_control:
+        label: "{{ item.kind }}"
+      register: check_read_kc
+      no_log: true # a CSV and a pod hold environment values
+
+    - name: Keep only their names, phases and image digests
+      ansible.builtin.include_tasks: keycloak.yml
+      vars:
+        check_kc_csv_items: "{{ check_read_kc.results[0].resources | default([]) }}"
+        check_kc_pod_items: "{{ check_read_kc.results[1].resources | default([]) }}"
+        check_kc_csv_api: "{{ check_read_kc.results[0].api_found | default(false) }}"
+  rescue:
+    - name: Say why the Keycloak operator could not be checked, without the objects
+      ansible.builtin.set_fact:
+        check_kc_view: {error: "the CSVs or the Keycloak pods could not be read (Forbidden, a timeout or an API that is not served)", csvs: [], pods: []}
+
 - name: Index what was read
   no_log: true # check_d holds the Applications, with their values
   ansible.builtin.set_fact:
@@ -111,6 +141,7 @@
       crds: {}
       applications: []
       app_secret: "{{ check_app_secret | default({'rc': 2, 'names': [], 'error': 'not read'}) }}"
+      keycloak: "{{ check_kc_view | default({'error': 'not read', 'csvs': [], 'pods': []}) }}"
 
 - name: Add the conditions of the cluster version and of the SuitePlatform
   ansible.builtin.set_fact:

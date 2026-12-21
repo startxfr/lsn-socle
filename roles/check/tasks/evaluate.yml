@@ -96,6 +96,55 @@
       loop_control:
         label: "{{ item.key }}"
 
+    # lsn-security F8 (2026-12-21): the effect, not the intent. A CSV is good when it is Succeeded and its name is a release at least
+    # check_keycloak_min_csv; every namespace with a CSV of the package needs a good one and no bad one (an old CSV still Replacing is a FAIL
+    # until OLM removes it); at least one Keycloak pod runs next to a good CSV, and each container of each pod there runs a digest that a good
+    # CSV of its namespace lists (a container with no image digest yet is not a PASS). Keycloak pods in a namespace with no CSV of the package
+    # are not this operator's: a WARN with their names.
+    - name: The Keycloak operator that is installed, and the images its pods run
+      ansible.builtin.set_fact:
+        check_results: >-
+          {{ check_results + [{'name': 'Keycloak operator and pods',
+             'status': 'FAIL' if check_kc_problems | length > 0 else ('WARN' if check_kc_strays | length > 0 else 'PASS'),
+             'detail': (check_kc_problems | join('; ')) if check_kc_problems | length > 0
+                       else ((check_kc_good | map(attribute='name') | unique | join(', ')) ~ ', ' ~ check_kc_pods | length ~ ' pods on its images'
+                             ~ (('; Keycloak pods with no CSV of ' ~ check_keycloak_package ~ ' in their namespace: ' ~ check_kc_strays | join(', '))
+                                if check_kc_strays | length > 0 else ''))}] }}
+      vars:
+        check_kc: "{{ check_facts.keycloak | default({'error': 'not read', 'csvs': [], 'pods': []}) }}"
+        check_kc_min: "{{ check_keycloak_min_csv | regex_search(check_keycloak_csv_re, '\\1', '\\2', '\\3', '\\4') | map('int') | list }}"
+        check_kc_judged: >-
+          {%- set ns = namespace(l=[]) -%}
+          {%- for c in check_kc.csvs if c.name is match(check_keycloak_package | regex_escape ~ '[.]') -%}
+          {%- set g = c.name | regex_search(check_keycloak_csv_re, '\\1', '\\2', '\\3', '\\4') -%}
+          {%- set v = (g | map('int') | list) if g else [] -%}
+          {%- set _ = ns.l.append(c | combine({'good': c.phase == 'Succeeded' and v | length == 4 and check_kc_min | length == 4 and v >= check_kc_min})) -%}
+          {%- endfor -%}{{ ns.l }}
+        check_kc_good: "{{ check_kc_judged | selectattr('good') | list }}"
+        check_kc_bad: "{{ check_kc_judged | rejectattr('good') | list }}"
+        check_kc_namespaces: "{{ check_kc_judged | map(attribute='namespace') | unique | list }}"
+        check_kc_pods: "{{ check_kc.pods | selectattr('namespace', 'in', check_kc_namespaces) | list }}"
+        check_kc_strays: "{{ check_kc.pods | rejectattr('namespace', 'in', check_kc_namespaces) | map(attribute='namespace') | zip(
+                             check_kc.pods | rejectattr('namespace', 'in', check_kc_namespaces) | map(attribute='name')) | map('join', '/') | list }}"
+        check_kc_bad_pods: >-
+          {%- set ns = namespace(l=[]) -%}
+          {%- for p in check_kc_pods -%}
+          {%- set ok = check_kc_good | selectattr('namespace', 'equalto', p.namespace) | map(attribute='digests') | flatten | list -%}
+          {%- if p.containers | int == 0 or p.digests | length < p.containers | int or p.digests | reject('in', ok) | list | length > 0 -%}
+          {%- set _ = ns.l.append(p.namespace ~ '/' ~ p.name) -%}
+          {%- endif -%}
+          {%- endfor -%}{{ ns.l }}
+        check_kc_problems: >-
+          {{ ([('the check could not run: ' ~ check_kc.error | truncate(200))] if check_kc.error | length > 0 else [])
+             + (['no CSV of ' ~ check_keycloak_package ~ ' (copies excluded)'] if check_kc.error | length == 0 and check_kc_judged | length == 0 else [])
+             + (['below ' ~ check_keycloak_min_csv ~ ' or not Succeeded: ' ~ (check_kc_bad | map(attribute='namespace') | zip(check_kc_bad
+                 | map(attribute='name')) | map('join', '/') | zip(check_kc_bad | map(attribute='phase')) | map('join', ' ') | join(', '))]
+                if check_kc_bad | length > 0 else [])
+             + (['no good CSV in ' ~ (check_kc_namespaces | difference(check_kc_good | map(attribute='namespace') | list) | join(', '))]
+                if check_kc_namespaces | difference(check_kc_good | map(attribute='namespace') | list) | length > 0 else [])
+             + (['no Keycloak pod runs next to a CSV of ' ~ check_keycloak_package] if check_kc_judged | length > 0 and check_kc_pods | length == 0 else [])
+             + (['pods not on an image of a good CSV of their namespace: ' ~ check_kc_bad_pods | join(', ')] if check_kc_bad_pods | length > 0 else []) }}
+
     # Done as in the wait of the role gitops: Healthy, and Synced, or OutOfSync after a last sync that
     # Succeeded (a field the API server changes): that drift is a WARN with the list, never a PASS.
     - name: The Argo CD Applications of La Suite

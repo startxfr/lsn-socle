@@ -31,6 +31,11 @@
         keycloaks.k8s.keycloak.org: [v2alpha1, v2beta1]
         opensearchclusters.opensearch.org: [v1]
         suiteplatforms.lasuite.startx.fr: [v1alpha1]
+      # fake digests: aaa is the Keycloak server of 26.6.10-opr.1, bbb its operator, ccc an older Keycloak
+      keycloak:
+        error: ''
+        csvs: [{namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}]
+        pods: [{namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}]
     test_bad:
       version: 4.21.44
       cv_available: true
@@ -63,7 +68,7 @@
       ansible.builtin.assert:
         that:
           - check_results | rejectattr('status', 'equalto', 'PASS') | list | length == 0
-          - check_results | length == 18
+          - check_results | length == 19
           - check_cpu | float == 15.5
           - check_memory_gib | float == 60.0
         fail_msg: "{{ check_results | rejectattr('status', 'equalto', 'PASS') | list | to_json }}"
@@ -192,6 +197,306 @@
       loop_control:
         loop_var: test_case
         label: "{{ test_case.name }}"
+
+    # lsn-security F8 (2026-12-21): what OLM installed and what the Keycloak pods run, never the pin.
+    - name: The Keycloak operator and its pods
+      ansible.builtin.include_tasks: keycloak-case.yml
+      loop:
+        - name: the lab after the update
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: PASS
+          detail: '^rhbk-operator.v26.6.10-opr.1, 1 pods on its images$'
+        - name: the CSV of before the update
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.9-opr.2, phase: Succeeded, digests: ['sha256:ccc', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:ccc']}
+          status: FAIL
+          detail: 'below rhbk-operator.v26.6.10-opr.1 or not Succeeded: lasuite-dev/rhbk-operator.v26.6.9-opr.2 Succeeded'
+        - name: an old CSV still Replacing next to the new one
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.9-opr.2, phase: Replacing, digests: ['sha256:ccc', 'sha256:bbb']}
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: FAIL
+          detail: 'v26.6.9-opr.2 Replacing$'
+        - name: the new CSV still Installing
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Installing, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: FAIL
+          detail: 'Installing; no good CSV in lasuite-dev'
+        - name: a release without the -opr suffix is below opr.1
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: FAIL
+          detail: 'v26.6.10 Succeeded'
+        - name: a later patch passes
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.11, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: PASS
+          detail: '^rhbk-operator.v26.6.11, '
+        - name: versions compare as numbers, not as text
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.10.0-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: PASS
+          detail: '^rhbk-operator.v26.10.0-opr.1, '
+        - name: a name of another shape is never good
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1-hotfix, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: FAIL
+          detail: 'opr.1-hotfix Succeeded'
+        - name: no CSV of the package
+          keycloak:
+            error: ''
+            csvs: []
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: FAIL
+          detail: '^no CSV of rhbk-operator'
+        - name: a read that failed
+          keycloak:
+            error: 'the CSVs or the Keycloak pods could not be read'
+            csvs: []
+            pods: []
+          status: FAIL
+          detail: '^the check could not run: the CSVs'
+        - name: no Keycloak pod next to the operator
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods: []
+          status: FAIL
+          detail: '^no Keycloak pod runs next to'
+        - name: a pod on the image of before
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:ccc']}
+          status: FAIL
+          detail: '^pods not on an image .*: lasuite-dev/dev-keycloak-0$'
+        - name: a container that has no status yet
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 2, digests: ['sha256:aaa']}
+          status: FAIL
+          detail: ': lasuite-dev/dev-keycloak-0$'
+        - name: a container that has no image digest yet
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['']}
+          status: FAIL
+          detail: ': lasuite-dev/dev-keycloak-0$'
+        - name: a pod with no container
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 0, digests: []}
+          status: FAIL
+          detail: ': lasuite-dev/dev-keycloak-0$'
+        - name: a good digest of another namespace does not count
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-demo, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+              - {namespace: lasuite-demo, name: demo-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: FAIL
+          detail: '^pods not on an image .*: lasuite-dev/dev-keycloak-0$'
+        - name: one namespace still on the old operator
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+              - {namespace: lasuite-demo, name: rhbk-operator.v26.6.9-opr.2, phase: Succeeded, digests: ['sha256:ccc', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+              - {namespace: lasuite-demo, name: demo-keycloak-0, containers: 1, digests: ['sha256:ccc']}
+          status: FAIL
+          detail: 'opr.2 Succeeded; no good CSV in lasuite-demo; pods not on an image .*: lasuite-demo/demo-keycloak-0$'
+        - name: a Keycloak pod in a namespace without the operator
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+              - {namespace: team-a, name: kc-0, containers: 1, digests: ['sha256:ccc']}
+          status: WARN
+          detail: '1 pods on its images; Keycloak pods with no CSV of rhbk-operator in their namespace: team-a/kc-0$'
+        - name: OKD, the community 26.8.2 of the trial
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: keycloak-operator.v26.8.2, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: FAIL
+          detail: '^below keycloak-operator.v26.8.3'
+          okd: true
+        - name: OKD, the community 26.8.3
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: keycloak-operator.v26.8.3, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: PASS
+          detail: '^keycloak-operator.v26.8.3, 1 pods'
+          okd: true
+        - name: OKD, an RHBK CSV is not of the package
+          keycloak:
+            error: ''
+            csvs:
+              - {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1, phase: Succeeded, digests: ['sha256:aaa', 'sha256:bbb']}
+            pods:
+              - {namespace: lasuite-dev, name: dev-keycloak-0, containers: 1, digests: ['sha256:aaa']}
+          status: FAIL
+          detail: '^no CSV of keycloak-operator'
+          okd: true
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
+    # The projection of keycloak.yml on fake objects: another package is left out, a reference by tag gives no digest, a pod that ended is left out, a
+    # pod not started yet has no digest, a status without imageID gives an empty one, and no value of a spec is kept (FAKEVALUEKC1 and 2).
+    - name: Project fake CSVs and pods
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: keycloak.yml
+      vars:
+        test_ref: "{{ 'registry.example.invalid/rhbk/keycloak@sha256:' ~ 'a' * 64 }}"
+        check_kc_csv_api: true
+        check_kc_csv_items:
+          - metadata: {namespace: lasuite-dev, name: rhbk-operator.v26.6.10-opr.1}
+            status: {phase: Succeeded}
+            spec:
+              relatedImages: [{name: keycloak, image: "{{ test_ref }}"}, {name: tagged, image: 'registry.example.invalid/rhbk/keycloak:26.6.10'}]
+              install: {spec: {deployments: [{spec: {template: {spec: {containers: [{env: [{name: KC_X, value: FAKEVALUEKC1}]}]}}}}]}}
+          - {metadata: {namespace: lasuite-dev, name: cloudnative-pg.v1.30.3}, status: {phase: Succeeded}, spec: {}}
+          - {metadata: {namespace: lasuite-dev, name: rhbk-operatorx.v26.6.10-opr.1}, status: {phase: Succeeded}, spec: {}}
+        check_kc_pod_items:
+          - metadata: {namespace: lasuite-dev, name: dev-keycloak-0}
+            spec: {containers: [{name: keycloak, env: [{name: KC_DB_PASSWORD, value: FAKEVALUEKC2}]}]}
+            status: {phase: Running, containerStatuses: [{name: keycloak, image: 'registry.example.invalid/rhbk/keycloak:26.6.10', imageID: "{{ test_ref }}"}]}
+          - metadata: {namespace: lasuite-dev, name: realm-docs-x}
+            spec: {containers: [{name: keycloak}]}
+            status: {phase: Succeeded, containerStatuses: [{name: keycloak, imageID: 'registry.example.invalid/old@sha256:0'}]}
+          - metadata: {namespace: lasuite-dev, name: dev-keycloak-1}
+            spec: {containers: [{name: keycloak}]}
+            status: {phase: Pending}
+          - metadata: {namespace: lasuite-dev, name: dev-keycloak-2}
+            spec: {containers: [{name: keycloak}], initContainers: [{name: init}]}
+            status: {phase: Running, initContainerStatuses: [{name: init, imageID: ''}], containerStatuses: [{name: keycloak, imageID: "{{ test_ref }}"}]}
+
+    - name: Only names, phases and digests are kept
+      ansible.builtin.assert:
+        that:
+          - check_kc_view.error == ''
+          - >-
+            check_kc_view.csvs == [{'namespace': 'lasuite-dev', 'name': 'rhbk-operator.v26.6.10-opr.1', 'phase': 'Succeeded', 'digests': [test_a]}]
+          - >-
+            check_kc_view.pods == [{'namespace': 'lasuite-dev', 'name': 'dev-keycloak-0', 'containers': 1, 'digests': [test_a]},
+                                   {'namespace': 'lasuite-dev', 'name': 'dev-keycloak-1', 'containers': 1, 'digests': []},
+                                   {'namespace': 'lasuite-dev', 'name': 'dev-keycloak-2', 'containers': 2, 'digests': [test_a, '']}]
+          - check_kc_view | to_json is not search('FAKEVALUEKC')
+        fail_msg: "{{ check_kc_view | to_json }}"
+      vars:
+        test_a: "{{ 'sha256:' ~ 'a' * 64 }}"
+
+    - name: Project a cluster that does not serve the CSV API
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.check
+        tasks_from: keycloak.yml
+      vars:
+        check_kc_csv_api: false
+        check_kc_csv_items: []
+        check_kc_pod_items: []
+
+    - name: It is a check that could not run, and the judgement fails
+      ansible.builtin.assert:
+        that: check_kc_view.error is search('not served')
+        quiet: true
+
+    - name: The read is under no_log, without the copies, and the projection is one task under no_log
+      vars:
+        test_gather_text: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/check/tasks/gather.yml') }}"
+        test_kc_tasks: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/check/tasks/keycloak.yml') | from_yaml }}"
+        test_kc_read: >-
+          {{ (test_gather_text | from_yaml | selectattr('name', 'equalto', 'Read the Keycloak operator and its pods') | first).block
+             | selectattr('name', 'equalto', 'Read the CSVs (not the copies) and the Keycloak pods') | first }}
+      ansible.builtin.assert:
+        that:
+          - test_kc_read.no_log is true
+          - test_kc_read.loop[0].labels == ['!olm.copiedFrom']
+          - test_kc_read.loop[0].kind == 'ClusterServiceVersion'
+          - "'check_read_kc.results[0].api_found | default(false)' in test_gather_text"
+          - test_kc_tasks | length == 1
+          - test_kc_tasks[0].no_log is true
+          - >-
+            (test_gather_text | from_yaml | selectattr('name', 'equalto', 'Read the Keycloak operator and its pods') | first).rescue[0]
+            ['ansible.builtin.set_fact'].check_kc_view.error is search('could not be read')
+        quiet: true
+
+    - name: A minimum that is not a CSV name of the package is refused before anything is read
+      block:
+        - name: Run the role with a minimum of another shape
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.check
+          vars:
+            # a version without its v (the generic-api-key rule of gitleaks reads a value next to a name with key in it as a key)
+            check_keycloak_min_csv: "{{ test_min_shape }}"
+            test_min_shape: rhbk-operator.26.6.10
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: the role accepted the minimum
+      rescue:
+        - name: The refusal names the minimum
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('the minimum Keycloak CSV')
+            quiet: true
 
     - name: Judge an OKD cluster, which has the community catalog only
       ansible.builtin.include_role:

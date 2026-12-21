@@ -31,6 +31,15 @@ check_crds:
   opensearchclusters.opensearch.org: v1
   suiteplatforms.lasuite.startx.fr: v1alpha1
 check_scc: lsn-opensearch # lsn-startx-context ADR-0020
+# The Keycloak operator that is installed, and what its pods run (user decision of 2026-12-21, CVE-2026-127227, ADR-0010; lsn-security F8): a CSV
+# of the package (copies excluded), Succeeded and at least this release, in each namespace that has one, and every container of each Keycloak pod
+# of those namespaces running an image digest that a good CSV of its namespace lists. OKD: the community operator, 26.8.3 at least.
+check_keycloak_package: "{{ 'keycloak-operator' if (socle_openshift.distribution | default('ocp')) == 'okd' else 'rhbk-operator' }}"
+check_keycloak_min_csv: "{{ 'keycloak-operator.v26.8.3' if (socle_openshift.distribution | default('ocp')) == 'okd' else 'rhbk-operator.v26.6.10-opr.1' }}"
+# The name of a CSV of the package: <package>.v<x>.<y>.<z>, with -opr.<n> for RHBK; a name of another shape is never a good CSV.
+check_keycloak_csv_re: "^{{ check_keycloak_package | regex_escape }}[.]v([0-9]+)[.]([0-9]+)[.]([0-9]+)(?:-opr[.]([0-9]+))?$"
+# The labels the Keycloak operator puts on the pods of a Keycloak server (read on the lab, 2026-12-21: the realm imports are app=keycloak-realm-import).
+check_keycloak_pod_labels: [app=keycloak, app.kubernetes.io/managed-by=keycloak-operator]
 check_argocd_namespace: openshift-gitops
 # Only the Applications of La Suite count: the AppProject of the root chart and the root of lsn-socle (ADR-0007).
 check_argocd_projects: [lasuite, lsn-socle-root]
