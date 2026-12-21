@@ -19,6 +19,7 @@ V = 'roles/gitops/files/verify_charts.py'
 MK = 'Makefile'
 P = 'scripts/no-other-cluster.sh'
 NS = 'scripts/navigator.sh'
+RR = 'scripts/run-rules.sh'
 
 # the first tests to run for a file of the run path: the narrow ones are enough in almost every case (a survivor is rerun on the whole driver)
 TAGS = {
@@ -92,8 +93,8 @@ MUTANTS = [
  ('MK1 AWS_REGION is not validated', M, "validif AWS_REGION '[a-z0-9-]{1,30}'\n", "", 1, 'runpath'),
  ('MK2 AWS_DEFAULT_REGION is not validated', M, "validif AWS_DEFAULT_REGION '[a-z0-9-]{1,30}'\n", "", 1, 'runpath'),
  ('MK3 AWS_PROFILE is not validated', M, "validif AWS_PROFILE '[A-Za-z0-9._@][A-Za-z0-9._@-]{0,99}'\n", "", 1, 'runpath'),
- ('MK4 LANG is not validated', M, "validif LANG '[A-Za-z0-9._@-]{1,40}'\n", "", 1, 'runpath'),
- ('MK5 TERM is not validated', M, "validif TERM '[A-Za-z0-9._+-]{1,40}'\n", "", 1, 'runpath'),
+ ('MK4 LANG is not validated', RR, 'for n in LANG LC_ALL LC_CTYPE TERM; do', 'for n in LC_ALL LC_CTYPE TERM; do', 1, 'runpath'),
+ ('MK5 TERM is not validated', RR, 'for n in LANG LC_ALL LC_CTYPE TERM; do', 'for n in LANG LC_ALL LC_CTYPE; do', 1, 'runpath'),
  ('MK6 PATH may have a line break', M, "LC_ALL=C tr -d ' -~' | wc -c", "LC_ALL=C tr -d ' -~\\n' | wc -c", 1, 'runpath'),
  ('MK7 PATH is not cleaned', M, "PATH=$CLEAN_PATH; export PATH", ":", 1, 'runpath'),
  ('MK8 XDG_CONFIG_HOME from the caller', M, '"XDG_CONFIG_HOME=$HOME/.config"', '"XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}"', 1, 'runpath'),
@@ -198,7 +199,7 @@ MUTANTS = [
  ('MA9 the secrets may be anywhere', M, '    SECRETS_DIR) want=$HOME_REAL/.config/lsn/secrets ;;', '    SECRETS_DIR) want=$2 ;;', 1, 'runpath'),
  ('MA10 the SSO cache may be anywhere', M, '    AWS_SSO_CACHE) want=$HOME_REAL/.aws/sso/cache ;;', '    AWS_SSO_CACHE) want=$2 ;;', 1, 'runpath'),
  ('MA11 the Git directory of a linked work tree is not seen', M, ' || [ -f "$1/commondir" ]; }', ' || false; }', 1, 'runpath'),
- ('MA12 a home inside a place of lsn-socle is accepted', M, '    fail "HOME is inside a directory of lsn-socle', '    true "HOME is inside a directory of lsn-socle', 1, 'runpath'),
+ ('MA12 a home inside a place of lsn-socle is accepted', RR, '    fail "HOME is inside a directory of lsn-socle', '    true "HOME is inside a directory of lsn-socle', 1, 'runpath'),
  ('MA13 the parents of a place are not judged', M, '    if [ -d "$q" ]; then own_dir "$1" "$q"; fi', '    :', 1, 'runpath'),
  ('MA14 the state directory and its parents are not judged', M, 'while [ "$q" != "$HOME_REAL" ] && [ "$q" != / ]; do own_dir "the state directory" "$q"; q=$(dirname "$q"); done', ':', 1, 'runpath'),
  ('MA15 the log of the navigator may be a link', M, '[ ! -L "$LOG_DIR/ansible-navigator.log" ] || fail', 'true || fail', 1, 'runpath'),
@@ -214,13 +215,15 @@ MUTANTS = [
  ('MA20 a walk that does not end at the home is accepted', M, '  [ "$q" = "$HOME_REAL" ] || fail "$1 is not under your home ($HOME_REAL)"\n', '', 1, 'make'),
  ('MW1 the navigator runs in another mode than stdout', 'ansible-navigator.yml', '  mode: stdout\n', '  mode: interactive\n', 1, 'make'),
  ('MW2 the navigator writes playbook artifacts', 'ansible-navigator.yml', '  playbook-artifact:\n    enable: false\n', '  playbook-artifact:\n    enable: true\n', 1, 'make'),
+ ('MR1 the version of git-cliff can be replaced', 'release.mk', 'override GIT_CLIFF_VERSION := 2.14.2', 'GIT_CLIFF_VERSION ?= 2.14.2', 1, 'make'),
+ ('MR2 the SHA-512 of git-cliff can be replaced from the command line', 'release.mk', 'override GIT_CLIFF_SHA512 :=', 'GIT_CLIFF_SHA512 :=', 1, 'make'),
  ('MQ1 navigator.sh runs from the tree', NS, 'cd "$RUN/cwd"\n', '', 1, 'make'),
  ('MQ2 navigator.sh mounts the tree read-write', NS, '--eev "$TREE:$TREE_IN:ro"', '--eev "$TREE:$TREE_IN:rw"', 1, 'make'),
  ('MQ3 navigator.sh gives the playbook by its host path', NS, 'set -- run "$TREE_IN/$1"', 'set -- run "$TREE/$1"', 1, 'make'),
  ('MQ4 navigator.sh keeps the environment of the shell', NS, 'env -i "HOME=$RUN/home"', 'env "HOME=$RUN/home"', 1, 'make'),
  ('MQ5 navigator.sh takes any playbook', NS, '    case $1 in tests/*.yml) ;; *) fail', '    case $1 in *) ;; x) fail', 1, 'make'),
  ('MQ6 navigator.sh takes a tree with a : or a , in its path', NS, 'case $TREE in *[!A-Za-z0-9._/-]*) fail', 'case $TREE in nothing) fail', 1, 'make'),
- ('MQ7 navigator.sh takes a home with a : or a , in its path', NS, 'case $HOME_REAL in *[!A-Za-z0-9._/-]*) fail', 'case $HOME_REAL in nothing) fail', 1, 'make'),
+ ('MQ7 navigator.sh takes a home with a : or a , in its path', RR, 'case $HOME_REAL in *[!A-Za-z0-9._/-]*) fail', 'case $HOME_REAL in nothing) fail', 1, 'make'),
  ('MQ8 navigator.sh takes a home inside the tree', NS, 'case "$HOME_REAL/" in "$TREE"/*) fail', 'case "$HOME_REAL/" in nothing) fail', 1, 'make'),
  ('MQ9 navigator.sh keeps the relative entries of PATH', NS, 'PATH=$CLEAN_PATH; export PATH', 'export PATH', 1, 'make'),
  ('MQ10 navigator.sh takes a PATH of any length', NS, '[ "${#PATH}" -le 4000 ]', '[ "${#PATH}" -le 400000 ]', 1, 'make'),
@@ -228,8 +231,14 @@ MUTANTS = [
  ('MN1 the checker keeps the user site of HOME', M, '"PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" $PYFLAGS scripts/normalise-run.py', '"$PYTHON" $PYFLAGS scripts/normalise-run.py', 1, 'runpath'),
  ('MN1c a probe reads the user site of HOME', M, 'env -i "HOME=$HOME" "PATH=$PATH" "PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" $PYFLAGS -P -c 0', 'env -i "HOME=$HOME" "PATH=$PATH" "$PYTHON" $PYFLAGS -P -c 0', 1, 'runpath'),
  ('MN1b the user site is not checked to be the empty one', M, '  case "$user_site" in "$NO_USER_BASE"/*) ;; *) fail', '  case "$user_site" in *) ;; x) fail', 1, 'runpath'),
- ('MN2 a HOME of another user is accepted', M, '[ "$(stat -c %u "$HOME")" = "$(id -u)" ] || fail', 'true || fail', 1, 'runpath'),
- ('MN3 a HOME that others can write is accepted', M, 'in ?????w????|????????w?) fail "HOME', 'in nothing) fail "HOME', 1, 'runpath'),
+ ('MN2 a HOME of another user is accepted', RR, '[ "$o" = "$(id -u)" ] || fail "HOME is not yours', 'true || fail "HOME is not yours', 1, 'runpath'),
+ ('MN3 a HOME that others can write is accepted', RR, 'in ?????w????|????????w?) fail "HOME', 'in nothing) fail "HOME', 1, 'runpath'),
+ ('ML1 PATH may hold a directory of lsn-socle', RR, '    if in_lsn_dirs "$dir" || in_lsn_dirs "$r"; then\n', '    if false; then\n', 1, 'make'),
+ ('ML2 PATH is judged by its written path only', RR, '    if in_lsn_dirs "$dir" || in_lsn_dirs "$r"; then\n', '    if in_lsn_dirs "$dir"; then\n', 1, 'make'),
+ ('ML3 make-run.sh does not judge PATH', M, 'home_rules\npath_rules\n', 'home_rules\n', 1, 'make'),
+ ('ML4 navigator.sh does not judge HOME', NS, 'home_rules\nlocale_rules\npath_rules\n', 'HOME_REAL=$(realpath -m -- "$HOME")\nlocale_rules\npath_rules\n', 1, 'make'),
+ ('ML5 navigator.sh does not judge the variables of the terminal', NS, 'home_rules\nlocale_rules\n', 'home_rules\n', 1, 'make'),
+ ('ML6 navigator.sh does not judge PATH against the directories of lsn-socle', NS, 'locale_rules\npath_rules\n', 'locale_rules\n', 1, 'make'),
  ('MN4 the navigator starts without a file of variables', M, '[ -f "$VARS_JSON" ] && [ ! -L "$VARS_JSON" ] && [ -s "$VARS_JSON" ] || fail', 'true || fail', 1, 'runpath'),
  ('MN5 the origin of EE_IMAGE is read after the loops', MK, "$(if $(filter command%,$(ORIGIN_EE_IMAGE)),$(value EE_IMAGE)", "$(if $(filter command%,$(origin EE_IMAGE)),$(value EE_IMAGE)", 1, 'make'),
  ('MN6 EE_PUBLISHED can be given', MK, 'override EE_PUBLISHED := $(shell', 'EE_PUBLISHED ?= $(shell', 1, 'make'),

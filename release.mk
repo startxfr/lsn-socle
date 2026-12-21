@@ -7,12 +7,13 @@ VERSION          := $(shell sed -n 's/^version: *//p' galaxy.yml)
 # The tools of a release live outside every directory that make run mounts into the container (round 10, A-F1: under the output root, a role or an
 # image could replace git-cliff, which then ran on the host in the signing clone). The archive is checked against its SHA-512 before every use.
 TOOLS_BIN        ?= $(HOME)/.local/share/lsn-socle-tools/bin
-GIT_CLIFF_VERSION ?= 2.14.2
+# The pin cannot be replaced from the environment or the command line (lsn-security, L-j): override and :=.
+override GIT_CLIFF_VERSION := 2.14.2
 GIT_CLIFF_KEPT    = $(TOOLS_BIN)/$(GIT_CLIFF_ARCHIVE)
 GIT_CLIFF_ARCHIVE = git-cliff-$(GIT_CLIFF_VERSION)-x86_64-unknown-linux-gnu.tar.gz
 # SHA-512 of that archive for 2.14.2, kept here: a checksum file downloaded from the same release protects the transport only.
 # Taken from the .sha512 file of the release on 2026-12-12; change both lines together.
-GIT_CLIFF_SHA512 ?= 26d1f7c8ea2400f2ccb0b2e7f321635f600b583bf4cd1f7afaa5e8c24068ad1088a2504e0a4d9f4333d4bb20a80329327d9462634343ee3af91e1a7fbdc6f18a
+override GIT_CLIFF_SHA512 := 26d1f7c8ea2400f2ccb0b2e7f321635f600b583bf4cd1f7afaa5e8c24068ad1088a2504e0a4d9f4333d4bb20a80329327d9462634343ee3af91e1a7fbdc6f18a
 COLLECTION_TARBALL = $(BUILD_DIR)/startx-lasuite_socle-$(VERSION).tar.gz
 
 .PHONY: git-cliff

@@ -1,0 +1,54 @@
+# Rules shared by scripts/make-run.sh and scripts/navigator.sh (lsn-security, round 10, L-a to L-c): one text, so that the two cannot drift apart.
+# Sourced from the root of the tree (. ./scripts/run-rules.sh), never run. The caller defines fail <message>, which exits.
+
+# in_lsn_dirs <path>: the path is one of the directories of lsn-socle that the containers of the runs write or that the runs read from them (the output
+# root, the cache root, the AWS and secrets directories under ~/.config/lsn, the SSO cache, the state directory), or is inside one of them.
+in_lsn_dirs() {
+  case "$1/" in
+    */.cache/lsn-socle/*|*/.local/share/lsn-socle/*|*/.config/lsn/*|*/.aws/sso/cache/*|*/.local/state/lsn-socle/*) return 0 ;;
+  esac
+  return 1
+}
+
+# home_rules: HOME is read by the checker, by podman (containers.conf under XDG_CONFIG_HOME) and by everything the navigator locates (round 9, N2; L-a). It must
+# be a directory of yours, not a link, that only you can write (a stat that fails is a no), with a plain real path, and not inside a directory of lsn-socle
+# (sixth pass, F5: it would take AWS_DIR, the user site, the settings of podman and the state of the run from what a container wrote). Sets HOME_REAL.
+home_rules() {
+  [ -d "$HOME" ] && [ ! -L "$HOME" ] || fail "HOME is not a directory"
+  o=$(stat -c %u "$HOME") && m=$(stat -c %A "$HOME") || fail "HOME cannot be read"
+  [ "$o" = "$(id -u)" ] || fail "HOME is not yours: its owner is another user"
+  case $m in ?????w????|????????w?) fail "HOME can be written by the group or by everyone" ;; esac
+  HOME_REAL=$(realpath --canonicalize-existing -- "$HOME") || fail "HOME cannot be resolved"
+  case $HOME_REAL in /*) ;; *) fail "HOME does not resolve to an absolute path" ;; esac
+  case $HOME_REAL in *[!A-Za-z0-9._/-]*) fail "HOME has a character that is not allowed in its path ($HOME_REAL)" ;; esac
+  if in_lsn_dirs "$HOME_REAL"; then
+    fail "HOME is inside a directory of lsn-socle ($HOME_REAL): give your own home"
+  fi
+}
+
+# locale_rules: the variables of the terminal that reach the navigator and podman, one line of plain characters each, or unset (round 8, MF-2; L-b).
+locale_rules() {
+  for n in LANG LC_ALL LC_CTYPE TERM; do
+    eval "v=\${$n:-}"
+    [ -n "$v" ] || continue
+    case $n in TERM) re='[A-Za-z0-9._+-]{1,40}' ;; *) re='[A-Za-z0-9._@-]{1,40}' ;; esac
+    case $v in *'
+'*) fail "$n is empty or has a character that is not allowed" ;; esac
+    printf '%s\n' "$v" | LC_ALL=C grep -Eq "^($re)\$" || fail "$n is empty or has a character that is not allowed"
+  done
+}
+
+# path_rules: no entry of PATH (absolute entries only, already) is, or is inside, a directory of lsn-socle, by its written path or by its real path: podman,
+# the AWS CLI, python3, sh, find and the navigator are found there, and a container of a run may have written what such a directory holds (L-c).
+path_rules() {
+  set -f; old_ifs=$IFS; IFS=:
+  for dir in $PATH; do
+    IFS=$old_ifs
+    r=$(realpath --canonicalize-missing -- "$dir") || fail "PATH holds $dir, which cannot be resolved"
+    if in_lsn_dirs "$dir" || in_lsn_dirs "$r"; then
+      fail "PATH holds $dir, a directory of lsn-socle that the containers of the runs can write: take it out of PATH"
+    fi
+    IFS=:
+  done
+  IFS=$old_ifs; set +f
+}

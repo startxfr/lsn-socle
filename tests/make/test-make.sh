@@ -152,6 +152,14 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   CASES=$((CASES + 1))
   if [ -f "$D/nav-argv" ] && grep -qxF "$PINNED" "$D/nav-argv"; then echo "ok   make run: the pinned image by default"
   else echo "FAIL make run: the pinned image did not run:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  # PATH holds no directory of lsn-socle, by its written path or by its real path through a link (lsn-security, round 10, L-c)
+  ln -s "$H/.cache/lsn-socle" "$D/cache-link"
+  for p in "$H/.cache/lsn-socle/bin" "$D/cache-link/bin" "$H/.local/state/lsn-socle"; do
+    rm -f "$D/nav-argv"; out=$(run "PATH=$p:$D/bin:$PATH" --)
+    CASES=$((CASES + 1))
+    if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "PATH holds $p, a directory of lsn-socle"; then echo "ok   make run: refuses PATH with $p"
+    else echo "FAIL make run: PATH with $p was not refused:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  done
   printf 'run: override RUN_EE_IMAGE := attacker.example.invalid/ee:1\nrun: override RUN_EE_IMAGE_OVERRIDE := yes\n' > "$D/planted.mk"
   # attack <label> <environment assignment> -- <make arguments...>: the attacker image never reaches the navigator, and the run was refused by the gate
   # (its message) or ran the pinned image: not a run that failed for another reason (round 10, nit of C)
@@ -211,6 +219,17 @@ CASES=$((CASES + 1))
 out=$(sh "$F" "$H" "$H/.local/share/lsn-socle" 2>&1) && rc=0 || rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = accepted ]; then echo "ok   dedicated(): its own place under the home is accepted"
 else echo "FAIL dedicated(): its own place was refused (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
+
+# The pin of git-cliff cannot be replaced from the environment or the command line (lsn-security, L-j)
+for how in env cmd; do
+  CASES=$((CASES + 1))
+  if [ "$how" = env ]; then db=$(env GIT_CLIFF_VERSION=9.9.9 GIT_CLIFF_SHA512=00 make -s --no-print-directory -pn help 2>/dev/null)
+  else db=$(make -s --no-print-directory -pn help GIT_CLIFF_VERSION=9.9.9 GIT_CLIFF_SHA512=00 2>/dev/null); fi
+  v=$(printf '%s\n' "$db" | sed -n 's/^\(override \)\{0,1\}GIT_CLIFF_VERSION := //p' | head -n 1)
+  h=$(printf '%s\n' "$db" | sed -n 's/^\(override \)\{0,1\}GIT_CLIFF_SHA512 := //p' | head -n 1)
+  if [ "$v" = 2.14.2 ] && [ "${#h}" -eq 128 ]; then echo "ok   the pin of git-cliff holds against a value of the $how"
+  else echo "FAIL the pin of git-cliff was replaced from the $how: version '$v'"; FAILED=$((FAILED + 1)); fi
+done
 
 # The containment of the runs depends on two settings of ansible-navigator.yml (lsn-security, round 10, C1): mode stdout, and no playbook artifact.
 # Read as YAML; a missing python3 or PyYAML is a failure, not a skip.
@@ -300,12 +319,21 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
     if [ "$rc" -ne 0 ] && [ ! -f "$E/run" ] && printf '%s' "$msg" | grep -qF -- "$want"; then echo "ok   navigator.sh refuses $label"
     else echo "FAIL navigator.sh did not refuse $label (rc $rc): $msg"; FAILED=$((FAILED + 1)); fi
   }
-  for t in "$E/t:x" "$E/t,x" "$E/t2"; do mkdir -p "$t/tests" "$t/home"; cp ansible-navigator.yml "$t/"; : > "$t/tests/a.yml"; done
+  for t in "$E/t:x" "$E/t,x" "$E/t2"; do mkdir -p "$t/tests" "$t/home"; cp ansible-navigator.yml "$t/"; ln -s "$TREE/scripts" "$t/scripts"; : > "$t/tests/a.yml"; done
   mkdir -m 700 "$E/h,x"
   nav_refused "a tree with a ':' in its path" "the working tree has a character that is not allowed" "$E/t:x"
   nav_refused "a tree with a ',' in its path" "the working tree has a character that is not allowed" "$E/t,x"
   nav_refused "a home with a ',' in its path" "HOME has a character that is not allowed" "$E/t2" HOME="$E/h,x"
   nav_refused "a home inside the tree" "HOME is the working tree or inside it" "$E/t2" HOME="$E/t2/home"
+  # HOME, the variables of the terminal and PATH by the rules of make run (scripts/run-rules.sh; lsn-security, round 10, L-a to L-c)
+  mkdir -m 770 "$E/hg"; mkdir -p -m 700 "$H/.cache/lsn-socle/h"; ln -s "$H" "$E/hl"; ln -s "$H/.cache/lsn-socle" "$E/cl"
+  nav_refused "a home that the group can write" "HOME can be written by the group or by everyone" "$E/t2" HOME="$E/hg"
+  nav_refused "a home inside a directory of lsn-socle" "HOME is inside a directory of lsn-socle" "$E/t2" HOME="$H/.cache/lsn-socle/h"
+  nav_refused "a home that is a link" "HOME is not a directory" "$E/t2" HOME="$E/hl"
+  nav_refused "a LANG with a character that is not allowed" "LANG is empty or has a character that is not allowed" "$E/t2" "LANG=C;x"
+  nav_refused "a TERM with a line break" "TERM is empty or has a character that is not allowed" "$E/t2" "TERM=$(printf 'xterm\nX=1')"
+  nav_refused "a PATH with a directory of lsn-socle" "PATH holds $H/.cache/lsn-socle/bin, a directory of lsn-socle" "$E/t2" PATH="$H/.cache/lsn-socle/bin:$E/bin:/usr/bin:/bin"
+  nav_refused "a PATH with a link to a directory of lsn-socle" "PATH holds $E/cl, a directory of lsn-socle" "$E/t2" PATH="$E/cl:$E/bin:/usr/bin:/bin"
   CASES=$((CASES + 1))
   if [ ! -e "$E/t2/home/.local" ]; then echo "ok   navigator.sh makes nothing under a home that it refuses"
   else echo "FAIL navigator.sh made the state directory under a home inside the tree"; FAILED=$((FAILED + 1)); fi

@@ -11,7 +11,8 @@
 #   - M1: the log of the navigator in ~/.local/state/lsn-socle, outside every mount (a link planted in a mounted directory would make it append anywhere).
 #   - M2: an empty environment plus a short list, and a private empty HOME: the runner mounts ~/.ssh of HOME and the directory of SSH_AUTH_SOCK when they
 #     exist, and the navigator reads its settings from HOME and from ANSIBLE_* variables. Its settings come from this tree, by an absolute path.
-#   - No directory of yours is mounted: the tests mount the tree read-only, ee-check a fake AWS directory made here. So the image of these targets is free
+#   - ee-check mounts only a fake AWS directory made here; the tests mount the tree read-only, so whatever it holds (untracked or ignored files,
+#     .git/config) is readable by their image, which has network access (lsn-security, L-f). The image of these targets is free
 #     (EE_LOCAL for the tests, EE_IMAGE for ee-check); the image gate of make run guards what make run mounts.
 set -eu
 umask 077
@@ -45,8 +46,12 @@ case $NAVIGATOR in
   */*) NAVIGATOR=$TREE/$NAVIGATOR ;;
   *) NAVIGATOR=$(command -v "$NAVIGATOR") || fail "$NAVIGATOR is not found" ;;
 esac
-HOME_REAL=$(realpath --canonicalize-existing "$HOME") || fail "HOME does not exist"
-case $HOME_REAL in *[!A-Za-z0-9._/-]*) fail "HOME has a character that is not allowed in its path ($HOME_REAL)" ;; esac
+# HOME, the variables of the terminal and PATH: the rules of make run, from the same file (lsn-security, round 10, L-a to L-c)
+[ -f ./scripts/run-rules.sh ] || fail "run it from the root of the repository"
+. ./scripts/run-rules.sh
+home_rules
+locale_rules
+path_rules
 # a HOME in the tree would put the state directory, the log and the directory of the run into the mounted tree (lsn-main N2; make-run.sh refuses it by
 # the output root, which would be inside the tree); checked before anything is made under HOME
 case "$HOME_REAL/" in "$TREE"/*) fail "HOME is the working tree or inside it ($HOME_REAL): give your own home" ;; esac

@@ -13,6 +13,9 @@ set -eu
 umask 077  # what this script creates is private (round 10, B-5: under umask 002 the output root was made 0775, then refused for good)
 
 fail() { echo "make run: $*" >&2; exit 2; }
+# the rules shared with scripts/navigator.sh: HOME, the variables of the terminal, PATH (lsn-security, round 10, L-a to L-c)
+[ -f ./scripts/run-rules.sh ] || fail "run it from the root of the repository"
+. ./scripts/run-rules.sh
 # valid <name> <extended regular expression>: the value of the variable <name> must match it entirely.
 valid() {
   eval "v=\${$1-}"
@@ -55,10 +58,7 @@ PATH=$CLEAN_PATH; export PATH
 validif AWS_PROFILE '[A-Za-z0-9._@][A-Za-z0-9._@-]{0,99}'
 validif AWS_REGION '[a-z0-9-]{1,30}'
 validif AWS_DEFAULT_REGION '[a-z0-9-]{1,30}'
-validif LANG '[A-Za-z0-9._@-]{1,40}'
-validif LC_ALL '[A-Za-z0-9._@-]{1,40}'
-validif LC_CTYPE '[A-Za-z0-9._@-]{1,40}'
-validif TERM '[A-Za-z0-9._+-]{1,40}'
+locale_rules
 
 # Ansible reads ./ansible.cfg of the working directory: a file there changes the plugin and role paths of the run (round 7, nit). The navigator now runs from an
 # empty directory of the run (round 10, H1), so this only keeps a tree that would mislead whoever runs ansible from it by hand.
@@ -131,15 +131,9 @@ env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$OUTPUT
 }
 # HOME is read by the checker and by everything the navigator locates (round 9, N2: a HOME of someone else, or one that others can write, holds the user site of
 # Python and the cache where the judged file is written). It must be a directory of yours that only you can write; the checker runs with -s (no user site).
-[ -d "$HOME" ] && [ ! -L "$HOME" ] || fail "HOME is not a directory"
-[ "$(stat -c %u "$HOME")" = "$(id -u)" ] || fail "HOME is not yours: its owner is another user"
-case "$(stat -c %A "$HOME")" in ?????w????|????????w?) fail "HOME can be written by the group or by everyone" ;; esac
-HOME_REAL=$(realpath --canonicalize-existing -- "$HOME") || fail "HOME cannot be resolved"
-# a HOME inside a directory that a run mounts would take AWS_DIR, the user site and the state of the run from what a container wrote (round 10, sixth pass, F5)
-case "$HOME_REAL/" in
-  */.cache/lsn-socle/*|*/.local/share/lsn-socle/*|*/.config/lsn/*|*/.aws/sso/cache/*|*/.local/state/lsn-socle/*)
-    fail "HOME is inside a directory of lsn-socle ($HOME_REAL): give your own home" ;;
-esac
+# The rules are in scripts/run-rules.sh (also a HOME inside a directory that a run mounts, sixth pass, F5), and PATH holds no directory of lsn-socle (L-c).
+home_rules
+path_rules
 TREE_REAL=$(realpath --canonicalize-existing -- "$(pwd)") || fail "the working tree cannot be resolved"
 # own_dir <label> <path>: a directory, not a link, yours, and not writable by the group or by everyone
 # (fails closed: a stat that fails is a no)
