@@ -15,9 +15,14 @@ umask 077  # what this script creates is private (round 10, B-5: under umask 002
 fail() { echo "make run: $*" >&2; exit 2; }
 # Never as root: the runner mounts some paths of the host read-write (the directory of the SSH known hosts of the host, when it exists), which only
 # rootless podman keeps out of reach of the container (lsn-security, round 10: found by the engine argument vector test in CI). An id that cannot be read
-# is a no.
+# is a no. Uid 0 passes only as the root of a user namespace whose 0 is another user of the host (a rootless container, where the tests run): the first
+# line of /proc/self/uid_map gives the host uid of 0; real root (0 0 ...), or a map that cannot be read, is refused.
 uid=$(id -u) || fail "the user id cannot be read"
-case $uid in ''|*[!0-9]*|0) fail "do not run as root: run it as your own user, with rootless podman" ;; esac
+case $uid in ''|*[!0-9]*) fail "the user id cannot be read" ;; esac
+if [ "$uid" = 0 ]; then
+  host0=$(awk '$1 == 0 { print $2; exit }' /proc/self/uid_map 2>/dev/null) || host0=
+  case $host0 in ''|*[!0-9]*|0) fail "do not run as root: run it as your own user, with rootless podman" ;; esac
+fi
 # valid <name> <extended regular expression>: the value of the variable <name> must match it entirely.
 valid() {
   eval "v=\${$1-}"
