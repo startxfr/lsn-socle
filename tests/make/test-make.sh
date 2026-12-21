@@ -253,8 +253,8 @@ if [ -n "$NAV_REAL" ] && command -v python3 >/dev/null 2>&1 && python3 -I -c 'im
 /etc/ssh/:/etc/ssh/"; fi
     CASES=$((CASES + 1))
     [ -f "$E/run" ] || { echo "FAIL $label: the engine was not run"; FAILED=$((FAILED + 1)); return; }
+    # shellcheck disable=SC2254  # the allowed mounts are glob patterns, matched as globs on purpose
     bad=$(awk 'p { print } { p = ($0 == "-v") }' "$E/run" | while IFS= read -r v; do
-      # shellcheck disable=SC2254  # the allowed mounts are glob patterns, matched as globs on purpose
       ok=; while IFS= read -r pat; do [ -n "$pat" ] || continue; case $v in $pat) ok=1 ;; esac; done <<EOF
 $allowed
 EOF
