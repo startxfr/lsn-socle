@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Rules shared by scripts/make-run.sh and scripts/navigator.sh (lsn-security, round 10, L-a to L-c): one text, so that the two cannot drift apart.
 # Sourced from the root of the tree (. ./scripts/run-rules.sh), never run. The caller defines fail <message>, which exits.
 
@@ -15,6 +16,7 @@ in_lsn_dirs() {
 # (sixth pass, F5: it would take AWS_DIR, the user site, the settings of podman and the state of the run from what a container wrote). Sets HOME_REAL.
 home_rules() {
   [ -d "$HOME" ] && [ ! -L "$HOME" ] || fail "HOME is not a directory"
+  # shellcheck disable=SC2015  # fail exits: a stat that fails stops here, never runs on
   o=$(stat -c %u "$HOME") && m=$(stat -c %A "$HOME") || fail "HOME cannot be read"
   [ "$o" = "$(id -u)" ] || fail "HOME is not yours: its owner is another user"
   case $m in ?????w????|????????w?) fail "HOME can be written by the group or by everyone" ;; esac
@@ -86,6 +88,7 @@ resolve_program() {
 # (fails closed: a stat that fails is a no)
 own_dir() {
   [ -d "$2" ] && [ ! -L "$2" ] || fail "$1: $2 is not a directory"
+  # shellcheck disable=SC2015  # fail exits: a stat that fails stops here, never runs on
   o=$(stat -c %u "$2") && m=$(stat -c %A "$2") || fail "$1: $2 cannot be read"
   [ "$o" = "$(id -u)" ] || fail "$1: $2 is not yours: its owner is another user"
   case $m in d?????????) ;; *) fail "$1: $2 cannot be read" ;; esac

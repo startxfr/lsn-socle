@@ -285,11 +285,14 @@ done
 # ee/pin.sh, offline (lsn-security, round 10, B-1, B-5, B-8): a stub skopeo gives a digest, a cosign 2 on PATH sends it to the kept cosign of the
 # tools directory. The kept file is checked on a private copy in that directory, and the copy is what runs; a link, or a cosign of lsn-socle, is refused.
 PB=$D/pin; mkdir -m 700 "$PB" "$PB/bin" "$PB/home" "$PB/home2" "$PB/home3"
+# shellcheck disable=SC2016  # the body of the stub, expanded when it runs
 printf '#!/bin/sh\ncase $1 in inspect) echo sha256:%064d ;; *) exit 1 ;; esac\n' 0 > "$PB/bin/skopeo"
 printf '#!/bin/sh\necho "GitVersion: v2.0.0"\n' > "$PB/bin/cosign"
 chmod 755 "$PB/bin/skopeo" "$PB/bin/cosign"
 pin_kept() {  # pin_kept <home>: a stub as the kept cosign v3.1.6 of that home, which records the path it ran from
+  # shellcheck disable=SC2174  # the parents are made in the private directory of the test
   mkdir -p -m 700 "$1/.local/share/lsn-socle-tools/bin"
+  # shellcheck disable=SC2016  # the body of the stub, expanded when it runs
   printf '#!/bin/sh\nprintf "%%s\\n" "$0" >> "%s/cosign-ran"\nexit 0\n' "$PB" > "$1/.local/share/lsn-socle-tools/bin/cosign-v3.1.6"
   chmod 755 "$1/.local/share/lsn-socle-tools/bin/cosign-v3.1.6"
 }
@@ -312,12 +315,14 @@ CASES=$((CASES + 1))
 if [ -z "$(find "$PB/home/.local/share/lsn-socle-tools/bin" -name 'run.*')" ]; then echo "ok   ee/pin.sh removes its private copy"
 else echo "FAIL ee/pin.sh left its private copy"; FAILED=$((FAILED + 1)); fi
 # the tools directory a link: refused before anything runs
+# shellcheck disable=SC2174  # the parents are made in the private directory of the test
 mkdir -p -m 700 "$PB/home2/.local/share" "$PB/elsewhere"; ln -s "$PB/elsewhere" "$PB/home2/.local/share/lsn-socle-tools"
 CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
 out=$(pin_run "$PB/bin:/usr/bin:/bin" "$PB/home2") && rc=0 || rc=$?
 if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -qF 'the tools directory: '"$PB/home2/.local/share/lsn-socle-tools is not a directory"; then echo "ok   ee/pin.sh refuses a tools directory that is a link"
 else echo "FAIL ee/pin.sh took a tools directory that is a link (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
 # a cosign on PATH that resolves into a directory of lsn-socle: refused before it runs, even for its version
+# shellcheck disable=SC2174  # the parents are made in the private directory of the test
 mkdir -p -m 700 "$PB/home3/.cache/lsn-socle" "$PB/lnk"
 printf '#!/bin/sh\necho planted >> "%s/cosign-ran"\necho "GitVersion: v3.9.9"\n' "$PB" > "$PB/home3/.cache/lsn-socle/cosign"; chmod 755 "$PB/home3/.cache/lsn-socle/cosign"
 ln -s "$PB/home3/.cache/lsn-socle/cosign" "$PB/lnk/cosign"
@@ -329,6 +334,7 @@ else echo "FAIL ee/pin.sh ran a cosign of lsn-socle (rc $rc): $out"; FAILED=$((F
 # navigator.sh refuses to run when /lsn-socle-tree exists on the host, whatever it is: a directory, a fifo, a dangling link (lsn-security, round 10,
 # B-7). The host has no such path, so the line of the script runs here with another path in its place; a missing path passes.
 F=$D/treein.sh
+# shellcheck disable=SC2016  # written into the extracted script, expanded there
 { echo 'fail() { echo "$*" >&2; exit 2; }'; echo 'TREE_IN=$1'
   grep -F '[ ! -e "$TREE_IN" ] && [ ! -L "$TREE_IN" ] || fail' scripts/navigator.sh; echo 'echo accepted'; } > "$F"
 mkfifo "$D/fifo"; ln -s "$D/none" "$D/dangling"
@@ -505,7 +511,9 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   nav_refused "a home with a ',' in its path" "HOME has a character that is not allowed" "$E/t2" HOME="$E/h,x"
   nav_refused "a home inside the tree" "HOME is the working tree or inside it" "$E/t2" HOME="$E/t2/home"
   # HOME, the variables of the terminal and PATH by the rules of make run (scripts/run-rules.sh; lsn-security, round 10, L-a to L-c)
-  mkdir -m 770 "$E/hg"; mkdir -p -m 700 "$H/.cache/lsn-socle/h"; ln -s "$H" "$E/hl"; ln -s "$H/.cache/lsn-socle" "$E/cl"
+  mkdir -m 770 "$E/hg"
+  # shellcheck disable=SC2174  # the parents are made in the private directory of the test
+  mkdir -p -m 700 "$H/.cache/lsn-socle/h"; ln -s "$H" "$E/hl"; ln -s "$H/.cache/lsn-socle" "$E/cl"
   nav_refused "a home that the group can write" "HOME can be written by the group or by everyone" "$E/t2" HOME="$E/hg"
   nav_refused "a home inside a directory of lsn-socle" "HOME is inside a directory of lsn-socle" "$E/t2" HOME="$H/.cache/lsn-socle/h"
   nav_refused "a home that is a link" "HOME is not a directory" "$E/t2" HOME="$E/hl"
@@ -516,6 +524,7 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   printf '#!/bin/sh\nexit 0\n' > "$H/.cache/lsn-socle/nav"; chmod 755 "$H/.cache/lsn-socle/nav"
   # the state directory: a link is refused before anything is made or changed (its target keeps its mode), nothing is made under a group-writable
   # parent, the log may not be a link, and the image is a plain reference (lsn-security, round 10, B-3, B-5)
+  # shellcheck disable=SC2174  # the parents are made in the private directory of the test
   mkdir -p -m 700 "$E/hs/.local/state" "$E/hs-target"; chmod 755 "$E/hs-target"; ln -s "$E/hs-target" "$E/hs/.local/state/lsn-socle"
   nav_refused "a state directory that is a link" "the state directory: $E/hs/.local/state/lsn-socle is not a directory" "$E/t2" HOME="$E/hs"
   CASES=$((CASES + 1))
@@ -526,10 +535,13 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   CASES=$((CASES + 1))
   if [ ! -e "$E/hg2/.local/state" ]; then echo "ok   navigator.sh makes nothing under a parent that the group can write"
   else echo "FAIL navigator.sh made the state directory under a parent that the group can write"; FAILED=$((FAILED + 1)); fi
+  # shellcheck disable=SC2174  # the parents are made in the private directory of the test
   mkdir -p -m 700 "$E/hlog/.local/state/lsn-socle"; ln -s "$E/elsewhere-log" "$E/hlog/.local/state/lsn-socle/ansible-navigator.log"
   nav_refused "a log that is a link" "ansible-navigator.log is a link" "$E/t2" HOME="$E/hlog"
   # a stat that fails is a no, with its own message (MA19 survived on 34adae4: the owner check refused too, with another message)
-  mkdir -m 700 "$E/statbin"; mkdir -p -m 700 "$E/hst/.local/state/lsn-socle"
+  mkdir -m 700 "$E/statbin"
+  # shellcheck disable=SC2174  # the parents are made in the private directory of the test
+  mkdir -p -m 700 "$E/hst/.local/state/lsn-socle"
   printf '#!/bin/sh\ncase "$*" in *"%s/.local/state/lsn-socle"*) exit 1 ;; esac\nexec /usr/bin/stat "$@"\n' "$E/hst" > "$E/statbin/stat"; chmod 755 "$E/statbin/stat"
   nav_refused "a state directory that stat cannot read" "the state directory: $E/hst/.local/state/lsn-socle cannot be read" "$E/t2" HOME="$E/hst" PATH="$E/statbin:$E/bin:/usr/bin:/bin"
   for img in 'x;y' '-x' 'a b'; do
