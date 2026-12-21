@@ -2090,7 +2090,7 @@
   loop_control:
     loop_var: test_case
     label: "{{ test_case.name }}"
-  register: test_names
+  register: test_aws_ipi_names
   failed_when: false
   changed_when: false
 
@@ -2098,12 +2098,12 @@
   tags: [guard]
   ansible.builtin.assert:
     that:
-      - test_names.results | map(attribute='rc') | unique | list == [2]
+      - test_aws_ipi_names.results | map(attribute='rc') | unique | list == [2]
       - >-
-        test_names.results | selectattr('test_case.refused') | rejectattr('stdout', 'search', '2 to 19 characters') | list == []
+        test_aws_ipi_names.results | selectattr('test_case.refused') | rejectattr('stdout', 'search', '2 to 19 characters') | list == []
       - >-
-        test_names.results | rejectattr('test_case.refused') | selectattr('stdout', 'search', '2 to 19 characters') | list == []
-    fail_msg: "{{ test_names.results | map(attribute='rc') | list | to_json }}"
+        test_aws_ipi_names.results | rejectattr('test_case.refused') | selectattr('stdout', 'search', '2 to 19 characters') | list == []
+    fail_msg: "{{ test_aws_ipi_names.results | map(attribute='rc') | list | to_json }}"
     quiet: true
 
 # The plugin the guard reads (MF13): every role, the options as declared, the prefixes, no term, the guard role excluded.
