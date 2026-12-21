@@ -66,6 +66,8 @@ cosign_major() { "$1" version 2>&1 | sed -n 's/^GitVersion: *v\{0,1\}\([0-9]\{1,
 cosign=""
 tmp=""
 part=""
+run=""
+trap 'rm -f "$tmp" "$part"; [ -z "$run" ] || rm -rf "$run"' EXIT
 if command -v cosign >/dev/null 2>&1; then
   major=$(cosign_major cosign)
   case "$major" in ''|*[!0-9]*) major=0 ;; esac
@@ -74,27 +76,35 @@ fi
 if [ -z "$cosign" ]; then
   # outside every directory that make run mounts into the container (round 10, A-F1: ~/.cache/lsn-socle is mounted read-write)
   cache="$HOME/.local/share/lsn-socle-tools/bin"
-  cosign="$cache/cosign-$cosign_version"
-  if [ ! -f "$cosign" ]; then
+  kept="$cache/cosign-$cosign_version"
+  # the directory of the tools is yours alone, not a link (round 10, sixth pass, L1)
+  mkdir -p -m 700 "$cache"
+  { [ -d "$cache" ] && [ ! -L "$cache" ] && [ "$(stat -c %u "$cache")" = "$(id -u)" ]; } \
+    || { echo "refused: $cache is not a directory of yours" >&2; exit 1; }
+  chmod 700 "$cache"
+  if [ ! -f "$kept" ]; then
     [ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] \
       || { echo "no cosign 3 on PATH; the download covers Linux x86_64 only: install cosign 3 yourself" >&2; exit 1; }
     command -v curl >/dev/null 2>&1 || { echo "cosign 3 or later is needed, and curl to fetch it is missing" >&2; exit 1; }
     command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum is needed to check the cosign download, and it is missing" >&2; exit 1; }
     echo "cosign 3 or later not found: downloading cosign $cosign_version into $cache (no system install)"
-    mkdir -p "$cache"
     part=$(mktemp "$cache/cosign.XXXXXX")
-    trap 'rm -f "$tmp" "$part"' EXIT
     curl -sSfL -o "$part" "https://github.com/sigstore/cosign/releases/download/$cosign_version/cosign-linux-amd64" \
       || { echo "download of cosign $cosign_version failed" >&2; exit 1; }
     echo "$cosign_sha256  $part" | sha256sum -c - >/dev/null 2>&1 \
       || { echo "refused: the download of cosign $cosign_version does not match the SHA-256 $cosign_sha256; nothing kept" >&2; exit 1; }
     chmod 0755 "$part"
-    mv "$part" "$cosign"
+    mv "$part" "$kept"
   fi
-  # Checked at every run, not only after the download: a file of the cache that changed is refused.
-  command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum is needed to check $cosign, and it is missing" >&2; exit 1; }
-  echo "$cosign_sha256  $cosign" | sha256sum -c - >/dev/null 2>&1 \
-    || { echo "refused: $cosign does not match the SHA-256 $cosign_sha256 (remove it to download again)" >&2; exit 1; }
+  # Checked at every run, on a private copy that is the one run (round 10, sixth pass, L1: checking the kept file then running it left a window between
+  # the two): a file of the cache that changed is refused.
+  command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum is needed to check $kept, and it is missing" >&2; exit 1; }
+  run=$(mktemp -d)
+  cp "$kept" "$run/cosign"
+  echo "$cosign_sha256  $run/cosign" | sha256sum -c - >/dev/null 2>&1 \
+    || { echo "refused: $kept does not match the SHA-256 $cosign_sha256 (remove it to download again)" >&2; exit 1; }
+  chmod 0700 "$run/cosign"
+  cosign="$run/cosign"
 fi
 "$cosign" verify --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$new" >/dev/null \
   || { echo "refused: no signature of $new by $identity" >&2; exit 1; }
@@ -106,7 +116,6 @@ echo "verified: signature and SBOM attestation by $identity"
 
 day=$(date -u +%F)
 tmp=$(mktemp)
-trap 'rm -f "$tmp" "$part"' EXIT
 awk -v new="$new" -v src="$source" -v day="$day" '
   /^ *# The published image, pinned by digest/ { sub(/: .*/, ": " src ", pinned on " day "."); print; next }
   /^ *image: / { sub(/image: .*/, "image: " new); print; next }
