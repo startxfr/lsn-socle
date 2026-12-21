@@ -84,6 +84,8 @@ MUTANTS = [
  ('MY2 navigator.sh gives the navigator an option for the mode', NS, 'set -- run "$TREE_IN/$1" --eei', 'set -- run "$TREE_IN/$1" -m interactive --eei', 1, 'make'),
  ('MM9m GIT_* reach the check of the work tree', M, '  env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$2"', '  sh roles/tofu/files/refuse-git-path.sh "$2"', 1, 'make'),
  ('MA19m a stat that fails is not a no', RR, '  o=$(stat -c %u "$2") && m=$(stat -c %A "$2") || fail "$1: $2 cannot be read"\n', '  o=$(stat -c %u "$2"); m=$(stat -c %A "$2")\n', 1, 'make'),
+ ('MPR1 the warning does not look at executable files', M, ' -o -type f -perm /111 \\) -print', ' \\) -print', 1, 'make'),
+ ('MPR2 the providers of tofu make the warning', M, "find \"$OUTPUT_ROOT\" -path '*/.terraform' -prune -o \\(", 'find "$OUTPUT_ROOT" \\(', 1, 'make'),
  ('MI2 two sources are accepted', G + 'main.yml', "    that: gitops_s3_endpoint_given | length == 0 or gitops_s3_endpoint_derived | length == 0 or gitops_s3_endpoint_given == gitops_s3_endpoint_derived", "    that: true", 1, 'full'),
  ('MI3 local names are accepted', G + 'main.yml', "            and gitops_s3_endpoint is not search(gitops_s3_endpoint_local_names)\n", "", 1, 'full'),
  ('MI4 two labels are accepted', 'roles/gitops/defaults/main.yml', "[.]){2,}\\\n", "[.]){1,}\\\n", 1, 'full'),

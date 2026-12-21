@@ -231,8 +231,11 @@ for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do
 done
 EEV_SECRETS=
 [ -d "$SECRETS_DIR" ] && EEV_SECRETS=$SECRETS_DIR
-# The containers of the runs write in the output root: a program kept there (a bin/ or a virtual environment) is what a container may have rewritten.
-progs=$(find "$OUTPUT_ROOT" -maxdepth 2 -type d \( -name bin -o -name venv -o -name .venv \) -print 2>/dev/null | head -n 3)
+# The containers of the runs write in the output root: a program kept there (a bin/, a virtual environment, any executable file) is what a container may
+# have rewritten (lsn-main, 2026-12-21: helper scripts were kept there). The providers that tofu keeps under .terraform/ run in the containers only.
+# Bounded to 60 seconds like the search for repositories; three names at most.
+progs=$( { timeout 60 find "$OUTPUT_ROOT" -path '*/.terraform' -prune -o \( -type d \( -name bin -o -name venv -o -name .venv \) -o -type f -perm /111 \) -print \
+  2>/dev/null || true; } | head -n 3)
 # the names were made by containers: printed through the filter of run_filtered (L-d)
 [ -z "$progs" ] || printf 'warning: the output root holds programs that the containers of the runs could rewrite, never run them on the host:\n%s\n' "$progs" \
   | LC_ALL=C tr -d '\000-\010\013-\037\177' >&2

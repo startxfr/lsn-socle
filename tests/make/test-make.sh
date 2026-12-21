@@ -167,6 +167,17 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   CASES=$((CASES + 1))
   if [ -f "$D/nav-argv" ]; then echo "ok   make run: a GIT_DIR of the shell does not change the check of the work trees"
   else echo "FAIL make run: a GIT_DIR of the shell made the run refused:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  # an executable file in the output root is named by a warning; the providers of tofu under .terraform/ are not (lsn-main, 2026-12-21)
+  mkdir -p "$H/.local/share/lsn-socle/clusters/c/tofu/.terraform/providers"
+  printf '#!/bin/sh\n' > "$H/.local/share/lsn-socle/clusters/c/tofu/.terraform/providers/provider"; chmod 755 "$H/.local/share/lsn-socle/clusters/c/tofu/.terraform/providers/provider"
+  rm -f "$D/nav-argv"; out=$(run -- )
+  CASES=$((CASES + 1))
+  if [ -f "$D/nav-argv" ] && ! printf '%s\n' "$out" | grep -qF "never run them on the host"; then echo "ok   make run: no warning for the providers of tofu under .terraform/"
+  else echo "FAIL make run: a warning for the providers of tofu, or no run:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  mkdir -p "$H/.local/share/lsn-socle/notes"; printf '#!/bin/sh\n' > "$H/.local/share/lsn-socle/notes/helper.sh"; chmod 700 "$H/.local/share/lsn-socle/notes/helper.sh"
+  out=$(run -- )
+  check_has "make run: a warning names an executable file of the output root" "$out" "$H/.local/share/lsn-socle/notes/helper.sh"
+  rm -f "$H/.local/share/lsn-socle/notes/helper.sh"
   # no program of a directory of lsn-socle runs on the host: the navigator, its interpreter, python3, the AWS CLI (lsn-security, round 10, B-1)
   mkdir -p "$H/.local/share/lsn-socle/x"
   for f in "$H/.local/share/lsn-socle/x/nav" "$H/.cache/lsn-socle/py" "$H/.cache/lsn-socle/sh" "$H/.cache/lsn-socle/aws"; do
