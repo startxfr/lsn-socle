@@ -88,6 +88,7 @@ if [ -z "$cosign" ]; then
   # the directory of the tools is yours alone, not a link (round 10, sixth pass, L1)
   # with its parents up to the home, before anything is made, and again after (scripts/run-rules.sh, own_walk; B-3: a link in the middle was followed)
   own_walk "the tools directory" "$cache"
+  # shellcheck disable=SC2174  # only the tools directory itself must be 0700; it is checked (owner, not a link) right after
   mkdir -p -m 700 "$cache"
   own_walk "the tools directory" "$cache"
   chmod 700 "$cache"

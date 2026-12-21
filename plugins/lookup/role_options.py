@@ -10,7 +10,7 @@ from __future__ import annotations
 
 DOCUMENTATION = r"""
 name: role_options
-author: STARTX
+author: STARTX (@startxfr)
 short_description: The options of every role of the collection, and the prefix of each role
 description:
   - Returns the names of the options of every role of this collection (the keys of C(argument_specs.main.options)), and, with C(prefixes=true), the prefix

@@ -377,7 +377,7 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   tree and the home with plain characters; a `HOME` inside the tree refused); the tests get the tree **read-only** at `/lsn-socle-tree`, and `ee-check` a fake AWS directory that the script makes. Their
   image is free (`EE_LOCAL`, `EE_IMAGE`): `ee-check` mounts nothing of yours, but the tests mount the tree read-only, so anything secret left in it
   (untracked or ignored files, credentials in `.git/config`) is readable by that image, which has network access: keep no secret in the tree; `make test-make` checks the argument vector given to podman for `make run`,
-  `test-*` and `ee-aws-profile` (no other mount, no `.ssh`, no agent, a fixed list of variables). **Residual:** the host-side runner writes its status files into a directory the container can write. **Residual:** podman
+  `test-*` and `ee-aws-profile` (no other mount, no `.ssh`, no agent, a fixed list of variables). **Residual:** the host-side runner writes its status files into a directory the container can write. **Residual:** a runner automount of the host's SSH known hosts, read-write; `make run` and the test targets refuse to run as root. **Residual:** podman
   still reads your own `~/.config/containers/containers.conf` (volumes, environment, another engine): it is yours, as are the files that podman and the navigator find in
   your home. The checker runs under `env -i` too, with `HOME`, `PATH` and the `RUN_*` it reads, and `python -E` (and `-P` where Python has it), and never with the user
   site of `HOME`: `-s` where PyYAML is still found with it, otherwise an empty user base of the run (the Python of Fedora and RHEL also drops

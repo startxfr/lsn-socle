@@ -36,6 +36,16 @@ done
 IFS=$old_ifs; set +f
 [ -n "$CLEAN_PATH" ] || fail "PATH holds no absolute directory"
 PATH=$CLEAN_PATH; export PATH
+# Never as root: the runner mounts some paths of the host read-write (the directory of the SSH known hosts of the host, when it exists), which only
+# rootless podman keeps out of reach of the container (lsn-security, round 10: found by the engine argument vector test in CI). An id that cannot be read
+# is a no. Uid 0 passes only as the root of a user namespace whose 0 is another user of the host (a rootless container, where the tests run): the first
+# line of /proc/self/uid_map gives the host uid of 0; real root (0 0 ...), or a map that cannot be read, is refused.
+uid=$(id -u) || fail "the user id cannot be read"
+case $uid in ''|*[!0-9]*) fail "the user id cannot be read" ;; esac
+if [ "$uid" = 0 ]; then
+  host0=$(awk '$1 == 0 { print $2; exit }' /proc/self/uid_map 2>/dev/null) || host0=
+  case $host0 in ''|*[!0-9]*|0) fail "do not run as root: run it as your own user, with rootless podman" ;; esac
+fi
 TREE=$(pwd -P)
 # the tree and the home go into --eev and --lf: a ':' or a ',' would add a mount or an option (round 10, sixth pass, lsn-main N1; make-run.sh, A-F5)
 case $TREE in /*) ;; *) fail "the working tree does not resolve to an absolute path" ;; esac

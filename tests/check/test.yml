@@ -284,7 +284,8 @@
 
     - name: Its sha256 is the pinned one (lsn-security v7)
       ansible.builtin.assert:
-        that: test_script.stat.checksum == '1ade4b8a6238586d7cd67308eb0d8d31033a22f1e77c83d082e4ab08f5a0adc7'
+        # v7, reformatted for ansible-test sanity 2.22
+        that: test_script.stat.checksum == '36d15e548223ec52c05eac76bce23383258732782d69c1ade76fbfcbe768edc2'
         fail_msg: "app-secret-names.py is not the version that lsn-security reviewed: {{ test_script.stat.checksum }}"
         quiet: true
 

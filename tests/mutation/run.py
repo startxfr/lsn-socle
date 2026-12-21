@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Mutation harness of the run path and of the gitops role (lsn-security rounds 7 to 10).
 
 For each mutant, a copy of the tree gets one protection removed or widened (tests/mutation/mutants.py), the tests run on that copy in the execution
@@ -195,7 +194,8 @@ def main():
     parser.add_argument('--list', action='store_true', help='list the mutants and exit')
     parser.add_argument('--jobs', type=int, default=1)
     parser.add_argument('--group', choices=['runpath', 'precheck', 'full', 'make'], help='only the mutants of this suite')
-    parser.add_argument('--timeout', type=int, default=3000, help='seconds allowed to one run of the driver (a busy machine needs more); the full play always gets 6000 at least')
+    parser.add_argument('--timeout', type=int, default=3000, help='seconds allowed to one run of the driver (a busy machine needs more); '
+                        'the full play always gets 6000 at least')
     parser.add_argument('--wide', action='store_true', help='run the whole driver at once, without the narrow tags')
     args = parser.parse_args()
     chosen = [m for m in mutants.MUTANTS
