@@ -69,14 +69,26 @@ check "RUN_* of the environment do not beat what is typed, with make -e" \
      make -e -s --no-print-directory run-image STEP=render 2>&1)" \
   "RUN_STEP=render" "RUN_EXTRA=" "RUN_PLAYBOOK=" "RUN_ENV=" "RUN_SHA=" "RUN_KUBECONFIG_FILE="
 
-# ee-check proves the AWS mounts with a temporary AWS directory through ee-aws-profile: that target runs the navigator itself, not scripts/make-run.sh,
-# so the fixed paths of make run (user decision of 2026-12-20) do not apply to it (make -n: printed, nothing run)
-T=$D/aws-tmp; mkdir -p "$T/cache"; printf '[profile lsn-socle-fake]\nregion = eu-west-3\n' > "$T/config"
+# ee-check proves the AWS mounts through ee-aws-profile, which runs scripts/navigator.sh with a fake AWS directory that the script makes itself: never
+# AWS_DIR or AWS_SSO_CACHE (round 10, sixth pass, M2), and not through scripts/make-run.sh (make -n: printed, nothing run)
+T=$D/aws-tmp
 out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -n --no-print-directory ee-aws-profile AWS_DIR="$T" AWS_SSO_CACHE="$T/cache" 2>&1)
-check_has "ee-aws-profile mounts its temporary AWS directory" "$out" "--eev \"$T:$T:ro\" --senv \"AWS_CONFIG_FILE=$T/config\""
-check_has "ee-aws-profile mounts its temporary SSO cache" "$out" "--eev \"$T/cache:/root/.aws/sso/cache:ro\""
+check_has "ee-aws-profile runs scripts/navigator.sh aws-profile" "$out" "sh scripts/navigator.sh aws-profile "
 CASES=$((CASES + 1))
-if printf '%s\n' "$out" | grep -qF make-run.sh; then echo "FAIL ee-aws-profile goes through make-run.sh"; FAILED=$((FAILED + 1)); else echo "ok   ee-aws-profile does not go through make-run.sh"; fi
+if printf '%s\n' "$out" | grep -qF -e make-run.sh -e "$T"; then echo "FAIL ee-aws-profile goes through make-run.sh or takes AWS_DIR"; FAILED=$((FAILED + 1))
+else echo "ok   ee-aws-profile neither goes through make-run.sh nor takes AWS_DIR"; fi
+# the tools of a release outside every directory that make run mounts, and the archive of git-cliff checked on a private copy before each use
+# (round 10, fifth pass A-F1, sixth pass L4)
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -n --no-print-directory changelog 2>&1)
+check_has "make changelog keeps its tools in ~/.local/share/lsn-socle-tools" "$out" "$D/.local/share/lsn-socle-tools/bin/"
+check_has "make changelog checks the SHA-512 of a copy in a private directory" "$out" "mktemp -d"
+CASES=$((CASES + 1))
+if printf '%s\n' "$out" | grep -qF -e "$D/.local/share/lsn-socle/" -e "$D/.cache/lsn-socle/"; then echo "FAIL make changelog uses a directory that make run mounts"; FAILED=$((FAILED + 1))
+else echo "ok   make changelog uses no directory that make run mounts"; fi
+CASES=$((CASES + 1))
+if grep -qF 'cache="$HOME/.local/share/lsn-socle-tools/bin"' ee/pin.sh && ! grep -v '^ *#' ee/pin.sh | grep -qF -e '.cache/lsn-socle' -e '.local/share/lsn-socle/'; then
+  echo "ok   ee/pin.sh keeps cosign in ~/.local/share/lsn-socle-tools"
+else echo "FAIL ee/pin.sh keeps cosign elsewhere than ~/.local/share/lsn-socle-tools"; FAILED=$((FAILED + 1)); fi
 
 # a typed name in MAKE% or .% is refused before anything is expanded (round 10, C2)
 for v in MAKE_FOO .FOO; do
@@ -164,6 +176,8 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   attack "the word from MAKEFLAGS with the image typed" "MAKEFLAGS=LSN_SOCLE_EE_IMAGE_OVERRIDE=yes" -- EE_IMAGE=attacker.example.invalid/ee:1
   # with MAKEFLAGS in the environment of make, no word counts, even typed (round 10, B-4: MAKEFLAGS can run code and give words by itself)
   attack "the two words typed beside a MAKEFLAGS of the environment" "MAKEFLAGS=-s" -- EE_IMAGE=attacker.example.invalid/ee:1 LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
+  # the refusal names the variable to unset (round 10, B-4; sixth pass: found with grep -E, not a GNU-only sed)
+  check_has "make run: the refusal names MAKEFLAGS of the environment" "$out" "MAKEFLAGS is in the environment of make: unset it to run another image"
   # the words as the value of an option, or inside a typed value with line breaks, do not count (round 10, N2)
   attack "the words as values of -o" "MAKEFLAGS=$BOTH" -- -o EE_IMAGE=attacker.example.invalid/ee:1 -o LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
   attack "the words inside a typed value with line breaks" "MAKEFLAGS=$BOTH" -- "FOO=1
@@ -180,6 +194,87 @@ elif [ -n "${CI:-}" ]; then
   echo "FAIL make run end to end did not run in CI: python3 with PyYAML, or /proc, is missing"
 else
   echo "skip make run end to end: python3 with PyYAML of the system, or /proc, is missing here"
+fi
+
+# The engine argument vector (round 10, sixth pass, H1, M2): the real navigator, with a stub podman that records what it is given. make run mounts the five
+# dedicated places (the ones that exist), the file of extra variables read-only and an empty directory of the run; test-* the tree read-only at
+# /lsn-socle-tree; ee-aws-profile the fake AWS directory; each one also the runner's own directory (/tmp/ansible-navigator_*) and nothing else: not the
+# tree read-write, not the directory of a playbook, not ~/.ssh, not the directory of SSH_AUTH_SOCK. The variables given to the container are a fixed list.
+NAV_REAL=$(command -v ansible-navigator 2>/dev/null || true)
+case $NAV_REAL in "$D"/*) NAV_REAL= ;; esac
+if [ -n "$NAV_REAL" ] && command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null && [ -r /proc/self/cmdline ]; then
+  E=$D/engine; mkdir -m 700 "$E" "$E/bin"
+  # the navigator of this host, with its own user site (the run gives it a private HOME); and a podman that only records
+  printf '#!/bin/sh\nexec env PYTHONUSERBASE="%s/.local" "%s" "$@"\n' "$HOME" "$NAV_REAL" > "$E/nav"
+  printf '#!/bin/sh\ncase $1 in run) printf "%%s\\n" "$@" > "%s/run"; prev=; for a in "$@"; do [ "$prev" = --env-file ] && cp "$a" "%s/env"; prev=$a; done ;; esac\nexit 0\n' "$E" "$E" > "$E/bin/podman"
+  chmod 755 "$E/nav" "$E/bin/podman"
+  # what a person's shell may hold: an agent socket, a .ssh of the home, a variable of theirs
+  mkdir -m 700 "$H/.ssh" "$E/agent"; : > "$E/agent/sock"
+  # engine_ok <label> <allowed -v patterns, one per line>: every -v of the recorded run matches one; no .ssh, no agent, no other variable
+  engine_ok() {
+    label=$1; allowed=$2
+    CASES=$((CASES + 1))
+    [ -f "$E/run" ] || { echo "FAIL $label: the engine was not run"; FAILED=$((FAILED + 1)); return; }
+    bad=$(awk 'p { print } { p = ($0 == "-v") }' "$E/run" | while IFS= read -r v; do
+      ok=; while IFS= read -r pat; do [ -n "$pat" ] || continue; case $v in $pat) ok=1 ;; esac; done <<EOF
+$allowed
+EOF
+      [ -n "$ok" ] || printf '%s\n' "$v"
+    done)
+    names=$(sed -n 's/=.*//p' "$E/env" 2>/dev/null | grep -vxE 'ANSIBLE_UNSAFE_WRITES|AWX_ISOLATED_DATA_DIR|ANSIBLE_CACHE_PLUGIN_CONNECTION|ANSIBLE_NAVIGATOR_CONFIG|ANSIBLE_CALLBACK_PLUGINS|ANSIBLE_STDOUT_CALLBACK|ANSIBLE_RETRY_FILES_ENABLED|ANSIBLE_HOST_KEY_CHECKING|ANSIBLE_CACHE_PLUGIN|AWS_CONFIG_FILE|AWS_SHARED_CREDENTIALS_FILE|LSN_SOCLE_HOME|LSN_SOCLE_OUTPUT_ROOT|AWS_PROFILE|AWS_REGION|AWS_DEFAULT_REGION')
+    if [ -n "$bad" ] || [ -n "$names" ] || grep -qF -e .ssh -e "$E/agent" -e SSH_AUTH_SOCK -e LSN_SOCLE_TEST_SECRET "$E/run" "$E/env"; then
+      echo "FAIL $label: a mount or a variable that is not allowed:"; printf '%s\n' "$bad" "$names" | sed 's/^/    /'; FAILED=$((FAILED + 1))
+    else echo "ok   $label"; fi
+  }
+  shellenv() { env -i PATH="$E/bin:$PATH" SHELL=/bin/sh HOME="$H" SSH_AUTH_SOCK="$E/agent/sock" LSN_SOCLE_TEST_SECRET=x NAVIGATOR="$E/nav" "$@"; }
+  TREE=$(pwd -P)
+  RUNTMP='/tmp/ansible-navigator_*/'
+  rm -f "$E/run" "$E/env"
+  shellenv make -s --no-print-directory run PLAYBOOK=gitops ENV="$D/env.yml" STEP=render >/dev/null 2>&1
+  engine_ok "make run: the engine mounts the dedicated places, the extra variables and an empty directory only" "$H/.local/share/lsn-socle:$H/.local/share/lsn-socle:rw
+$H/.cache/lsn-socle:$H/.cache/lsn-socle:rw
+$H/.config/lsn/aws:$H/.config/lsn/aws:ro
+$H/.local/state/lsn-socle/run.*/vars.json:$H/.local/state/lsn-socle/run.*/vars.json:ro
+$H/.local/state/lsn-socle/run.*/cwd/:$H/.local/state/lsn-socle/run.*/cwd/
+$RUNTMP:/runner/:Z
+${RUNTMP}artifacts/:/runner/artifacts/:Z"
+  CASES=$((CASES + 1))
+  if [ -f "$E/run" ] && grep -qxF startx.lasuite_socle.gitops "$E/run"; then echo "ok   make run: the playbook is a name of the collection, not a path"
+  else echo "FAIL make run: the playbook is not given by its name"; FAILED=$((FAILED + 1)); fi
+  for target in test-check test-gitops test-openshift-install; do
+    rm -f "$E/run" "$E/env"
+    shellenv make -s --no-print-directory "$target" >/dev/null 2>&1
+    engine_ok "make $target: the engine mounts the tree read-only at /lsn-socle-tree and an empty directory only" "$TREE:/lsn-socle-tree:ro
+$H/.local/state/lsn-socle/nav.*/cwd/:$H/.local/state/lsn-socle/nav.*/cwd/
+$RUNTMP:/runner/:Z
+${RUNTMP}artifacts/:/runner/artifacts/:Z"
+  done
+  CASES=$((CASES + 1))
+  if [ -f "$E/run" ] && grep -q '^/lsn-socle-tree/tests/.*\.yml$' "$E/run" && ! grep -qF "$TREE/tests" "$E/run"; then
+    echo "ok   make test-*: the playbook is a path inside the container, so the runner mounts no directory of the tree"
+  else echo "FAIL make test-*: the playbook is a path of the host"; FAILED=$((FAILED + 1)); fi
+  rm -f "$E/run" "$E/env"
+  shellenv make -s --no-print-directory ee-aws-profile >/dev/null 2>&1
+  engine_ok "make ee-aws-profile: the engine mounts the fake AWS directory and an empty directory only" "$H/.local/state/lsn-socle/nav.*/aws:$H/.local/state/lsn-socle/nav.*/aws:ro
+$H/.local/state/lsn-socle/nav.*/aws/cache:/root/.aws/sso/cache:ro
+$H/.local/state/lsn-socle/nav.*/cwd/:$H/.local/state/lsn-socle/nav.*/cwd/
+$RUNTMP:/runner/:Z
+${RUNTMP}artifacts/:/runner/artifacts/:Z"
+  # navigator.sh takes only a playbook of tests/, and leaves nothing behind
+  for bad in "$TREE/tests/check/test.yml" playbooks/gitops.yml tests/../playbooks/gitops.yml; do
+    CASES=$((CASES + 1))
+    if shellenv sh scripts/navigator.sh test localhost/x:1 "$bad" >/dev/null 2>&1; then echo "FAIL navigator.sh took the playbook $bad"; FAILED=$((FAILED + 1))
+    else echo "ok   navigator.sh refuses the playbook $bad"; fi
+  done
+  CASES=$((CASES + 1))
+  if [ -z "$(find "$H/.local/state/lsn-socle" -mindepth 1 -maxdepth 1 -name 'run.*' -o -mindepth 1 -maxdepth 1 -name 'nav.*')" ]; then echo "ok   no directory of a run is left"
+  else echo "FAIL a directory of a run is left in the state directory"; FAILED=$((FAILED + 1)); fi
+  rm -rf "$H/.ssh"
+elif [ -n "${CI:-}" ] && [ -n "$NAV_REAL" ]; then
+  CASES=$((CASES + 1)); FAILED=$((FAILED + 1))
+  echo "FAIL the engine argument vector was not checked in CI: python3 with PyYAML, or /proc, is missing"
+else
+  echo "skip the engine argument vector: no ansible-navigator, python3 with PyYAML of the system, or /proc here"
 fi
 
 echo "test-make: $CASES cases, $FAILED failed"

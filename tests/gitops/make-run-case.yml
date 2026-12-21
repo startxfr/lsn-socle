@@ -27,6 +27,7 @@
         printf '%s\n' "$@" > "$d/argv"
         env | sort > "$d/env"
         pwd -P > "$d/cwd"
+        ls -A | wc -l > "$d/cwdcount"
         for a in "$@"; do case "$a" in @*) cp "${a#@}" "$d/vars" ;; esac; done
     - {name: home/.config/lsn/aws/config, mode: "0600", content: "[default]\nregion = eu-north-1\n"}
     - {name: env.yml, mode: "0600", content: "socle_cluster_name: lsnsocle-test\nsocle_gitops: {suiteplatform: {name: dev}}\n"}
@@ -117,6 +118,24 @@
         dest: "{{ test_out }}/mk/bin/aws"
         mode: "0755"
 
+- name: "Stub programs that the case puts first on PATH (round 10, sixth pass: a find that does not end): {{ test_case.name }}"
+  when: test_case.stubs is defined
+  block:
+    - name: "Their directory: {{ test_case.name }}"
+      ansible.builtin.file:
+        path: "{{ test_out }}/mk/bin"
+        state: directory
+        mode: "0700"
+
+    - name: "The stubs: {{ test_case.name }}"
+      ansible.builtin.copy:
+        content: "{{ item.content }}"
+        dest: "{{ test_out }}/mk/bin/{{ item.name }}"
+        mode: "0755"
+      loop: "{{ test_case.stubs }}"
+      loop_control:
+        label: "{{ item.name }}"
+
 - name: "The mode of the home of the run, when the case gives one: {{ test_case.name }}"
   ansible.builtin.file:
     path: "{{ test_out }}/mk/home"
@@ -198,6 +217,12 @@
     force: true
   loop: "{{ test_case.links | default([]) }}"
 
+- name: "Modes that the case gives (round 10, sixth pass, F6): {{ test_case.name }}"
+  ansible.builtin.file:
+    path: "{{ test_out }}/mk/{{ item.path }}"
+    mode: "{{ item.mode }}"
+  loop: "{{ test_case.modes | default([]) }}"
+
 - name: "A link to the output root (round 10, S2): {{ test_case.name }}"
   ansible.builtin.file:
     src: "{{ test_out }}/mk/home/.local/share/lsn-socle"
@@ -270,9 +295,9 @@
     path: "{{ test_out }}/mk/env"
   register: test_envfile
 
-- name: "What is left in the cache: {{ test_case.name }}"
+- name: "What is left in the cache and in the state directory: {{ test_case.name }}"
   ansible.builtin.find:
-    paths: "{{ test_out }}/mk/home/.cache/lsn-socle"
+    paths: ["{{ test_out }}/mk/home/.cache/lsn-socle", "{{ test_out }}/mk/home/.local/state/lsn-socle"]
     patterns: "run.*"
     file_type: directory
   register: test_left
@@ -283,14 +308,22 @@
     test_env_lines: "{{ lookup('ansible.builtin.file', test_out ~ '/mk/env').split('\n') if test_envfile.stat.exists else [] }}"
     test_env_names: "{{ test_env_lines | select('search', '=') | map('regex_replace', '=.*$', '') | list }}"
     test_cwd: "{{ lookup('ansible.builtin.file', test_out ~ '/mk/cwd') | trim if test_envfile.stat.exists else '' }}"
-    test_home_re: "{{ '^HOME=' ~ ((test_out ~ '/mk/home/.cache/lsn-socle/run.') | regex_escape) }}"
+    test_cwdcount: "{{ lookup('ansible.builtin.file', test_out ~ '/mk/cwdcount') | trim if test_envfile.stat.exists else '' }}"
+    # the directory of the run is in the state directory, which no run mounts (round 10, sixth pass, F2)
+    test_run_re: "{{ ((test_out ~ '/mk/home/.local/state/lsn-socle/run.') | regex_escape) ~ '[^/]+' }}"
+    test_home_re: "{{ '^HOME=' ~ test_run_re ~ '/home$' }}"
+    test_tree_real: >-
+      {{ ((test_out ~ '/mk/' ~ test_case.tree_at | default('tree')) if test_case.tree is defined else (playbook_dir ~ '/../..')) | realpath }}
     test_env_allowed: [HOME, PATH, LANG, LC_ALL, LC_CTYPE, TERM, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS, XDG_DATA_HOME, XDG_CONFIG_HOME, PYTHONUSERBASE,
                        AWS_PROFILE, AWS_REGION, AWS_DEFAULT_REGION, ANSIBLE_NAVIGATOR_CONFIG, PWD, OLDPWD, SHLVL, _]
   ansible.builtin.assert:
     that:
       # The navigator gets an empty environment and a short list (MF-A): nothing of the person's ANSIBLE_*, SSH_AUTH_SOCK or any other name.
       - not test_case.called or test_env_names | difference(test_env_allowed) | length == 0
-      - not test_case.called or test_env_lines | select('equalto', 'ANSIBLE_NAVIGATOR_CONFIG=' ~ test_cwd ~ '/ansible-navigator.yml') | list | length == 1
+      - not test_case.called or test_env_lines | select('equalto', 'ANSIBLE_NAVIGATOR_CONFIG=' ~ test_tree_real ~ '/ansible-navigator.yml') | list | length == 1
+      # the navigator runs from an empty directory of the run, never from the tree (round 10, sixth pass, H1: the runner mounts it read-write)
+      - not test_case.called or test_cwd is match('^' ~ test_run_re ~ '/cwd$')
+      - not test_case.called or test_cwdcount == '0'
       - not test_case.called or test_env_lines | select('match', test_home_re) | list | length == 1
       - not test_case.called or test_env_lines | select('equalto', 'HOME=' ~ test_out ~ '/mk/home') | list | length == 0
       - test_case.env_not is not defined or test_case.env_not | intersect(test_env_names) | length == 0

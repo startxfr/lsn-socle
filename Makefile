@@ -55,9 +55,9 @@ SECRETS_DIR     ?= $(HOME)/.config/lsn/secrets
 # CLI keeps it there whatever AWS_CONFIG_FILE says), the one trade-off left.
 AWS_DIR         ?= $(HOME)/.config/lsn/aws
 AWS_SSO_CACHE   ?= $(HOME)/.aws/sso/cache
-NAVIGATOR_LOG   ?= $(CACHE_ROOT)/ansible-navigator.log
-NAVIGATOR_BASE   = $(NAVIGATOR) run --eei $(EE_IMAGE) --lf $(NAVIGATOR_LOG)
-NAVIGATOR_TEST   = $(NAVIGATOR) run --eei $(EE_LOCAL) --lf $(NAVIGATOR_LOG)
+# The other navigator runs (test-*, ee-check) go through scripts/navigator.sh: from an empty private directory, the tree mounted read-only, an empty
+# environment and HOME, the log in ~/.local/state/lsn-socle (lsn-security, round 10, sixth pass: H1, M1, M2).
+NAVIGATOR_TEST   = sh scripts/navigator.sh test $(EE_LOCAL)
 # AWS profiles inside the EE, where HOME is /root (ADR-0006): the lab directory at its host path with the files by
 # environment variable, and the SSO token cache at /root/.aws/sso/cache, where the AWS CLI looks for it (no variable).
 AWS_MOUNTS       = $(if $(wildcard $(AWS_DIR)/config),--eev "$(AWS_DIR):$(AWS_DIR):ro" \
@@ -150,16 +150,13 @@ ee-pin: ## Propose the digest of the published devel image as the pin of ansible
 ee-check: ## Print the versions of the tools inside the execution environment (EE_IMAGE=$(EE_LOCAL) for a local build)
 	$(ENGINE) run --rm $(EE_IMAGE) sh -c 'ansible --version | head -3; ansible-galaxy collection list 2>/dev/null | grep -E "startx|kubernetes"; \
 	  tofu version | head -1; oc version --client | head -1; openshift-install version | head -1; helm version --short; aws --version; python3.14 --version'
-	@# Offline proof that an AWS profile mounted as make run does is seen inside the EE (no network, no credential).
-	@tmp=$$(mktemp -d) && mkdir "$$tmp/cache" && printf '[profile lsn-socle-fake]\nregion = eu-west-3\n' > "$$tmp/config" && chmod -R a+rX "$$tmp" && \
-	  $(MAKE) --no-print-directory ee-aws-profile AWS_DIR="$$tmp" AWS_SSO_CACHE="$$tmp/cache"; rc=$$?; rm -f "$$tmp/config"; rmdir "$$tmp/cache" "$$tmp"; exit $$rc
+	@$(MAKE) --no-print-directory ee-aws-profile
 
 .PHONY: ee-aws-profile
-ee-aws-profile: # used by ee-check: the fake profile must be found by its file variable and under /root/.aws
-	@$(NAVIGATOR) exec --eei $(EE_IMAGE) --lf $(NAVIGATOR_LOG) $(AWS_MOUNTS) -- \
-	  'aws configure list --profile lsn-socle-fake | grep -q "eu-west-3" && \
-	   test -d /root/.aws/sso/cache && test ! -e /root/.aws/credentials && test ! -e /root/.aws/config && \
-	   echo "AWS profile mounts: ok (the lab config by AWS_CONFIG_FILE, the SSO cache at /root/.aws/sso/cache, nothing else of ~/.aws)"' \
+ee-aws-profile: # used by ee-check: offline proof that an AWS profile mounted as make run does is seen inside the EE, by its file variable and under /root/.aws
+	@# scripts/navigator.sh makes the fake AWS directory itself: never AWS_DIR or AWS_SSO_CACHE, so no directory of yours is mounted (round 10, M2)
+	@sh scripts/navigator.sh aws-profile $(EE_IMAGE) && \
+	  echo "AWS profile mounts: ok (the lab config by AWS_CONFIG_FILE, the SSO cache at /root/.aws/sso/cache, nothing else of ~/.aws)" \
 	  || { echo "AWS profile mounts: the fake profile or the SSO cache is not seen inside the EE as expected" >&2; exit 1; }
 
 # What a person gives to make run is exported RAW, as RUN_* (the function value does not expand it: a `$(shell ...)` typed in a value stays text), and the
@@ -194,38 +191,32 @@ run-image: ## Print what make run would give to scripts/make-run.sh, raw, as the
 test-make: ## Host test of what make itself does with typed and inherited values (the image gate, plain text; needs make, runs no playbook)
 	sh tests/make/test-make.sh
 
-# The tests run the playbooks of tests/ in the image built from the tree (make ee-build first): the
-# collection comes from that image; ansible-navigator mounts the working tree (with its .git, for the refusal tests).
+# The tests run the playbooks of tests/ in the image built from the tree (make ee-build first): the collection comes from that image; scripts/navigator.sh
+# mounts the tree READ-ONLY at /lsn-socle-tree (with its .git, for the refusal tests), never read-write (round 10, H1).
 .PHONY: test-tofu
 test-tofu: ## Offline test of the role tofu in the EE (plan and apply of a root without provider or cloud)
-	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_TEST) tests/tofu/test.yml
 
 .PHONY: test-openshift-install
 test-openshift-install: ## Offline test of the role openshift_install in the EE (install-config, refusals, destroy with a fake installer)
-	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_TEST) tests/openshift_install/test.yml
 	$(NAVIGATOR_TEST) tests/openshift_install/okd.yml
 	$(NAVIGATOR_TEST) tests/openshift_install/log.yml
 
 .PHONY: test-gitops
 test-gitops: ## Offline test of the role gitops in the EE (render, env-file parsing, refusals; no cluster)
-	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_TEST) tests/gitops/test.yml
 
 .PHONY: test-gitops-chart
 test-gitops-chart: ## Render the two passes, the root and every child chart of the pinned cluster-argocd; check the Argo CD rights cover them (pulls public charts; no cluster)
-	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_TEST) tests/gitops/chart.yml
 
 .PHONY: test-check
 test-check: ## Offline test of the role check in the EE (the judgement of fake facts; no cluster)
-	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_TEST) tests/check/test.yml
 
 .PHONY: test-lb
 test-lb: ## Offline test of the role lb_test in the EE (the port 25 manifests and the refusals; no cluster)
-	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_TEST) tests/lb_test/test.yml
 
 .PHONY: test-queries
@@ -234,7 +225,6 @@ test-queries: ## The describe queries of the role teardown_check on a sample of 
 
 .PHONY: test-teardown
 test-teardown: ## Offline test of the role teardown_check in the EE (the judgement of fake facts; no AWS call)
-	mkdir -p "$(CACHE_ROOT)"
 	$(NAVIGATOR_TEST) tests/teardown_check/test.yml
 
 .PHONY: test

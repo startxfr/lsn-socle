@@ -60,7 +60,8 @@ validif LC_ALL '[A-Za-z0-9._@-]{1,40}'
 validif LC_CTYPE '[A-Za-z0-9._@-]{1,40}'
 validif TERM '[A-Za-z0-9._+-]{1,40}'
 
-# Ansible reads ./ansible.cfg of the working directory, which the navigator mounts: a file there changes the plugin and role paths of the run (round 7, nit).
+# Ansible reads ./ansible.cfg of the working directory: a file there changes the plugin and role paths of the run (round 7, nit). The navigator now runs from an
+# empty directory of the run (round 10, H1), so this only keeps a tree that would mislead whoever runs ansible from it by hand.
 [ ! -f ansible.cfg ] && [ ! -L ansible.cfg ] || fail "there is an ansible.cfg in $(pwd): move it away, the run reads the settings of the collection only"
 
 PLAYBOOK=${RUN_PLAYBOOK:-}; STEP=${RUN_STEP:-}
@@ -91,7 +92,8 @@ typed_on_make() {
   # the source first (round 10, B-4): MAKEFLAGS, GNUMAKEFLAGS or MAKEFILES in the environment of that make can give it words and code; then none counts.
   # An environment that cannot be read is a no.
   menv=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null) || { GATE_WHY="the environment of make cannot be read"; return 1; }
-  GATE_WHY=$(printf '%s\n' "$menv" | sed -n 's/^\(MAKEFLAGS\|GNUMAKEFLAGS\|MAKEFILES\)=.*/\1/p' | head -n 1)
+  # grep -E, not a sed BRE with \| (GNU only: another sed would find nothing and skip the check, round 10, sixth pass)
+  GATE_WHY=$(printf '%s\n' "$menv" | LC_ALL=C grep -Eo '^(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES)=' | head -n 1 | tr -d =)
   if [ -n "$GATE_WHY" ]; then GATE_WHY="$GATE_WHY is in the environment of make: unset it to run another image"; return 1; fi
   # whole arguments (round 10, N2): an argument that holds a line break would be read as two, so there must be as many lines as arguments; and an argument
   # counts only when it is an assignment and the argument before it is not an option (its value: -o, --eval, -sW and the like; a flag without a value
@@ -133,30 +135,53 @@ env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$OUTPUT
 [ "$(stat -c %u "$HOME")" = "$(id -u)" ] || fail "HOME is not yours: its owner is another user"
 case "$(stat -c %A "$HOME")" in ?????w????|????????w?) fail "HOME can be written by the group or by everyone" ;; esac
 HOME_REAL=$(realpath --canonicalize-existing -- "$HOME") || fail "HOME cannot be resolved"
+# a HOME inside a directory that a run mounts would take AWS_DIR, the user site and the state of the run from what a container wrote (round 10, sixth pass, F5)
+case "$HOME_REAL/" in
+  */.cache/lsn-socle/*|*/.local/share/lsn-socle/*|*/.config/lsn/*|*/.aws/sso/cache/*|*/.local/state/lsn-socle/*)
+    fail "HOME is inside a directory of lsn-socle ($HOME_REAL): give your own home" ;;
+esac
 TREE_REAL=$(realpath --canonicalize-existing -- "$(pwd)") || fail "the working tree cannot be resolved"
-# dedicated <name> <real path>: the only place of each directory of the run (round 10, A-F2: a deny-list under the home let through ~/go/bin, a virtual
-# environment holding the navigator, and other directories of programs): the two that are mounted read-write under their own directory of lsn-socle, the
-# three read-only ones at theirs exactly; so none is equal to, or inside, another.
+# own_dir <label> <path>: a directory, not a link, yours, and not writable by the group or by everyone
+# (fails closed: a stat that fails is a no)
+own_dir() {
+  [ -d "$2" ] && [ ! -L "$2" ] || fail "$1: $2 is not a directory"
+  o=$(stat -c %u "$2") && m=$(stat -c %A "$2") || fail "$1: $2 cannot be read"
+  [ "$o" = "$(id -u)" ] || fail "$1: $2 is not yours: its owner is another user"
+  case $m in d?????????) ;; *) fail "$1: $2 cannot be read" ;; esac
+  case $m in ?????w????|????????w?) fail "$1: $2 can be written by the group or by everyone" ;; esac
+}
+# dedicated <name> <real path>: the only place of each directory of the run, exactly (round 10, A-F2: a deny-list under the home let through ~/go/bin, a
+# virtual environment holding the navigator, and other directories of programs; sixth pass, F2: a subdirectory chosen under a read-write root could be swapped
+# for a link by the container of a run in progress, after the check). The five places are disjoint: none is equal to, or inside, another.
+# The directories between the place and the home are yours and only yours (F6: ~/.local at 0775 let the group replace ~/.local/share).
 dedicated() {
   case $1 in
-    OUTPUT_ROOT) want=$HOME_REAL/.local/share/lsn-socle; under=yes ;;
-    CACHE_ROOT) want=$HOME_REAL/.cache/lsn-socle; under=yes ;;
-    AWS_DIR) want=$HOME_REAL/.config/lsn/aws; under= ;;
-    SECRETS_DIR) want=$HOME_REAL/.config/lsn/secrets; under= ;;
-    AWS_SSO_CACHE) want=$HOME_REAL/.aws/sso/cache; under= ;;
+    OUTPUT_ROOT) want=$HOME_REAL/.local/share/lsn-socle ;;
+    CACHE_ROOT) want=$HOME_REAL/.cache/lsn-socle ;;
+    AWS_DIR) want=$HOME_REAL/.config/lsn/aws ;;
+    SECRETS_DIR) want=$HOME_REAL/.config/lsn/secrets ;;
+    AWS_SSO_CACHE) want=$HOME_REAL/.aws/sso/cache ;;
     *) fail "$1 has no dedicated directory" ;;
   esac
-  [ "$2" != "$want" ] || return 0
-  if [ -n "$under" ]; then case "$2/" in "$want"/*) return 0 ;; esac; fi
-  fail "$1 must be ${under:+under }its dedicated directory $want (the run mounts no other directory of yours)"
+  [ "$2" = "$want" ] || fail "$1 must be its dedicated directory $want (the run mounts no other directory of yours)"
+  q=$(dirname "$2")
+  while [ "$q" != "$HOME_REAL" ]; do
+    if [ -d "$q" ]; then own_dir "$1" "$q"; fi
+    q=$(dirname "$q")
+  done
 }
-# git_rule <name> <real path>: not in, around or below a Git repository, found by the shape of its files (a .git, or HEAD with objects/ and refs/: a bare
-# repository, HEAD a file or a link), whatever GIT_* says (round 10, M1, B-2, A-F6): your home or a directory of lsn-socle kept in Git
+# git_dir <directory>: it has the shape of a Git directory: HEAD (a file or a link) with objects/ and refs/, or with a commondir file (the Git directory of a
+# linked work tree, whose objects are elsewhere: sixth pass, MM9)
+git_dir() {
+  { [ -f "$1/HEAD" ] || [ -L "$1/HEAD" ]; } && { { [ -d "$1/objects" ] && [ -d "$1/refs" ]; } || [ -f "$1/commondir" ]; }
+}
+# git_rule <name> <real path>: not in, around or below a Git repository, found by the shape of its files (a .git, or a Git directory: a bare repository),
+# whatever GIT_* says (round 10, M1, B-2, A-F6): your home or a directory of lsn-socle kept in Git
 git_rule() {
   p=$2
   while [ ! -d "$p" ]; do p=$(dirname "$p"); done
   while :; do
-    if [ -d "$p/.git" ] || [ -f "$p/.git" ] || [ -L "$p/.git" ] || { { [ -f "$p/HEAD" ] || [ -L "$p/HEAD" ]; } && [ -d "$p/objects" ] && [ -d "$p/refs" ]; }; then
+    if [ -d "$p/.git" ] || [ -f "$p/.git" ] || [ -L "$p/.git" ] || git_dir "$p"; then
       fail "$1 is in a Git repository ($p): its hooks would be mounted into the container"
     fi
     [ "$p" = / ] && break
@@ -171,7 +196,7 @@ git_rule() {
     case $hit in
       '') ;;
       */.git) exit 1 ;;
-      */HEAD) h=$(dirname "$hit"); if [ -d "$h/objects" ] && [ -d "$h/refs" ]; then exit 1; fi ;;
+      */HEAD) if git_dir "$(dirname "$hit")"; then exit 1; fi ;;
     esac
   done || fail "$1 holds a Git repository: its hooks would be mounted into the container"
 }
@@ -211,10 +236,22 @@ for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do
 done
 EEV_SECRETS=
 [ -d "$SECRETS_DIR" ] && EEV_SECRETS=$SECRETS_DIR
+# The containers of the runs write in the output root: a program kept there (a bin/ or a virtual environment) is what a container may have rewritten.
+progs=$(find "$OUTPUT_ROOT" -maxdepth 2 -type d \( -name bin -o -name venv -o -name .venv \) -print 2>/dev/null | head -n 3)
+[ -z "$progs" ] || printf 'warning: the output root holds programs that the containers of the runs could rewrite, never run them on the host:\n%s\n' "$progs" >&2
 
-# The only file of extra variables: created by mktemp (0700 directory, unpredictable name) under the cache root, mounted read-only, removed on exit.
-RUN_DIR=$(mktemp -d "$CACHE_ROOT/run.XXXXXXXXXX")
-trap 'rm -rf "$RUN_DIR"' EXIT
+# The directory of the run: the file of extra variables (mounted read-only, the only thing of it that is), the answer of the checker, the empty user base, the
+# HOME of the navigator and its empty working directory. Created by mktemp (0700, unpredictable name) under ~/.local/state/lsn-socle, which no run mounts
+# (round 10, sixth pass, F2: under the cache root, the container of a run in progress could plant home/.ssh, replace the file of extra variables or the
+# answer of the checker, or drop a .pth into the user base of the next run); removed on exit. The log of the navigator is there too (A-F8, M1).
+STATE_DIR=$HOME_REAL/.local/state/lsn-socle
+mkdir -p "$STATE_DIR"
+chmod 700 "$STATE_DIR"
+q=$STATE_DIR
+while [ "$q" != "$HOME_REAL" ]; do own_dir "the state directory" "$q"; q=$(dirname "$q"); done
+RUN_DIR=$(mktemp -d "$STATE_DIR/run.XXXXXXXXXX")
+# removed only when it is what mktemp made under the state directory (never an empty or another path)
+trap 'case $RUN_DIR in "$STATE_DIR"/run.?*) rm -rf -- "$RUN_DIR" ;; esac' EXIT
 trap 'exit 130' INT TERM HUP
 # The checker runs with an empty environment plus the variables it reads, HOME and PATH (round 8, SF-1: PYTHONUSERBASE beats -E, a usercustomize.py or a .pth
 # of a planted user base would run before anything of the checker). -E: no PYTHON* variable; -P (3.11 and later): the directory of the script is not on the
@@ -281,10 +318,15 @@ elif [ -z "$CHECK_MODE" ]; then
 fi
 
 # the log of the navigator outside every mounted directory (round 10, A-F8: in the cache root, a link planted from the container would make the navigator
-# on the host append to any file of yours)
-LOG_DIR=$HOME_REAL/.local/state/lsn-socle
-mkdir -p "$LOG_DIR"
-[ -d "$LOG_DIR" ] && [ ! -L "$LOG_DIR" ] && [ "$(stat -c %u "$LOG_DIR")" = "$(id -u)" ] || fail "$LOG_DIR is not a directory of yours"
+# on the host append to any file of yours); the state directory was checked above, and the log itself is not a link
+LOG_DIR=$STATE_DIR
+[ ! -L "$LOG_DIR/ansible-navigator.log" ] || fail "$LOG_DIR/ansible-navigator.log is a link"
+# the navigator by an absolute path, found before it runs from the empty directory of the run (H1)
+case $NAVIGATOR in
+  /*) ;;
+  */*) NAVIGATOR=$TREE_REAL/$NAVIGATOR ;;
+  *) NAVIGATOR=$(command -v "$NAVIGATOR") || fail "$NAVIGATOR is not found" ;;
+esac
 set -- "$NAVIGATOR" run --eei "$EE_IMAGE" --lf "$LOG_DIR/ansible-navigator.log" "startx.lasuite_socle.$PLAYBOOK"
 set -- "$@" --eev "$VARS_JSON:$VARS_JSON:ro" --eev "$OUTPUT_ROOT:$OUTPUT_ROOT:rw" --eev "$CACHE_ROOT:$CACHE_ROOT:rw"
 [ -z "$EEV_SECRETS" ] || set -- "$@" --eev "$EEV_SECRETS:$EEV_SECRETS:ro"
@@ -296,13 +338,16 @@ fi
 set -- "$@" --senv "LSN_SOCLE_HOME=$HOME" --senv "LSN_SOCLE_OUTPUT_ROOT=$OUTPUT_ROOT" -e "@$VARS_JSON"
 for flag in $FLAGS; do set -- "$@" "$flag"; done
 
+# The navigator runs from an EMPTY directory of the run (round 10, sixth pass, H1): ansible_runner mounts the current directory READ-WRITE into the container,
+# so run from the tree it gave the container release.mk, ee/pin.sh, the Makefile, .git and the .terraform of the host to rewrite. Its settings, the playbook
+# (a name of the collection, not a path: the runner mounts the directory of a playbook path) and every file it is given are absolute paths.
 # The navigator runs with an EMPTY environment plus a short list (lsn-security, round 7, MF-A). It forwards every ANSIBLE_* and ANSIBLE_NAVIGATOR_* variable of the
 # person's shell into the container: ANSIBLE_COLLECTIONS_PATH or ANSIBLE_ROLES_PATH would replace the collection (and with it the guard), ANSIBLE_NAVIGATOR_CONTAINER_OPTIONS
 # could add --privileged. Its settings come from this tree only, by ANSIBLE_NAVIGATOR_CONFIG. HOME is an empty directory of the run: the runner mounts ~/.ssh of HOME into
 # the container when it exists (S-6), and the navigator reads settings files of HOME. What podman and python locate from HOME is derived from the checked home here,
 # never taken from the caller (round 8, SF-1 and SF-2: a planted XDG_CONFIG_HOME holds a containers.conf that adds volumes and variables or names another engine).
 # The ~/.config/containers/containers.conf of the person is still read by podman: it is theirs (residual, docs/environment-file.md).
-mkdir -m 700 "$RUN_DIR/home"
+mkdir -m 700 "$RUN_DIR/home" "$RUN_DIR/cwd"
 for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION; do
   eval "value=\${$name:-}"
   if [ -n "$value" ]; then set -- "$name=$value" "$@"; fi
@@ -311,5 +356,6 @@ set -- "PATH=$PATH" "XDG_CONFIG_HOME=$HOME/.config" "XDG_DATA_HOME=$HOME/.local/
 RUNTIME_DIR=/run/user/$(id -u)
 if [ -d "$RUNTIME_DIR" ]; then set -- "XDG_RUNTIME_DIR=$RUNTIME_DIR" "$@"; fi
 if [ -S "$RUNTIME_DIR/bus" ]; then set -- "DBUS_SESSION_BUS_ADDRESS=unix:path=$RUNTIME_DIR/bus" "$@"; fi
-set -- env -i "HOME=$RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=$(pwd)/ansible-navigator.yml" "$@"
+set -- env -i "HOME=$RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=$TREE_REAL/ansible-navigator.yml" "$@"
+cd "$RUN_DIR/cwd"
 "$@"

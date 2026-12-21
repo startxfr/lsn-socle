@@ -1010,7 +1010,7 @@
     - name: "a name to keep of 20 or more characters is refused: the installer cuts it (round 10, A8)"
       args: ["--keep-cluster", "abcdefghijklmnopqrstu"]
       rc: 2
-      says: "19 characters at most"
+      says: "2 to 19 characters"
     - name: "a python3 in a directory whose name holds = is refused (round 10, A10)"
       eq_dir: true
       path_prefix: "{{ test_out }}/pre/a=b:"
@@ -1019,7 +1019,7 @@
     - name: "a name to keep of 20 characters is refused (round 10, A-F2)"
       rc: 2
       args: ["--keep-cluster", "abcdefghijklmnopqrst"]
-      says: "19 characters at most"
+      says: "2 to 19 characters"
     - name: "a kept id written with capitals is another cluster (round 10, A-F1)"
       rc: 1
       called: true
@@ -1454,10 +1454,8 @@
       called: true
     - name: "the working tree as the cache root is refused (round 10, B5)"
       tree: true
-      tree_at: home/.cache/lsn-socle/tree
+      tree_at: home/.cache/lsn-socle
       tree_cfg: false
-      env:
-        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/tree"
       rc: 2
       called: false
       msg: "CACHE_ROOT is the working tree or inside it"
@@ -1501,9 +1499,7 @@
       called: false
       msg: "OUTPUT_ROOT is a directory above the working tree"
     - name: "another Git repository is refused"
-      dirs: ["home/.cache/lsn-socle/repo/.git/hooks"]
-      env:
-        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/repo"
+      dirs: ["home/.cache/lsn-socle/.git/hooks"]
       rc: 2
       called: false
       msg: "CACHE_ROOT (is in|holds) a Git repository"
@@ -1516,8 +1512,6 @@
       msg: "CACHE_ROOT is or is inside .ssh, .gnupg or a Git directory"
     - name: "a directory that holds clones is refused"
       dirs: ["home/.local/share/lsn-socle/clones/one/.git"]
-      env:
-        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/share/lsn-socle/clones"
       rc: 2
       called: false
       msg: "OUTPUT_ROOT holds a Git repository"
@@ -1575,18 +1569,14 @@
       rc: 2
       called: false
       msg: "OUTPUT_ROOT must be (under )?its dedicated directory"
-    - name: "clones two levels down are refused (round 10, B-2)"
+    - name: "clones three levels down are refused (round 10, B-2)"
       dirs: ["home/.local/share/lsn-socle/holder/org/repo/.git"]
-      env:
-        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/share/lsn-socle/holder"
       rc: 2
       called: false
       msg: "OUTPUT_ROOT holds a Git repository"
     - name: "a directory of bare repositories is refused"
       dirs: ["home/.cache/lsn-socle/bares/x/objects", "home/.cache/lsn-socle/bares/x/refs"]
       files: ["home/.cache/lsn-socle/bares/x/HEAD"]
-      env:
-        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/bares"
       rc: 2
       called: false
       msg: "CACHE_ROOT holds a Git repository"
@@ -1614,24 +1604,22 @@
       argv_has: ["{{ test_out }}/mk/home/.config/lsn/secrets:{{ test_out }}/mk/home/.config/lsn/secrets:ro"]
     - name: "under umask 002 what the run creates is private (round 10, B-5)"
       umask002: true
-      env:
-        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/share/lsn-socle/newout/deeper"
       rc: 0
       called: true
-      mode_of: {path: "home/.local/share/lsn-socle/newout", mode: "0700"}
+      mode_of: {path: "home/.local/state", mode: "0700"}
     - name: "a read-only directory as the output root is refused: mounts are never nested or equal (round 10, A-F7)"
       dirs: ["home/.config/lsn/secrets"]
       env:
         OUTPUT_ROOT: "{{ test_out }}/mk/home/.config/lsn/secrets"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT must be under its dedicated directory"
+      msg: "OUTPUT_ROOT must be its dedicated directory"
     - name: "the AWS directory as the cache root is refused"
       env:
         CACHE_ROOT: "{{ test_out }}/mk/home/.config/lsn/aws"
       rc: 2
       called: false
-      msg: "CACHE_ROOT must be under its dedicated directory"
+      msg: "CACHE_ROOT must be its dedicated directory"
     - name: "a directory under the AWS directory is refused: the read-only ones are exact"
       dirs: ["home/.config/lsn/aws/sub"]
       files: ["home/.config/lsn/aws/sub/config"]
@@ -1661,13 +1649,110 @@
       called: true
       argv_has: ["{{ test_out }}/mk/home/.local/state/lsn-socle/ansible-navigator.log"]
     - name: "a bare repository above the mount whose HEAD is a dangling link is seen (round 10, A-F6)"
-      dirs: ["home/.cache/lsn-socle/bare2/objects", "home/.cache/lsn-socle/bare2/refs", "home/.cache/lsn-socle/bare2/sub"]
-      links: [{src: "nowhere", dest: "home/.cache/lsn-socle/bare2/HEAD"}]
-      env:
-        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/bare2/sub"
+      dirs: ["home/.cache/objects", "home/.cache/refs"]
+      links: [{src: "nowhere", dest: "home/.cache/HEAD"}]
       rc: 2
       called: false
       msg: "CACHE_ROOT is in a Git repository"
+    # round 10, sixth pass: exact roots (F2), the places that are not theirs (F7), the checks of the written and of the real path (MK16, MM8), the Git
+    # directory of a linked work tree (MM9), a home inside a place (F5), the parents of a place and the state directory (F6), the log of the navigator
+    - name: "a directory under the output root is refused: the roots are exact (F2)"
+      dirs: ["home/.local/share/lsn-socle/sub"]
+      env:
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/.local/share/lsn-socle/sub"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT must be its dedicated directory"
+    - name: "a directory under the cache root that is not there yet is refused and not created"
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/home/.cache/lsn-socle/new"
+      not_created: "{{ test_out }}/mk/home/.cache/lsn-socle/new"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT must be its dedicated directory"
+    - name: "the SSO cache as the output root is refused (F7)"
+      dirs: ["home/.aws/sso/cache"]
+      env:
+        OUTPUT_ROOT: "{{ test_out }}/mk/home/.aws/sso/cache"
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT must be its dedicated directory"
+    - name: "the secrets as the SSO cache are refused"
+      dirs: ["home/.config/lsn/secrets"]
+      env:
+        AWS_SSO_CACHE: "{{ test_out }}/mk/home/.config/lsn/secrets"
+      rc: 2
+      called: false
+      msg: "AWS_SSO_CACHE must be its dedicated directory"
+    - name: "a directory under the secrets is refused: the read-only ones are exact"
+      dirs: ["home/.config/lsn/secrets/sub"]
+      env:
+        SECRETS_DIR: "{{ test_out }}/mk/home/.config/lsn/secrets/sub"
+      rc: 2
+      called: false
+      msg: "SECRETS_DIR must be its dedicated directory"
+    - name: "a written path ending in .ssh is refused, even when it leads to the dedicated directory (MK16)"
+      dirs: ["home/x"]
+      links: [{src: "home/.cache/lsn-socle", dest: "home/x/.ssh"}]
+      env:
+        CACHE_ROOT: "{{ test_out }}/mk/home/x/.ssh"
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT is or is inside .ssh, .gnupg or a Git directory"
+    - name: "a real path through a directory ending in .git is refused, when the written path has none (MM8)"
+      dirs: ["home/s.git", "home/.config/lsn"]
+      links: [{src: "home/s.git", dest: "home/.config/lsn/secrets"}]
+      rc: 2
+      called: false
+      msg: "SECRETS_DIR is or is inside .ssh, .gnupg or a Git directory"
+    - name: "the Git directory of a linked work tree above the mount is seen, with GIT_DIR planted (MM9)"
+      dirs: ["home/.cache/common/objects", "home/.cache/common/refs"]
+      files: ["home/.cache/HEAD", "home/.cache/commondir"]
+      argv_env: ["GIT_DIR=/nonexistent"]
+      rc: 2
+      called: false
+      msg: "CACHE_ROOT is in a Git repository"
+    - name: "a home inside the cache root is refused (F5)"
+      dirs: ["home/.cache/lsn-socle/h", "home/.cache/lsn-socle/h/.config/lsn/aws"]
+      env:
+        HOME: "{{ test_out }}/mk/home/.cache/lsn-socle/h"
+      rc: 2
+      called: false
+      msg: "HOME is inside a directory of lsn-socle"
+    - name: "a parent of the output root that the group can write is refused (F6)"
+      modes: [{path: home/.local, mode: "0775"}]
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT: .*/home/[.]local can be written by the group or by everyone"
+    - name: "a parent of the AWS directory that everyone can write is refused"
+      modes: [{path: home/.config/lsn, mode: "0757"}]
+      rc: 2
+      called: false
+      msg: "AWS_DIR: .*/home/[.]config/lsn can be written by the group or by everyone"
+    - name: "a state directory that is a link is refused"
+      dirs: ["home/.local/elsewhere"]
+      links: [{src: "home/.local/elsewhere", dest: "home/.local/state"}]
+      rc: 2
+      called: false
+      msg: "the state directory: .* is not a directory"
+    - name: "a log of the navigator that is a link is refused"
+      dirs: ["home/.local/state/lsn-socle"]
+      files: ["home/target"]
+      links: [{src: "home/target", dest: "home/.local/state/lsn-socle/ansible-navigator.log"}]
+      rc: 2
+      called: false
+      msg: "ansible-navigator.log is a link"
+    - name: "a search for repositories that does not end is stopped after 60 seconds, and refuses (MA18)"
+      stubs: [{name: find, content: "#!/bin/sh\nsleep 100\n"}]
+      argv_env: ["PATH={{ test_out }}/mk/bin:/usr/local/bin:/usr/bin:/bin"]
+      rc: 2
+      called: false
+      msg: "OUTPUT_ROOT cannot be searched for Git repositories"
+    - name: "programs kept in the output root are named, never run (lsn-security, sixth pass)"
+      dirs: ["home/.local/share/lsn-socle/tools/venv"]
+      rc: 0
+      called: true
+      msg: "the output root holds programs that the containers of the runs could rewrite"
     - name: "a checker that writes no file of extra variables stops the run (round 9, S3)"
       env:
         PYTHON: "{{ test_out }}/mk/pystub.sh"
@@ -1864,7 +1949,11 @@
       - test_makefile is search('(?m)^override EE_PUBLISHED := [$][(]shell ')
       - "'EE_PUBLISHED' not in test_inputs_words"
       - test_makefile is not search('(?m)^export RUN_[A-Z_]+ :=')
-      - test_script_text is search('(?m)^set -- env -i "HOME=[$]RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=[$][(]pwd[)]/ansible-navigator.yml" "[$]@"$')
+      - test_script_text is search('(?m)^set -- env -i "HOME=[$]RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG=[$]TREE_REAL/ansible-navigator.yml" "[$]@"$')
+      # the navigator runs from the empty directory of the run, which is in the state directory, never in a mounted one (round 10, sixth pass, H1, F2)
+      - test_script_text is search('(?m)^cd "[$]RUN_DIR/cwd"\n"[$]@"$')
+      - test_script_text is search('(?m)^RUN_DIR=[$][(]mktemp -d "[$]STATE_DIR/run[.]XXXXXXXXXX"[)]$')
+      - test_script_text is not search('mktemp -d "[$]CACHE_ROOT')
       - test_script_text is search('"[$]PYTHON" [$]PYFLAGS scripts/normalise-run.py --out')
       # the checker (round 10, N2): -E always, -s or an empty user base of the run (never the user site of HOME), -P where Python has it
       - test_script_text is search('(?m)^  PYFLAGS="-E -s"$')
@@ -1878,7 +1967,7 @@
       - test_script_text is search('(?m)^env -i "HOME=[$]HOME" "PATH=[$]PATH" "RUN_ENV=')
       - test_script_text is search('"PYTHONUSERBASE=[$]HOME/[.]local"')
       - test_script_text is not search(':=[$]HOME')
-      - test_script_text is search('(?m)^mkdir -m 700 "[$]RUN_DIR/home"$')
+      - test_script_text is search('(?m)^mkdir -m 700 "[$]RUN_DIR/home" "[$]RUN_DIR/cwd"$')
       - test_script_text is search('(?m)^[\\[] ! -f ansible.cfg [\\]] && [\\[] ! -L ansible.cfg [\\]] [|][|] fail')
       - test_script_text is not search('SSH_AUTH_SOCK=')
       - test_script_text is not search('(?m)^set -- .*ANSIBLE_(COLLECTIONS|ROLES|LOOKUP|CONFIG)')
@@ -1979,6 +2068,42 @@
         test_playbooks.results | rejectattr('stdout', 'search', 'set from outside')
         | rejectattr('stderr', 'search', 'set from outside') | list == []
     fail_msg: "{{ test_playbooks.results | map(attribute='rc') | list | to_json }}"
+    quiet: true
+
+# The cluster name of aws_ipi follows the rule of openshift_install and of the precheck before any tofu step (round 10, sixth pass)
+- name: The playbook aws_ipi judges the cluster name first
+  tags: [guard]
+  ansible.builtin.command:
+    argv:
+      - ansible-playbook
+      - startx.lasuite_socle.aws_ipi
+      - -e
+      - "@{{ test_out }}/internals-env.yml"
+      - -e
+      - "{{ {'socle_step': 'plan', 'socle_cluster_name': test_case.name} | to_json }}"
+  loop:
+    - {name: abcdefghijklmnopqrst, refused: true}
+    - {name: lab--sno, refused: true}
+    - {name: 1abc, refused: true}
+    - {name: a, refused: true}
+    - {name: abcdefghijklmnopqrs, refused: false}
+  loop_control:
+    loop_var: test_case
+    label: "{{ test_case.name }}"
+  register: test_names
+  failed_when: false
+  changed_when: false
+
+- name: A wrong name stops there, a name of 19 characters goes on (to the next check, which the test environment does not pass)
+  tags: [guard]
+  ansible.builtin.assert:
+    that:
+      - test_names.results | map(attribute='rc') | unique | list == [2]
+      - >-
+        test_names.results | selectattr('test_case.refused') | rejectattr('stdout', 'search', '2 to 19 characters') | list == []
+      - >-
+        test_names.results | rejectattr('test_case.refused') | selectattr('stdout', 'search', '2 to 19 characters') | list == []
+    fail_msg: "{{ test_names.results | map(attribute='rc') | list | to_json }}"
     quiet: true
 
 # The plugin the guard reads (MF13): every role, the options as declared, the prefixes, no term, the guard role excluded.

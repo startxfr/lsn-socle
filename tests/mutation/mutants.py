@@ -5,10 +5,8 @@ Each entry is (name, file, old text, new text, how many times the old text occur
   precheck  the same driver, tag precheck (scripts/no-other-cluster.sh)
   full      tests/gitops/test.yml (the whole play: about two hours)
   make      tests/make/test-make.sh on the host (what GNU make itself does with typed and inherited values; the image has no make)
-Equivalent mutants, left out (round 10, fifth pass): MP51 (another lsn-socle value beside a kept id: the resource is refused as "a resource
-with the lsn-socle tag" anyway), MM9 (GIT_* given to refuse-git-path.sh: the walk up by the shape of the files finds the repository first), MK16 (the
-.ssh check of the written path: the same check of the real path follows); and the deny-lists that the allow-list of the dedicated directories replaced
-(the directories of the system, the hidden directories of the home, the home of the account) are gone with their mutants.
+The deny-lists that the allow-list of the dedicated directories replaced (round 10, fifth pass: the directories of the system, the hidden directories
+of the home, the home of the account) are gone with their mutants. MP51, MM9 and MK16 are back (sixth pass: lsn-security showed each one has an effect).
 Equivalent mutants, left out: MP18 with one layer only (aws gets an empty environment twice, from env -i and from env=ENV: the mutant drops both).
 Also: ME4 (no -E) and ME11 (no -P) of the checker: it runs under env -i, with no PYTHON* variable, and the script removes its own
 directory from sys.path itself, so neither flag changes what runs (lsn-security, round 10, saw them killed by text only).
@@ -20,6 +18,7 @@ M = 'scripts/make-run.sh'
 V = 'roles/gitops/files/verify_charts.py'
 MK = 'Makefile'
 P = 'scripts/no-other-cluster.sh'
+NS = 'scripts/navigator.sh'
 
 # the first tests to run for a file of the run path: the narrow ones are enough in almost every case (a survivor is rerun on the whole driver)
 TAGS = {
@@ -57,7 +56,7 @@ MUTANTS = [
  ('ME2 the navigator keeps the real home', M, '"HOME=$RUN_DIR/home" "ANSIBLE_NAVIGATOR_CONFIG', '"HOME=$HOME" "ANSIBLE_NAVIGATOR_CONFIG', 1, 'runpath'),
  ('ME3 an ansible.cfg is accepted', M, '[ ! -f ansible.cfg ] && [ ! -L ansible.cfg ] || fail', 'true || fail', 1, 'runpath'),
  ('ME5 a second line passes valid()', M, "  case $v in *'\n'*) fail", "  case $v in *'\n'x) fail", 1, 'runpath'),
- ('ME6 no navigator config', M, '"ANSIBLE_NAVIGATOR_CONFIG=$(pwd)/ansible-navigator.yml" ', '', 1, 'runpath'),
+ ('ME6 no navigator config', M, '"ANSIBLE_NAVIGATOR_CONFIG=$TREE_REAL/ansible-navigator.yml" ', '', 1, 'runpath'),
  ('ME7 the agent socket is passed', M, 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION; do', 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION SSH_AUTH_SOCK; do', 1, 'runpath'),
  ('ME8 the collection path is passed', M, 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION; do', 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION ANSIBLE_COLLECTIONS_PATH; do', 1, 'runpath'),
  ('ME9 the navigator options are passed', M, 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION; do', 'for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION ANSIBLE_NAVIGATOR_CONTAINER_OPTIONS; do', 1, 'runpath'),
@@ -182,19 +181,41 @@ MUTANTS = [
  ('MC9 the value of an option counts as typed', M, '      case $before in -*) ;; *) case $arg in', '      case $before in x) ;; *) case $arg in', 1, 'make'),
  ('MC10 an argument with line breaks counts as several', M, '  [ "$(tr -cd \'\\0\' < "/proc/$pid/cmdline" | wc -c)" -eq "$(printf \'%s\\n\' "$args" | wc -l)" ] || return 1\n', '', 1, 'make'),
  ('MP50 a kept id written with capitals is spared', P, 'ids = [(k[len(KUBE):], o == k and owners_ok) for k, _v, o in tags if k.startswith(KUBE)]', 'ids = [(k[len(KUBE):], owners_ok) for k, _v, o in tags if k.startswith(KUBE)]', 1, 'precheck'),
- ('MM7 a bare repository above the mount is not seen', M, ' || { { [ -f "$p/HEAD" ] || [ -L "$p/HEAD" ]; } && [ -d "$p/objects" ] && [ -d "$p/refs" ]; }; then', '; then', 1, 'runpath'),
+ ('MM7 a bare repository above the mount is not seen', M, ' || git_dir "$p"; then', '; then', 1, 'runpath'),
  ('MM8 a component ending in .git is accepted', M, '*/.ssh/*|*/.gnupg/*|*/.git/*|*.git/*) fail', '*/.ssh/*|*/.gnupg/*) fail', 2, 'runpath'),
- ('MM10 the bare repositories below are not seen', M, '      */HEAD) h=$(dirname "$hit"); if [ -d "$h/objects" ] && [ -d "$h/refs" ]; then exit 1; fi ;;', '      */HEAD) ;;', 1, 'runpath'),
+ ('MM10 the bare repositories below are not seen', M, '      */HEAD) if git_dir "$(dirname "$hit")"; then exit 1; fi ;;', '      */HEAD) ;;', 1, 'runpath'),
  ('MM15 what the run creates follows the umask of the caller', M, 'umask 077  # what this script creates is private', ':  # what this script creates is private', 1, 'runpath'),
  ('MM16 an output root in a Git work tree exits 1', M, ' || fail "OUTPUT_ROOT is inside a Git work tree"\n', '\n', 1, 'runpath'),
  ('MC11 MAKEFLAGS in the environment of make is not looked at', M, '  if [ -n "$GATE_WHY" ]; then GATE_WHY="$GATE_WHY is in the environment of make', '  if false; then GATE_WHY="$GATE_WHY is in the environment of make', 1, 'make'),
- ('MA1 any directory is accepted as its dedicated one', M, '  fail "$1 must be ${under:+under }its dedicated directory $want', '  return 0 # "$1 must be ${under:+under }its dedicated directory $want', 1, 'runpath'),
- ('MA2 a read-only directory may be under its dedicated one', M, '    AWS_DIR) want=$HOME_REAL/.config/lsn/aws; under= ;;', '    AWS_DIR) want=$HOME_REAL/.config/lsn/aws; under=yes ;;', 1, 'runpath'),
- ('MA3 the output root may be anywhere under the home', M, '    OUTPUT_ROOT) want=$HOME_REAL/.local/share/lsn-socle; under=yes ;;', '    OUTPUT_ROOT) want=$HOME_REAL; under=yes ;;', 1, 'runpath'),
- ('MA4 the cache root may be anywhere under the home', M, '    CACHE_ROOT) want=$HOME_REAL/.cache/lsn-socle; under=yes ;;', '    CACHE_ROOT) want=$HOME_REAL; under=yes ;;', 1, 'runpath'),
+ ('MA1 any directory is accepted as its dedicated one', M, '  [ "$2" = "$want" ] || fail "$1 must be its dedicated directory', '  true || fail "$1 must be its dedicated directory', 1, 'runpath'),
+ ('MA2 a directory under its dedicated one is accepted', M, '  [ "$2" = "$want" ] || fail', '  case "$2/" in "$want"/*) true ;; *) false ;; esac || fail', 1, 'runpath'),
+ ('MA3 the output root may be anywhere', M, '    OUTPUT_ROOT) want=$HOME_REAL/.local/share/lsn-socle ;;', '    OUTPUT_ROOT) want=$2 ;;', 1, 'runpath'),
+ ('MA4 the cache root may be anywhere', M, '    CACHE_ROOT) want=$HOME_REAL/.cache/lsn-socle ;;', '    CACHE_ROOT) want=$2 ;;', 1, 'runpath'),
  ('MA5 the real path is not judged as a value before anything is made', M, '  case $r in *[!A-Za-z0-9._/-]*) fail "$1 resolves to a path', '  case $r in x) fail "$1 resolves to a path', 1, 'runpath'),
- ('MA6 a HEAD that is a dangling link is not a bare repository', M, '{ { [ -f "$p/HEAD" ] || [ -L "$p/HEAD" ]; } && [ -d "$p/objects" ]', '{ [ -f "$p/HEAD" ] && [ -d "$p/objects" ]', 1, 'runpath'),
+ ('MA6 a HEAD that is a dangling link is not a bare repository', M, '  { [ -f "$1/HEAD" ] || [ -L "$1/HEAD" ]; } && {', '  [ -f "$1/HEAD" ] && {', 1, 'runpath'),
  ('MA7 the log of the navigator in the cache root', M, '--lf "$LOG_DIR/ansible-navigator.log"', '--lf "$CACHE_ROOT/ansible-navigator.log"', 1, 'runpath'),
+ ('MA8 the AWS directory may be anywhere', M, '    AWS_DIR) want=$HOME_REAL/.config/lsn/aws ;;', '    AWS_DIR) want=$2 ;;', 1, 'runpath'),
+ ('MA9 the secrets may be anywhere', M, '    SECRETS_DIR) want=$HOME_REAL/.config/lsn/secrets ;;', '    SECRETS_DIR) want=$2 ;;', 1, 'runpath'),
+ ('MA10 the SSO cache may be anywhere', M, '    AWS_SSO_CACHE) want=$HOME_REAL/.aws/sso/cache ;;', '    AWS_SSO_CACHE) want=$2 ;;', 1, 'runpath'),
+ ('MA11 the Git directory of a linked work tree is not seen', M, ' || [ -f "$1/commondir" ]; }', ' || false; }', 1, 'runpath'),
+ ('MA12 a home inside a place of lsn-socle is accepted', M, '    fail "HOME is inside a directory of lsn-socle', '    true "HOME is inside a directory of lsn-socle', 1, 'runpath'),
+ ('MA13 the parents of a place are not judged', M, '    if [ -d "$q" ]; then own_dir "$1" "$q"; fi', '    :', 1, 'runpath'),
+ ('MA14 the state directory and its parents are not judged', M, 'while [ "$q" != "$HOME_REAL" ]; do own_dir "the state directory" "$q"; q=$(dirname "$q"); done', ':', 1, 'runpath'),
+ ('MA15 the log of the navigator may be a link', M, '[ ! -L "$LOG_DIR/ansible-navigator.log" ] || fail', 'true || fail', 1, 'runpath'),
+ ('MA16 the navigator runs from the tree', M, 'cd "$RUN_DIR/cwd"\n"$@"', '"$@"', 1, 'runpath'),
+ ('MA17 the directory of the run in the cache root', M, 'RUN_DIR=$(mktemp -d "$STATE_DIR/run.XXXXXXXXXX")', 'RUN_DIR=$(mktemp -d "$CACHE_ROOT/run.XXXXXXXXXX")', 1, 'runpath'),
+ ('MA18 the search for repositories has no time bound', M, 'found=$(timeout 60 find "$2"', 'found=$(find "$2"', 1, 'runpath'),
+ ('MA19 a stat that fails is not a no', M, '  o=$(stat -c %u "$2") && m=$(stat -c %A "$2") || fail "$1: $2 cannot be read"\n', '  o=$(stat -c %u "$2"); m=$(stat -c %A "$2")\n', 1, 'runpath'),
+ ('MM8b the real path ending in .git is accepted', M, '  case "$r/" in */.ssh/*|*/.gnupg/*|*/.git/*|*.git/*) fail', '  case "$r/" in */.ssh/*|*/.gnupg/*) fail', 1, 'runpath'),
+ ('MK16 the text check of the written path is gone', M, '  case "$d/" in */.ssh/*|*/.gnupg/*|*/.git/*|*.git/*) fail "$1 is or is inside .ssh, .gnupg or a Git directory: it would be mounted into the container" ;; esac\n', '', 1, 'runpath'),
+ ('MP51 a kept id beside another lsn-socle value is spared', P, 'owners_ok = all(keep and o == keep for o in owners)', 'owners_ok = True', 1, 'precheck'),
+ ('MM9 GIT_* reach the check of the work tree', M, '  env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$2"', '  sh roles/tofu/files/refuse-git-path.sh "$2"', 1, 'runpath'),
+ ('MB4w the refusal does not name the variable of the environment of make', M, '${GATE_WHY:+: $GATE_WHY}', '', 1, 'make'),
+ ('MQ1 navigator.sh runs from the tree', NS, 'cd "$RUN/cwd"\n', '', 1, 'make'),
+ ('MQ2 navigator.sh mounts the tree read-write', NS, '--eev "$TREE:$TREE_IN:ro"', '--eev "$TREE:$TREE_IN:rw"', 1, 'make'),
+ ('MQ3 navigator.sh gives the playbook by its host path', NS, 'set -- run "$TREE_IN/$1"', 'set -- run "$TREE/$1"', 1, 'make'),
+ ('MQ4 navigator.sh keeps the environment of the shell', NS, 'env -i "HOME=$RUN/home"', 'env "HOME=$RUN/home"', 1, 'make'),
+ ('MQ5 navigator.sh takes any playbook', NS, '    case $1 in tests/*.yml) ;; *) fail', '    case $1 in *) ;; x) fail', 1, 'make'),
  ('MN1 the checker keeps the user site of HOME', M, '"PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" $PYFLAGS scripts/normalise-run.py', '"$PYTHON" $PYFLAGS scripts/normalise-run.py', 1, 'runpath'),
  ('MN1c a probe reads the user site of HOME', M, 'env -i "HOME=$HOME" "PATH=$PATH" "PYTHONUSERBASE=$NO_USER_BASE" "$PYTHON" $PYFLAGS -P -c 0', 'env -i "HOME=$HOME" "PATH=$PATH" "$PYTHON" $PYFLAGS -P -c 0', 1, 'runpath'),
  ('MN1b the user site is not checked to be the empty one', M, '  case "$user_site" in "$NO_USER_BASE"/*) ;; *) fail', '  case "$user_site" in *) ;; x) fail', 1, 'runpath'),

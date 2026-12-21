@@ -1,0 +1,87 @@
+#!/bin/sh
+# Runs ansible-navigator for the targets of the Makefile other than `make run` (which scripts/make-run.sh runs the same way):
+#   sh scripts/navigator.sh test <image> tests/<role>/<playbook>.yml     the test-* targets
+#   sh scripts/navigator.sh aws-profile <image>                          ee-check: a fake AWS profile is seen inside the image as make run mounts one
+# Run it from the root of the repository. It calls no cloud API.
+#
+# What the container gets (lsn-security, round 10, sixth pass):
+#   - H1: ansible_runner mounts the current directory READ-WRITE into the container, and the directory of a playbook given by a host path. The navigator runs
+#     from an empty private directory, and the tree is mounted READ-ONLY at /lsn-socle-tree, a path that the host does not have, so the runner mounts no
+#     directory of the tree: what the container writes never reaches release.mk, ee/pin.sh, the Makefile, .git or .terraform.
+#   - M1: the log of the navigator in ~/.local/state/lsn-socle, outside every mount (a link planted in a mounted directory would make it append anywhere).
+#   - M2: an empty environment plus a short list, and a private empty HOME: the runner mounts ~/.ssh of HOME and the directory of SSH_AUTH_SOCK when they
+#     exist, and the navigator reads its settings from HOME and from ANSIBLE_* variables. Its settings come from this tree, by an absolute path.
+#   - No directory of yours is mounted: the tests mount the tree read-only, ee-check a fake AWS directory made here. So the image of these targets is free
+#     (EE_LOCAL for the tests, EE_IMAGE for ee-check); the image gate of make run guards what make run mounts.
+set -eu
+umask 077
+fail() { echo "navigator.sh: $*" >&2; exit 2; }
+[ $# -ge 2 ] || fail "usage: sh scripts/navigator.sh test <image> tests/<role>/<playbook>.yml | aws-profile <image>"
+MODE=$1; IMAGE=$2; shift 2
+case $IMAGE in ''|-*|*[!A-Za-z0-9._/:@-]*) fail "the image is not a plain image reference" ;; esac
+TREE=$(pwd -P)
+[ -f "$TREE/ansible-navigator.yml" ] || fail "run it from the root of the repository"
+TREE_IN=/lsn-socle-tree
+# the runner mounts a playbook path that exists on the host: the path of the tree inside the container must not exist here
+[ ! -d "$TREE_IN" ] && [ ! -f "$TREE_IN" ] && [ ! -L "$TREE_IN" ] || fail "$TREE_IN exists on this host: the tree could not be mounted read-only only"
+NAVIGATOR=${NAVIGATOR:-ansible-navigator}
+case $NAVIGATOR in
+  /*) ;;
+  */*) NAVIGATOR=$TREE/$NAVIGATOR ;;
+  *) NAVIGATOR=$(command -v "$NAVIGATOR") || fail "$NAVIGATOR is not found" ;;
+esac
+HOME_REAL=$(realpath --canonicalize-existing "$HOME") || fail "HOME does not exist"
+STATE=$HOME_REAL/.local/state/lsn-socle
+mkdir -p "$STATE"
+chmod 700 "$STATE"
+# the state directory and its parents up to HOME: directories, not links, yours, not writable by others (a stat that fails is a no)
+q=$STATE
+while [ "$q" != "$HOME_REAL" ] && [ "$q" != / ]; do
+  [ -d "$q" ] && [ ! -L "$q" ] || fail "$q is not a directory"
+  o=$(stat -c %u "$q") && m=$(stat -c %A "$q") || fail "$q cannot be read"
+  [ "$o" = "$(id -u)" ] || fail "$q is not yours"
+  case $m in d?????????) ;; *) fail "$q cannot be read" ;; esac
+  case $m in ?????w????|????????w?) fail "$q can be written by the group or by everyone" ;; esac
+  q=$(dirname "$q")
+done
+[ ! -L "$STATE/ansible-navigator.log" ] || fail "$STATE/ansible-navigator.log is a link"
+RUN=$(mktemp -d "$STATE/nav.XXXXXXXXXX")
+trap 'case $RUN in "$STATE"/nav.?*) rm -rf -- "$RUN" ;; esac' EXIT
+trap 'exit 130' INT TERM HUP
+mkdir -m 700 "$RUN/home" "$RUN/cwd"
+LOG=$STATE/ansible-navigator.log
+
+case $MODE in
+  test)
+    [ $# -eq 1 ] || fail "test takes one playbook"
+    case $1 in tests/*.yml) ;; *) fail "the playbook must be a .yml file of tests/" ;; esac
+    case $1 in *..*|*[!A-Za-z0-9._/-]*) fail "the playbook must be a plain path under tests/" ;; esac
+    [ -f "$TREE/$1" ] || fail "$1 is not a file"
+    set -- run "$TREE_IN/$1" --eei "$IMAGE" --lf "$LOG" --eev "$TREE:$TREE_IN:ro"
+    ;;
+  aws-profile)
+    [ $# -eq 0 ] || fail "aws-profile takes no argument"
+    A=$RUN/aws
+    mkdir -m 700 "$A" "$A/cache"
+    printf '[profile lsn-socle-fake]\nregion = eu-west-3\n' > "$A/config"
+    set -- exec --eei "$IMAGE" --lf "$LOG" --eev "$A:$A:ro" --senv "AWS_CONFIG_FILE=$A/config" --senv "AWS_SHARED_CREDENTIALS_FILE=$A/credentials" \
+      --eev "$A/cache:/root/.aws/sso/cache:ro" -- \
+      'aws configure list --profile lsn-socle-fake | grep -q "eu-west-3" && test -d /root/.aws/sso/cache && test ! -e /root/.aws/credentials && test ! -e /root/.aws/config'
+    ;;
+  *) fail "unknown mode $MODE" ;;
+esac
+
+# the environment of make-run.sh: what podman and the navigator need, derived from the checked home, never from the caller
+set -- "$NAVIGATOR" "$@"
+for name in LANG LC_ALL LC_CTYPE TERM; do
+  eval "value=\${$name:-}"
+  if [ -n "$value" ]; then set -- "$name=$value" "$@"; fi
+done
+set -- "PATH=$PATH" "XDG_CONFIG_HOME=$HOME_REAL/.config" "XDG_DATA_HOME=$HOME_REAL/.local/share" "PYTHONUSERBASE=$HOME_REAL/.local" "$@"
+RUNTIME_DIR=/run/user/$(id -u)
+if [ -d "$RUNTIME_DIR" ]; then set -- "XDG_RUNTIME_DIR=$RUNTIME_DIR" "$@"; fi
+if [ -S "$RUNTIME_DIR/bus" ]; then set -- "DBUS_SESSION_BUS_ADDRESS=unix:path=$RUNTIME_DIR/bus" "$@"; fi
+cd "$RUN/cwd"
+rc=0
+env -i "HOME=$RUN/home" "ANSIBLE_NAVIGATOR_CONFIG=$TREE/ansible-navigator.yml" "$@" || rc=$?
+exit "$rc"
