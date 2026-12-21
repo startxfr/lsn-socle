@@ -373,7 +373,7 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   playbook given by a host path), so run from the tree it gave the container `release.mk`, `ee/pin.sh`, the `Makefile`, `.git` and the `.terraform` of the host
   to rewrite (lsn-security, round 10, sixth pass). The playbook is a name of the collection, and every file given is an absolute path. The targets `test-*` and
   `ee-check` run the navigator the same way through `scripts/navigator.sh` (an empty directory, `env -i`, a private empty `HOME`, the log in
-  `~/.local/state/lsn-socle`); the tests get the tree **read-only** at `/lsn-socle-tree`, and `ee-check` a fake AWS directory that the script makes. Their
+  `~/.local/state/lsn-socle`, the tree, the home and `PATH` judged as `make run` judges them, a `HOME` inside the tree refused); the tests get the tree **read-only** at `/lsn-socle-tree`, and `ee-check` a fake AWS directory that the script makes. Their
   image is free (`EE_LOCAL`, `EE_IMAGE`) because nothing of yours is mounted there; `make test-make` checks the argument vector given to podman for `make run`,
   `test-*` and `ee-aws-profile` (no other mount, no `.ssh`, no agent, a fixed list of variables). **Residual:** podman
   still reads your own `~/.config/containers/containers.conf` (volumes, environment, another engine): it is yours, as are the files that podman and the navigator find in

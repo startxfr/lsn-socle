@@ -20,7 +20,9 @@ it is written by hand until git-cliff is configured, with the first release.
   `ee/pin.sh` runs cosign from a private copy checked just before; the playbook `aws_ipi` judges the cluster name (2 to 19 characters, no double dash)
   before its tofu steps. Docs: the residuals of what a container writes (the kubeconfig, a `.git` in the output root), a release from a fresh clone, the
   installer of the cache never run on the host, the log path, the name rule. Mutants: MP51, MM9 and MK16 back with cases, MA8 to MA19, MM8b, MB4w, MQ1 to
-  MQ5.
+  MQ11. `scripts/navigator.sh` judges like `make-run.sh` (lsn-main review: N1 to N3): a tree or a home with a character outside `A-Za-z0-9._/-`
+  (a `:` or a `,` would reach `--eev`), a `HOME` inside the tree (before anything is made under it), and `PATH` (printable, at most 4000 characters,
+  absolute entries only).
 - Round 10 of the lsn-security review, fifth pass (on 23ece67: A-F1 to A-F9, B-1 to B-4, C). **The directories of `make run` have one place each** (user decision of 2026-12-20, given to
   lsn-main: fixed paths):
   `OUTPUT_ROOT` is `~/.local/share/lsn-socle` or under it, `CACHE_ROOT` is `~/.cache/lsn-socle` or under it, `AWS_DIR` is `~/.config/lsn/aws`,

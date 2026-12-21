@@ -19,7 +19,22 @@ fail() { echo "navigator.sh: $*" >&2; exit 2; }
 [ $# -ge 2 ] || fail "usage: sh scripts/navigator.sh test <image> tests/<role>/<playbook>.yml | aws-profile <image>"
 MODE=$1; IMAGE=$2; shift 2
 case $IMAGE in ''|-*|*[!A-Za-z0-9._/:@-]*) fail "the image is not a plain image reference" ;; esac
+# PATH: the rule of make-run.sh (round 10, sixth pass, lsn-main N3): printable ASCII, at most 4000 characters, absolute directories only (an empty or
+# relative entry means the current directory)
+[ -n "$PATH" ] && [ "${#PATH}" -le 4000 ] || fail "PATH is empty or longer than 4000 characters"
+[ "$(printf '%s' "$PATH" | LC_ALL=C tr -d ' -~' | wc -c)" -eq 0 ] || fail "PATH has a character that is not allowed"
+set -f
+CLEAN_PATH=; old_ifs=$IFS; IFS=:
+for dir in $PATH; do
+  case $dir in /*) CLEAN_PATH=${CLEAN_PATH:+$CLEAN_PATH:}$dir ;; esac
+done
+IFS=$old_ifs; set +f
+[ -n "$CLEAN_PATH" ] || fail "PATH holds no absolute directory"
+PATH=$CLEAN_PATH; export PATH
 TREE=$(pwd -P)
+# the tree and the home go into --eev and --lf: a ':' or a ',' would add a mount or an option (round 10, sixth pass, lsn-main N1; make-run.sh, A-F5)
+case $TREE in /*) ;; *) fail "the working tree does not resolve to an absolute path" ;; esac
+case $TREE in *[!A-Za-z0-9._/-]*) fail "the working tree has a character that is not allowed in its path ($TREE)" ;; esac
 [ -f "$TREE/ansible-navigator.yml" ] || fail "run it from the root of the repository"
 TREE_IN=/lsn-socle-tree
 # the runner mounts a playbook path that exists on the host: the path of the tree inside the container must not exist here
@@ -31,6 +46,10 @@ case $NAVIGATOR in
   *) NAVIGATOR=$(command -v "$NAVIGATOR") || fail "$NAVIGATOR is not found" ;;
 esac
 HOME_REAL=$(realpath --canonicalize-existing "$HOME") || fail "HOME does not exist"
+case $HOME_REAL in *[!A-Za-z0-9._/-]*) fail "HOME has a character that is not allowed in its path ($HOME_REAL)" ;; esac
+# a HOME in the tree would put the state directory, the log and the directory of the run into the mounted tree (lsn-main N2; make-run.sh refuses it by
+# the output root, which would be inside the tree); checked before anything is made under HOME
+case "$HOME_REAL/" in "$TREE"/*) fail "HOME is the working tree or inside it ($HOME_REAL): give your own home" ;; esac
 STATE=$HOME_REAL/.local/state/lsn-socle
 mkdir -p "$STATE"
 chmod 700 "$STATE"

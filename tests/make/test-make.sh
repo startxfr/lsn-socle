@@ -266,6 +266,35 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
     if shellenv sh scripts/navigator.sh test localhost/x:1 "$bad" >/dev/null 2>&1; then echo "FAIL navigator.sh took the playbook $bad"; FAILED=$((FAILED + 1))
     else echo "ok   navigator.sh refuses the playbook $bad"; fi
   done
+  # navigator.sh judges the tree, the home and PATH as make-run.sh does (round 10, sixth pass, lsn-main N1-N3): refused before the engine runs
+  # nav_refused <label> <expected message> <directory to run from> [env assignments...]
+  nav_refused() {
+    label=$1; want=$2; from=$3; shift 3
+    CASES=$((CASES + 1)); rm -f "$E/run"
+    msg=$(cd "$from" && shellenv "$@" /bin/sh "$TREE/scripts/navigator.sh" test localhost/x:1 tests/a.yml 2>&1 >/dev/null) && rc=0 || rc=$?
+    if [ "$rc" -ne 0 ] && [ ! -f "$E/run" ] && printf '%s' "$msg" | grep -qF -- "$want"; then echo "ok   navigator.sh refuses $label"
+    else echo "FAIL navigator.sh did not refuse $label (rc $rc): $msg"; FAILED=$((FAILED + 1)); fi
+  }
+  for t in "$E/t:x" "$E/t,x" "$E/t2"; do mkdir -p "$t/tests" "$t/home"; cp ansible-navigator.yml "$t/"; : > "$t/tests/a.yml"; done
+  mkdir -m 700 "$E/h,x"
+  nav_refused "a tree with a ':' in its path" "the working tree has a character that is not allowed" "$E/t:x"
+  nav_refused "a tree with a ',' in its path" "the working tree has a character that is not allowed" "$E/t,x"
+  nav_refused "a home with a ',' in its path" "HOME has a character that is not allowed" "$E/t2" HOME="$E/h,x"
+  nav_refused "a home inside the tree" "HOME is the working tree or inside it" "$E/t2" HOME="$E/t2/home"
+  CASES=$((CASES + 1))
+  if [ ! -e "$E/t2/home/.local" ]; then echo "ok   navigator.sh makes nothing under a home that it refuses"
+  else echo "FAIL navigator.sh made the state directory under a home inside the tree"; FAILED=$((FAILED + 1)); fi
+  long=$(printf '/%04000d' 0)
+  nav_refused "a PATH longer than 4000 characters" "PATH is empty or longer than 4000 characters" "$E/t2" PATH="$E/bin:$long"
+  nav_refused "a PATH with a tab" "PATH has a character that is not allowed" "$E/t2" PATH="$E/bin:$(printf '/a\tb'):$PATH"
+  # no absolute directory: the tools of the check are not found either, so the refusal comes one line earlier; refused all the same
+  nav_refused "a PATH without an absolute directory" "navigator.sh: PATH " "$E/t2" PATH="bin:."
+  # the navigator gets the absolute entries only: a navigator that records its PATH
+  printf '#!/bin/sh\nprintf "%%s" "$PATH" > "%s/path"\n' "$E" > "$E/navp"; chmod 755 "$E/navp"
+  CASES=$((CASES + 1)); rm -f "$E/path"
+  (cd "$E/t2" && shellenv PATH="bin::$E/bin:.:/usr/bin:/bin" NAVIGATOR="$E/navp" /bin/sh "$TREE/scripts/navigator.sh" test localhost/x:1 tests/a.yml >/dev/null 2>&1) || true
+  if [ -f "$E/path" ] && [ "$(cat "$E/path")" = "$E/bin:/usr/bin:/bin" ]; then echo "ok   navigator.sh gives the navigator only the absolute entries of PATH"
+  else echo "FAIL navigator.sh gave the navigator PATH=$(cat "$E/path" 2>/dev/null)"; FAILED=$((FAILED + 1)); fi
   CASES=$((CASES + 1))
   if [ -z "$(find "$H/.local/state/lsn-socle" -mindepth 1 -maxdepth 1 -name 'run.*' -o -mindepth 1 -maxdepth 1 -name 'nav.*')" ]; then echo "ok   no directory of a run is left"
   else echo "FAIL a directory of a run is left in the state directory"; FAILED=$((FAILED + 1)); fi
