@@ -285,8 +285,8 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   if [ ! -e "$E/t2/home/.local" ]; then echo "ok   navigator.sh makes nothing under a home that it refuses"
   else echo "FAIL navigator.sh made the state directory under a home inside the tree"; FAILED=$((FAILED + 1)); fi
   long=$(printf '/%04000d' 0)
-  nav_refused "a PATH longer than 4000 characters" "PATH is empty or longer than 4000 characters" "$E/t2" PATH="$E/bin:$long"
-  nav_refused "a PATH with a tab" "PATH has a character that is not allowed" "$E/t2" PATH="$E/bin:$(printf '/a\tb'):$PATH"
+  nav_refused "a PATH longer than 4000 characters" "PATH is empty or longer than 4000 characters" "$E/t2" PATH="$E/bin:/usr/bin:/bin:$long"
+  nav_refused "a PATH with a tab" "PATH has a character that is not allowed" "$E/t2" PATH="$E/bin:$(printf '/a\tb'):/usr/bin:/bin"
   # no absolute directory: the tools of the check are not found either, so the refusal comes one line earlier; refused all the same
   nav_refused "a PATH without an absolute directory" "navigator.sh: PATH " "$E/t2" PATH="bin:."
   # the navigator gets the absolute entries only: a navigator that records its PATH
