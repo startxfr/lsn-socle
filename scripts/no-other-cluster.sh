@@ -25,7 +25,7 @@
 # aws runs with an empty environment (HOME, PATH, LC_ALL=C, and the profile files AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE when given) and with
 # --profile and --region; credentials, an endpoint or a CA bundle set in the shell are refused. The output never holds a tag value: a resource is named by
 # a fixed word (a cluster of this repository is named lsnsocle-..., another one is not named), a state by a known word, the profile only when it holds no
-# number of 3 digits or more. --keep-cluster takes 19 characters at most (the installer cuts longer names).
+# number of 3 digits or more. --keep-cluster takes a name of 2 to 19 characters without a double dash (the installer cuts longer names).
 #
 # usage: AWS_PROFILE=<profile> sh scripts/no-other-cluster.sh [--keep-cluster <name>] [region]     (default region: eu-north-1)
 #        sh scripts/no-other-cluster.sh --dry-run [--keep-cluster <name>] [region]               (prints the calls, runs none)
@@ -71,9 +71,9 @@ REGION=${REGION:-eu-north-1}
 matches "$REGION" '^[a-z]{2}-[a-z]+-[0-9]$' || fail "the region is not a region name"
 # The installer cuts a cluster name to 21 characters and trims the dashes at the end before it adds its suffix (generateInfraID, openshift/installer
 # release-4.22, pkg/asset/installconfig/clusterid.go): a name of 20 or 21 characters cannot be told from a longer one that starts the same (round 10, A8).
-# 19 characters at most, no double dash: then the id <name>-<5 characters> belongs to that name only.
+# 2 to 19 characters, no double dash: then the id <name>-<5 characters> belongs to that name only.
 if [ -n "$KEEP" ]; then
-  matches "$KEEP" '^[a-z][a-z0-9-]{0,17}[a-z0-9]$' || fail "the cluster to keep is not a cluster name of 19 characters at most ([a-z0-9-])"
+  matches "$KEEP" '^[a-z][a-z0-9-]{0,17}[a-z0-9]$' || fail "the cluster to keep is not a cluster name of 2 to 19 characters ([a-z0-9-])"
   case $KEEP in *--*) fail "the cluster to keep has a double dash, which the installer changes" ;; esac
 fi
 

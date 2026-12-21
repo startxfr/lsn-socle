@@ -50,6 +50,17 @@
     - name: Refuse a variable of a role that the role does not declare
       ansible.builtin.include_role:
         name: startx.lasuite_socle.guard
+    # the rule of openshift_install and of scripts/no-other-cluster.sh, before the tofu steps create resources tagged with the name (round 10, sixth pass:
+    # the role tofu, which also serves state_bucket and dns_zone with the name of the environment, allowed 63 characters, a leading digit and a double dash)
+    - name: Check the cluster name
+      ansible.builtin.assert:
+        that:
+          - socle_cluster_name | default('') is match('^[a-z][-a-z0-9]{0,17}[a-z0-9]$')
+          - "'--' not in socle_cluster_name | default('')"
+        fail_msg: >-
+          socle_cluster_name must be a DNS label of 2 to 19 characters, starting with a letter, without a double dash
+          (the installer cuts names at 21 characters and collapses dashes in the infrastructure ID).
+        quiet: true
     - name: Check the step and the environment file
       ansible.builtin.assert:
         that:

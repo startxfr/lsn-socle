@@ -3,7 +3,7 @@
   ansible.builtin.assert:
     that:
       - openshift_install_action in ['install-config', 'install', 'destroy']
-      # 19 characters at most and no double dash: the installer cuts names at 21 characters and collapses dashes in the infrastructure ID, so a longer
+      # 2 to 19 characters and no double dash: the installer cuts names at 21 characters and collapses dashes in the infrastructure ID, so a longer
       # name could not be told from another cluster (scripts/no-other-cluster.sh, lsn-security round 10, A8, A-F1)
       - openshift_install_cluster is match('^[a-z][-a-z0-9]{0,17}[a-z0-9]$')
       - "'--' not in openshift_install_cluster"
