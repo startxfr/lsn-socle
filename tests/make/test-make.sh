@@ -196,6 +196,22 @@ else
   echo "skip make run end to end: python3 with PyYAML of the system, or /proc, is missing here"
 fi
 
+# The walk of dedicated() fails closed (lsn-main on be1d6c4): with the exact check taken out, a path outside the home whose parents do not exist (so no
+# parent is judged on the way) is refused by the check after the walk. No make path reaches it while the exact check holds: the function is called directly.
+F=$D/dedicated.sh
+{ echo 'fail() { echo "$*" >&2; exit 2; }'
+  sed -n '/^own_dir() {$/,/^}$/p; /^dedicated() {$/,/^}$/p' scripts/make-run.sh | grep -vF 'must be its dedicated directory'
+  echo 'HOME_REAL=$1; dedicated OUTPUT_ROOT "$2"; echo accepted'; } > "$F"
+CASES=$((CASES + 1))
+out=$(sh "$F" "$H" /lsn-socle-test-not-there/a/b 2>&1) && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -qF 'OUTPUT_ROOT is not under your home' && grep -q '^dedicated() {$' "$F"; then
+  echo "ok   dedicated(): a walk that does not end at the home is refused"
+else echo "FAIL dedicated(): a path outside the home went through the walk (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
+CASES=$((CASES + 1))
+out=$(sh "$F" "$H" "$H/.local/share/lsn-socle" 2>&1) && rc=0 || rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = accepted ]; then echo "ok   dedicated(): its own place under the home is accepted"
+else echo "FAIL dedicated(): its own place was refused (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
+
 # The engine argument vector (round 10, sixth pass, H1, M2): the real navigator, with a stub podman that records what it is given. make run mounts the five
 # dedicated places (the ones that exist), the file of extra variables read-only and an empty directory of the run; test-* the tree read-only at
 # /lsn-socle-tree; ee-aws-profile the fake AWS directory; each one also the runner's own directory (/tmp/ansible-navigator_*) and nothing else: not the

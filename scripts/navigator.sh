@@ -63,6 +63,8 @@ while [ "$q" != "$HOME_REAL" ] && [ "$q" != / ]; do
   case $m in ?????w????|????????w?) fail "$q can be written by the group or by everyone" ;; esac
   q=$(dirname "$q")
 done
+# a walk that did not end at the home fails closed (lsn-main on be1d6c4)
+[ "$q" = "$HOME_REAL" ] || fail "$STATE is not under your home ($HOME_REAL)"
 [ ! -L "$STATE/ansible-navigator.log" ] || fail "$STATE/ansible-navigator.log is a link"
 RUN=$(mktemp -d "$STATE/nav.XXXXXXXXXX")
 trap 'case $RUN in "$STATE"/nav.?*) rm -rf -- "$RUN" ;; esac' EXIT

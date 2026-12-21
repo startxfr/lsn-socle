@@ -165,11 +165,13 @@ dedicated() {
   esac
   [ "$2" = "$want" ] || fail "$1 must be its dedicated directory $want (the run mounts no other directory of yours)"
   q=$(dirname "$2")
-  # the walk also stops at / (a path outside the home, which the line above refuses, would loop there forever: dirname / is /)
+  # the walk also stops at / (dirname / is /), and a walk that did not end at the home is refused: a path outside the home, which the line above
+  # refuses already, fails closed here too (lsn-main on be1d6c4)
   while [ "$q" != "$HOME_REAL" ] && [ "$q" != / ]; do
     if [ -d "$q" ]; then own_dir "$1" "$q"; fi
     q=$(dirname "$q")
   done
+  [ "$q" = "$HOME_REAL" ] || fail "$1 is not under your home ($HOME_REAL)"
 }
 # git_dir <directory>: it has the shape of a Git directory: HEAD (a file or a link) with objects/ and refs/, or with a commondir file (the Git directory of a
 # linked work tree, whose objects are elsewhere: sixth pass, MM9)
@@ -250,6 +252,7 @@ mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
 q=$STATE_DIR
 while [ "$q" != "$HOME_REAL" ] && [ "$q" != / ]; do own_dir "the state directory" "$q"; q=$(dirname "$q"); done
+[ "$q" = "$HOME_REAL" ] || fail "the state directory is not under your home ($HOME_REAL)"
 RUN_DIR=$(mktemp -d "$STATE_DIR/run.XXXXXXXXXX")
 # removed only when it is what mktemp made under the state directory (never an empty or another path)
 trap 'case $RUN_DIR in "$STATE_DIR"/run.?*) rm -rf -- "$RUN_DIR" ;; esac' EXIT
