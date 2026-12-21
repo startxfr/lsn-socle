@@ -304,6 +304,24 @@ uid_case "a line that is not three numbers is refused" 0 '0 x 1\n' "the user id 
 uid_case "an id that is not a number is refused" abc '0 0 4294967295\n' "the user id cannot be read"
 uid_case "a map that cannot be read is refused" 1000 - "the user id 1000 is not in $D/uid_map: run it as your own user, with rootless podman"
 
+# run_filtered returns the status of its command, under set -e as in make-run.sh, and a status that cannot be kept is a failure, never a success (MD3b):
+# the function of scripts/run-rules.sh, called directly, with a status file in a directory that does not exist.
+F=$D/runfiltered.sh
+{ echo 'set -eu'
+  sed -n '/^run_filtered() {$/,/^}$/p' scripts/run-rules.sh
+  # shellcheck disable=SC2016  # written into the extracted script, expanded there
+  echo 'rc=0; run_filtered "$1" sh -c "exit $2" || rc=$?; echo "status $rc"'; } > "$F"
+# rf_case <label> <status file> <exit of the command> <the line the run must print>
+rf_case() {
+  CASES=$((CASES + 1))
+  out=$(sh "$F" "$2" "$3" 2>/dev/null) || true
+  if [ "$out" = "$4" ]; then echo "ok   run_filtered: $1"
+  else echo "FAIL run_filtered: $1: '$4' expected, got: $out"; FAILED=$((FAILED + 1)); fi
+}
+rf_case "the status of a command that fails is kept" "$D/rf-status" 7 "status 7"
+rf_case "the status of a command that succeeds is kept" "$D/rf-status" 0 "status 0"
+rf_case "a status that cannot be kept is a failure" "$D/no-such-dir/rf-status" 0 "status 1"
+
 # The walk of dedicated() fails closed (lsn-main on be1d6c4): with the exact check taken out, a path outside the home whose parents do not exist (so no
 # parent is judged on the way) is refused by the check after the walk. No make path reaches it while the exact check holds: the function is called directly.
 F=$D/dedicated.sh
@@ -446,7 +464,8 @@ EOF
       echo "FAIL $label: a mount or a variable that is not allowed:"; printf '%s\n' "$bad" "$names" | sed 's/^/    /'; FAILED=$((FAILED + 1))
     else echo "ok   $label"; fi
   }
-  shellenv() { env -i PATH="$E/bin:$PATH" SHELL=/bin/sh HOME="$H" SSH_AUTH_SOCK="$E/agent/sock" LSN_SOCLE_TEST_SECRET=x NAVIGATOR="$E/nav" "$@"; }
+  # each run of the real navigator is bounded: a navigator that hangs (MY1, MW2 went UNKNOWN on the timeout of the harness) is a failed case
+  shellenv() { timeout 180 env -i PATH="$E/bin:$PATH" SHELL=/bin/sh HOME="$H" SSH_AUTH_SOCK="$E/agent/sock" LSN_SOCLE_TEST_SECRET=x NAVIGATOR="$E/nav" "$@"; }
   # both sides of the /etc/ssh/ rule, on a recorded argument vector: accepted with a known hosts file, refused without it, and nothing else of /etc
   printf '%s\n' run -v /etc/ssh/:/etc/ssh/ > "$E/run"; : > "$E/env"; : > "$E/kh"
   for side in present absent other; do
@@ -542,6 +561,11 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   shellenv NAVIGATOR="$E/navfail" NAV_IMAGE=localhost/x:1 sh scripts/navigator.sh test tests/check/test.yml >/dev/null 2>&1 || rc=$?
   if [ "$rc" -eq 7 ]; then echo "ok   navigator.sh returns the status of the navigator through the filter"
   else echo "FAIL navigator.sh returned $rc for a navigator that failed with 7"; FAILED=$((FAILED + 1)); fi
+  # and make run fails with it (MD3 survived: no case had a navigator that failed under make run)
+  CASES=$((CASES + 1)); rc=0
+  out=$(shellenv NAVIGATOR="$E/navfail" make -s --no-print-directory run PLAYBOOK=gitops ENV="$D/env.yml" STEP=render 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qE 'Error 7$'; then echo "ok   make run fails with the status of the navigator through the filter"
+  else echo "FAIL make run returned $rc for a navigator that failed with 7: $(printf '%s' "$out" | tail -2)"; FAILED=$((FAILED + 1)); fi
   # the images come from the environment: never pasted into a recipe line, and judged by navigator.sh (lsn-security, round 10, L-i)
   for target in test-check ee-check ee-aws-profile; do
     CASES=$((CASES + 1))

@@ -141,11 +141,14 @@ own_walk() {
 # type), and its output, stdout and stderr together, through a filter that keeps printable characters, line breaks and tabs: what a container prints
 # cannot move the cursor, write the clipboard (OSC 52), make links or make the terminal answer (lsn-security, round 10, L-d). Returns the status of the
 # command, kept in a file of the caller (sh has no pipefail). Bytes of 0x80 and above stay (UTF-8): a terminal in UTF-8 mode does not read them as controls.
+# Its variables have names of their own (rf_*): a caller that keeps a status in rc gets it from the return value only (MD3 survived through a shared rc).
+# The status is taken with || so that set -e (make-run.sh calls it as a plain command) does not end the left side of the pipe before it writes the
+# status: without it make run lost the status of a navigator that failed and returned 1, with an error about the missing status file.
 run_filtered() {
-  st=$1; shift
-  rm -f -- "$st"
-  { "$@" </dev/null 2>&1; echo "$?" > "$st"; } | LC_ALL=C tr -d '\000-\010\013-\037\177'
-  rc=; read -r rc < "$st" 2>/dev/null || rc=
-  case $rc in ''|*[!0-9]*) rc=1 ;; esac
-  return "$rc"
+  rf_st=$1; shift
+  rm -f -- "$rf_st"
+  { rf_rc=0; "$@" </dev/null 2>&1 || rf_rc=$?; echo "$rf_rc" > "$rf_st"; } | LC_ALL=C tr -d '\000-\010\013-\037\177'
+  rf_status=; { read -r rf_status < "$rf_st"; } 2>/dev/null || rf_status=
+  case $rf_status in ''|*[!0-9]*) rf_status=1 ;; esac
+  return "$rf_status"
 }

@@ -6,6 +6,12 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 11, the mutants of the make group (on 3f6c4b9): **`make run` kept the status of a navigator that failed**, as it says, only for a
+  success. Under `set -e` the left side of the pipe of `run_filtered` ended at the failed command before it wrote the status, so `make run`
+  returned 1 with an error about the missing status file (still a failure, never a success). The status is now taken with `||`, and the
+  variables of `run_filtered` have names of their own (`navigator.sh` got its status through a shared `rc`: MD3 survived). New case: `make run`
+  fails with the status of a navigator that failed with 7; mutants MD3b and MD3c. `test-make` bounds each run of the real navigator (180 s):
+  MY1 and MW2 made it hang, and the harness could only say UNKNOWN.
 - Round 11 of the lsn-security review (S1, N1, N2, and the uid map). **The engine is asked, not only the caller**: `make run`, `make test-*` and
   `ee-check` run only when `podman info`, under the same empty environment plus list that the navigator gives podman, says exactly `true` for
   rootless (an error, no answer or another word is a no). **Root is refused by mapping your uid**, whatever it is, through `/proc/self/uid_map`: a
