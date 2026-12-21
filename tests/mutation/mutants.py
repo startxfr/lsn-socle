@@ -212,6 +212,8 @@ MUTANTS = [
  ('MM9 GIT_* reach the check of the work tree', M, '  env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$2"', '  sh roles/tofu/files/refuse-git-path.sh "$2"', 1, 'runpath'),
  ('MB4w the refusal does not name the variable of the environment of make', M, '${GATE_WHY:+: $GATE_WHY}', '', 1, 'make'),
  ('MA20 a walk that does not end at the home is accepted', M, '  [ "$q" = "$HOME_REAL" ] || fail "$1 is not under your home ($HOME_REAL)"\n', '', 1, 'make'),
+ ('MW1 the navigator runs in another mode than stdout', 'ansible-navigator.yml', '  mode: stdout\n', '  mode: interactive\n', 1, 'make'),
+ ('MW2 the navigator writes playbook artifacts', 'ansible-navigator.yml', '  playbook-artifact:\n    enable: false\n', '  playbook-artifact:\n    enable: true\n', 1, 'make'),
  ('MQ1 navigator.sh runs from the tree', NS, 'cd "$RUN/cwd"\n', '', 1, 'make'),
  ('MQ2 navigator.sh mounts the tree read-write', NS, '--eev "$TREE:$TREE_IN:ro"', '--eev "$TREE:$TREE_IN:rw"', 1, 'make'),
  ('MQ3 navigator.sh gives the playbook by its host path', NS, 'set -- run "$TREE_IN/$1"', 'set -- run "$TREE/$1"', 1, 'make'),

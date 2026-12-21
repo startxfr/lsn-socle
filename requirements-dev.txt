@@ -1,3 +1,6 @@
 # Offline checks (make check, CI). ansible-core itself is chosen by the CI matrix.
 ansible-lint==26.11.1
 jmespath==1.0.1  # tests/teardown_check/test_queries.py
+# make test-make runs the real navigator with a stub podman (the engine argument vector); the versions of the host that runs make run
+ansible-navigator==26.11.1
+ansible-runner==2.4.3

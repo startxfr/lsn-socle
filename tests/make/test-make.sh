@@ -212,6 +212,15 @@ out=$(sh "$F" "$H" "$H/.local/share/lsn-socle" 2>&1) && rc=0 || rc=$?
 if [ "$rc" -eq 0 ] && [ "$out" = accepted ]; then echo "ok   dedicated(): its own place under the home is accepted"
 else echo "FAIL dedicated(): its own place was refused (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
 
+# The containment of the runs depends on two settings of ansible-navigator.yml (lsn-security, round 10, C1): mode stdout, and no playbook artifact.
+# Read as YAML; a missing python3 or PyYAML is a failure, not a skip.
+CASES=$((CASES + 1))
+if python3 -I -c 'import sys, yaml
+n = yaml.safe_load(open("ansible-navigator.yml"))["ansible-navigator"]
+sys.exit(0 if n.get("mode") == "stdout" and (n.get("playbook-artifact") or {}).get("enable") is False else 1)' 2>/dev/null; then
+  echo "ok   ansible-navigator.yml sets mode stdout and no playbook artifact"
+else echo "FAIL ansible-navigator.yml does not set mode stdout and playbook-artifact.enable false (or python3 with PyYAML is missing)"; FAILED=$((FAILED + 1)); fi
+
 # The engine argument vector (round 10, sixth pass, H1, M2): the real navigator, with a stub podman that records what it is given. make run mounts the five
 # dedicated places (the ones that exist), the file of extra variables read-only and an empty directory of the run; test-* the tree read-only at
 # /lsn-socle-tree; ee-aws-profile the fake AWS directory; each one also the runner's own directory (/tmp/ansible-navigator_*) and nothing else: not the
@@ -315,9 +324,9 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   if [ -z "$(find "$H/.local/state/lsn-socle" -mindepth 1 -maxdepth 1 -name 'run.*' -o -mindepth 1 -maxdepth 1 -name 'nav.*')" ]; then echo "ok   no directory of a run is left"
   else echo "FAIL a directory of a run is left in the state directory"; FAILED=$((FAILED + 1)); fi
   rm -rf "$H/.ssh"
-elif [ -n "${CI:-}" ] && [ -n "$NAV_REAL" ]; then
+elif [ -n "${CI:-}" ]; then  # CI installs the navigator (requirements-dev.txt): there the check must run (lsn-security, round 10, C2)
   CASES=$((CASES + 1)); FAILED=$((FAILED + 1))
-  echo "FAIL the engine argument vector was not checked in CI: python3 with PyYAML, or /proc, is missing"
+  echo "FAIL the engine argument vector was not checked in CI: ansible-navigator, python3 with PyYAML, or /proc is missing"
 else
   echo "skip the engine argument vector: no ansible-navigator, python3 with PyYAML of the system, or /proc here"
 fi

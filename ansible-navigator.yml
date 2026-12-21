@@ -3,6 +3,8 @@
 # environment, through `make run` (or `make test-*`), which adds the host mounts at the same
 # absolute paths, the host HOME and the log file outside the repository.
 ansible-navigator:
+  # mode stdout and playbook-artifact.enable false (below): the containment of the runs depends on these two settings, not only ADR-0004
+  # (lsn-security, round 10, C1). make test-make fails if either one changes.
   mode: stdout
   execution-environment:
     enabled: true
@@ -20,7 +22,7 @@ ansible-navigator:
         - AWS_PROFILE
         - AWS_REGION
         - AWS_DEFAULT_REGION
-  # Playbook artifacts hold task results: never written (ADR-0004).
+  # Playbook artifacts hold task results: never written (ADR-0004); the containment of the runs depends on it too (see mode above).
   playbook-artifact:
     enable: false
   logging:
