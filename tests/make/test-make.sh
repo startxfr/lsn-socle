@@ -132,6 +132,11 @@ printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/nav-argv"\n' "$D" > "$D/nav.sh"
 chmod 755 "$D/nav.sh"
 # the stub is also the first ansible-navigator on PATH: a run that would drop NAVIGATOR still never reaches a real navigator
 mkdir -m 700 "$D/bin"; cp "$D/nav.sh" "$D/bin/ansible-navigator"
+# and a podman that answers whether it runs rootless (lsn-security, round 11, S1): the word in podman-says (true when there is none; fail exits 1, none
+# prints nothing), and false whenever a variable of the caller reaches it (the engine is asked under env -i)
+# shellcheck disable=SC2016  # the body of the stub, expanded when it runs
+printf '#!/bin/sh\ncase $1 in info) [ -z "${PLANTED:-}" ] || { echo false; exit 0; }; a=true; [ ! -f "%s/podman-says" ] || read -r a < "%s/podman-says"; case $a in fail) exit 1 ;; none) exit 0 ;; esac; echo "$a" ;; esac\nexit 0\n' "$D" "$D" > "$D/bin/podman"
+chmod 755 "$D/bin/podman"
 run() {  # run <environment assignments...> -- <make arguments...>
   rm -f "$D/nav-argv"
   set -- "$@"
@@ -205,6 +210,19 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   CASES=$((CASES + 1))
   if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "do not run as root"; then echo "ok   make run: refuses to run as root"
   else echo "FAIL make run: ran as root:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  # the engine itself must say that it runs rootless, exactly true (lsn-security, round 11, S1): false, nothing, an error are a no
+  for says in false none fail True; do
+    echo "$says" > "$D/podman-says"; rm -f "$D/nav-argv"; out=$(run --)
+    CASES=$((CASES + 1))
+    if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "does not say that it runs rootless"; then echo "ok   make run: refuses an engine that answers $says"
+    else echo "FAIL make run: an engine that answers $says was not refused:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  done
+  rm -f "$D/podman-says"
+  # it is asked under an empty environment: a variable of the caller does not reach it
+  rm -f "$D/nav-argv"; out=$(run PLANTED=1 --)
+  CASES=$((CASES + 1))
+  if [ -f "$D/nav-argv" ]; then echo "ok   make run: the engine is asked under an empty environment"
+  else echo "FAIL make run: a variable of the caller reached the engine:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
   printf 'run: override RUN_EE_IMAGE := attacker.example.invalid/ee:1\nrun: override RUN_EE_IMAGE_OVERRIDE := yes\n' > "$D/planted.mk"
   # attack <label> <environment assignment> -- <make arguments...>: the attacker image never reaches the navigator, and the run was refused by the gate
   # (its message) or ran the pinned image: not a run that failed for another reason (round 10, nit of C)
@@ -252,6 +270,39 @@ elif [ -n "${CI:-}" ]; then
 else
   echo "skip make run end to end: python3 with PyYAML of the system, or /proc, is missing here"
 fi
+
+# uid_rules maps the current uid, whatever it is, through the uid map (lsn-security, round 11, LOW on f078741): the function of scripts/run-rules.sh,
+# with a map written for the test in place of /proc/self/uid_map and a stub id. The maps are those of this host, of a rootless container, and of a
+# namespace that root made; the live ones are seen by the make run and navigator.sh cases.
+F=$D/uidrules.sh
+{ echo 'fail() { echo "$*" >&2; exit 2; }'
+  # shellcheck disable=SC2016  # written into the extracted script, expanded there
+  echo 'id() { echo "$U"; }'
+  sed -n '/^uid_rules() {$/,/^}$/p' scripts/run-rules.sh | sed "s|/proc/self/uid_map|$D/uid_map|"
+  # shellcheck disable=SC2016  # written into the extracted script, expanded there
+  echo 'uid_rules; echo "accepted $host"'; } > "$F"
+# uid_case <label> <uid> <map, printf format; - for no map at all> <the line the run must print>
+uid_case() {
+  rm -f "$D/uid_map"
+  # shellcheck disable=SC2059  # the map is a format of the test
+  [ "$3" = - ] || printf "$3" > "$D/uid_map"
+  CASES=$((CASES + 1))
+  out=$(U=$2 sh "$F" 2>&1) || true
+  if printf '%s\n' "$out" | grep -qxF -- "$4"; then echo "ok   uid_rules: $1"
+  else echo "FAIL uid_rules: $1: '$4' expected, got: $out"; FAILED=$((FAILED + 1)); fi
+}
+ROOT_NO="do not run as root: run it as your own user, with rootless podman"
+uid_case "a user of this host passes" 1000 '         0          0 4294967295\n' "accepted 1000"
+uid_case "root of this host is refused" 0 '         0          0 4294967295\n' "$ROOT_NO"
+uid_case "the root of a rootless container is the user" 0 '0 1000 1\n1 100000 65536\n' "accepted 1000"
+uid_case "a uid of the second line maps with its offset" 1 '0 1000 1\n1 100000 65536\n' "accepted 100000"
+uid_case "a uid inside a range maps with its offset" 7 '5 0 10\n' "accepted 2"
+uid_case "a uid outside every range is refused" 70000 '0 1000 1\n1 100000 65536\n' "the user id 70000 is not in $D/uid_map: run it as your own user, with rootless podman"
+uid_case "a namespace that root made with 1000 0 1 is refused" 1000 '1000 0 1\n' "$ROOT_NO"
+uid_case "an empty map is refused" 1000 '' "the user id 1000 is not in $D/uid_map: run it as your own user, with rootless podman"
+uid_case "a line that is not three numbers is refused" 0 '0 x 1\n' "the user id 0 is not in $D/uid_map: run it as your own user, with rootless podman"
+uid_case "an id that is not a number is refused" abc '0 0 4294967295\n' "the user id cannot be read"
+uid_case "a map that cannot be read is refused" 1000 - "the user id 1000 is not in $D/uid_map: run it as your own user, with rootless podman"
 
 # The walk of dedicated() fails closed (lsn-main on be1d6c4): with the exact check taken out, a path outside the home whose parents do not exist (so no
 # parent is judged on the way) is refused by the check after the walk. No make path reaches it while the exact check holds: the function is called directly.
@@ -368,7 +419,7 @@ if [ -n "$NAV_REAL" ] && command -v python3 >/dev/null 2>&1 && python3 -I -c 'im
   # shellcheck disable=SC2016  # the body of the stub, expanded when it runs
   printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/navargv"\nexec env PYTHONUSERBASE="%s/.local" "%s" "$@"\n' "$E" "$HOME" "$NAV_REAL" > "$E/nav"
   # shellcheck disable=SC2016  # the body of the stub, expanded when it runs
-  printf '#!/bin/sh\ncase $1 in run) printf "%%s\\n" "$@" > "%s/run"; prev=; for a in "$@"; do [ "$prev" = --env-file ] && cp "$a" "%s/env"; prev=$a; done; wc -c > "%s/stdin"; printf "\\033]52;c;eA==\\007planted-osc\\n" ;; esac\nexit 0\n' "$E" "$E" "$E" > "$E/bin/podman"
+  printf '#!/bin/sh\ncase $1 in run) printf "%%s\\n" "$@" > "%s/run"; prev=; for a in "$@"; do [ "$prev" = --env-file ] && cp "$a" "%s/env"; prev=$a; done; wc -c > "%s/stdin"; printf "\\033]52;c;eA==\\007planted-osc\\n" ;; info) a=true; [ ! -f "%s/podman-says" ] || read -r a < "%s/podman-says"; echo "$a" ;; esac\nexit 0\n' "$E" "$E" "$E" "$E" "$E" > "$E/bin/podman"
   chmod 755 "$E/nav" "$E/bin/podman"
   # what a person's shell may hold: an agent socket, a .ssh of the home, a variable of theirs
   mkdir -m 700 "$H/.ssh" "$E/agent"; : > "$E/agent/sock"
@@ -388,6 +439,8 @@ $allowed
 EOF
       [ -n "$ok" ] || printf '%s\n' "$v"
     done)
+    # the other spellings of a mount are refused outright: only the token after -v is matched above (lsn-security, round 11, N2)
+    bad=$bad$(grep -xE -e '--volume(=.*)?' -e '--mount(=.*)?' -e '-v=.*' "$E/run")
     names=$(sed -n 's/=.*//p' "$E/env" 2>/dev/null | grep -vxE 'ANSIBLE_UNSAFE_WRITES|AWX_ISOLATED_DATA_DIR|ANSIBLE_CACHE_PLUGIN_CONNECTION|ANSIBLE_NAVIGATOR_CONFIG|ANSIBLE_CALLBACK_PLUGINS|ANSIBLE_STDOUT_CALLBACK|ANSIBLE_RETRY_FILES_ENABLED|ANSIBLE_HOST_KEY_CHECKING|ANSIBLE_CACHE_PLUGIN|AWS_CONFIG_FILE|AWS_SHARED_CREDENTIALS_FILE|LSN_SOCLE_HOME|LSN_SOCLE_OUTPUT_ROOT|AWS_PROFILE|AWS_REGION|AWS_DEFAULT_REGION')
     if [ -n "$bad" ] || [ -n "$names" ] || grep -qF -e .ssh -e "$E/agent" -e SSH_AUTH_SOCK -e LSN_SOCLE_TEST_SECRET "$E/run" "$E/env"; then
       echo "FAIL $label: a mount or a variable that is not allowed:"; printf '%s\n' "$bad" "$names" | sed 's/^/    /'; FAILED=$((FAILED + 1))
@@ -406,6 +459,16 @@ EOF
     case $side:$out in
       present:"ok   probe"|absent:"FAIL probe"*|other:"FAIL probe"*) echo "ok   the mount of /etc/ssh/ by the runner: $side" ;;
       *) echo "FAIL the mount of /etc/ssh/ by the runner: $side gave: $out"; FAILED=$((FAILED + 1)) ;;
+    esac
+  done
+  # a mount spelled --volume, --volume=, --mount or -v= is refused even when its path would be allowed (N2)
+  for tok in '--volume /etc/ssh/:/etc/ssh/' '--volume=/etc/ssh/:/etc/ssh/' '--mount type=bind,src=/etc/ssh/,dst=/etc/ssh/' '-v=/etc/ssh/:/etc/ssh/'; do
+    # shellcheck disable=SC2086  # the token and its value, split on purpose
+    printf '%s\n' run $tok > "$E/run"
+    CASES=$((CASES + 1))
+    out=$(KNOWN_HOSTS=$E/kh; engine_ok probe "/etc/ssh/*")
+    case $out in "FAIL probe"*) echo "ok   the engine check refuses the mount spelled $tok" ;;
+      *) echo "FAIL the engine check took the mount spelled $tok: $out"; FAILED=$((FAILED + 1)) ;;
     esac
   done
   rm -f "$E/run" "$E/env"
@@ -552,6 +615,10 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   done
   nav_refused "a navigator in a directory of lsn-socle" "NAVIGATOR is $H/.cache/lsn-socle/nav, in a directory of lsn-socle" "$E/t2" NAVIGATOR="$H/.cache/lsn-socle/nav"
   nav_refused "a run as root" "do not run as root" "$E/t2" PATH="$E/rootbin:$E/bin:/usr/bin:/bin"
+  # the engine must say that it runs rootless (lsn-security, round 11, S1)
+  echo false > "$E/podman-says"
+  nav_refused "an engine that does not run rootless" "does not say that it runs rootless" "$E/t2"
+  rm -f "$E/podman-says"
   CASES=$((CASES + 1))
   if [ ! -e "$E/t2/home/.local" ]; then echo "ok   navigator.sh makes nothing under a home that it refuses"
   else echo "FAIL navigator.sh made the state directory under a home inside the tree"; FAILED=$((FAILED + 1)); fi

@@ -1353,7 +1353,7 @@
       called: false
       msg: "PATH is empty or longer than 4000 characters"
     - name: "a PATH of almost 4000 characters is judged at once and kept clean"
-      argv_env: ["PATH=/usr/local/bin:/usr/bin:/bin:{{ '/a:' * 1300 }}"]
+      argv_env: ["PATH={{ test_out }}/mk/bin:/usr/local/bin:/usr/bin:/bin:{{ '/a:' * 1250 }}"]
       rc: 0
       called: true
       path_clean: true

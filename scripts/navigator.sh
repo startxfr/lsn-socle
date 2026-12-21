@@ -36,16 +36,6 @@ done
 IFS=$old_ifs; set +f
 [ -n "$CLEAN_PATH" ] || fail "PATH holds no absolute directory"
 PATH=$CLEAN_PATH; export PATH
-# Never as root: the runner mounts some paths of the host read-write (the directory of the SSH known hosts of the host, when it exists), which only
-# rootless podman keeps out of reach of the container (lsn-security, round 10: found by the engine argument vector test in CI). An id that cannot be read
-# is a no. Uid 0 passes only as the root of a user namespace whose 0 is another user of the host (a rootless container, where the tests run): the first
-# line of /proc/self/uid_map gives the host uid of 0; real root (0 0 ...), or a map that cannot be read, is refused.
-uid=$(id -u) || fail "the user id cannot be read"
-case $uid in ''|*[!0-9]*) fail "the user id cannot be read" ;; esac
-if [ "$uid" = 0 ]; then
-  host0=$(awk '$1 == 0 { print $2; exit }' /proc/self/uid_map 2>/dev/null) || host0=
-  case $host0 in ''|*[!0-9]*|0) fail "do not run as root: run it as your own user, with rootless podman" ;; esac
-fi
 TREE=$(pwd -P)
 # the tree and the home go into --eev and --lf: a ':' or a ',' would add a mount or an option (round 10, sixth pass, lsn-main N1; make-run.sh, A-F5)
 case $TREE in /*) ;; *) fail "the working tree does not resolve to an absolute path" ;; esac
@@ -57,6 +47,7 @@ TREE_IN=/lsn-socle-tree
 # HOME, the variables of the terminal and PATH: the rules of make run, from the same file (lsn-security, round 10, L-a to L-c)
 [ -f ./scripts/run-rules.sh ] || fail "run it from the root of the repository"
 . ./scripts/run-rules.sh
+uid_rules  # never as root (scripts/run-rules.sh)
 home_rules
 locale_rules
 path_rules
@@ -120,6 +111,9 @@ set -- "PATH=$PATH" "XDG_CONFIG_HOME=$HOME_REAL/.config" "XDG_DATA_HOME=$HOME_RE
 RUNTIME_DIR=/run/user/$(id -u)
 if [ -d "$RUNTIME_DIR" ]; then set -- "XDG_RUNTIME_DIR=$RUNTIME_DIR" "$@"; fi
 if [ -S "$RUNTIME_DIR/bus" ]; then set -- "DBUS_SESSION_BUS_ADDRESS=unix:path=$RUNTIME_DIR/bus" "$@"; fi
+# the engine, for the navigator or for versions, runs rootless (S1): found on the PATH it gets and judged (B-1)
+resolve_program podman podman "$TREE"
+engine_rules "$PROGRAM" "$RUN/home" "$HOME_REAL"
 cd "$RUN/cwd"
 rc=0
 run_filtered "$RUN/status" env -i "HOME=$RUN/home" "ANSIBLE_NAVIGATOR_CONFIG=$TREE/ansible-navigator.yml" "$@" || rc=$?

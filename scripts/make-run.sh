@@ -13,19 +13,10 @@ set -eu
 umask 077  # what this script creates is private (round 10, B-5: under umask 002 the output root was made 0775, then refused for good)
 
 fail() { echo "make run: $*" >&2; exit 2; }
-# Never as root: the runner mounts some paths of the host read-write (the directory of the SSH known hosts of the host, when it exists), which only
-# rootless podman keeps out of reach of the container (lsn-security, round 10: found by the engine argument vector test in CI). An id that cannot be read
-# is a no. Uid 0 passes only as the root of a user namespace whose 0 is another user of the host (a rootless container, where the tests run): the first
-# line of /proc/self/uid_map gives the host uid of 0; real root (0 0 ...), or a map that cannot be read, is refused.
-uid=$(id -u) || fail "the user id cannot be read"
-case $uid in ''|*[!0-9]*) fail "the user id cannot be read" ;; esac
-if [ "$uid" = 0 ]; then
-  host0=$(awk '$1 == 0 { print $2; exit }' /proc/self/uid_map 2>/dev/null) || host0=
-  case $host0 in ''|*[!0-9]*|0) fail "do not run as root: run it as your own user, with rootless podman" ;; esac
-fi
 # the rules shared with scripts/navigator.sh: HOME, the variables of the terminal, PATH (lsn-security, round 10, L-a to L-c)
 [ -f ./scripts/run-rules.sh ] || fail "run it from the root of the repository"
 . ./scripts/run-rules.sh
+uid_rules  # never as root (scripts/run-rules.sh): the first check, before anything is read or made
 # valid <name> <extended regular expression>: the value of the variable <name> must match it entirely.
 valid() {
   eval "v=\${$1-}"
@@ -362,6 +353,9 @@ for flag in $FLAGS; do set -- "$@" "$flag"; done
 # never taken from the caller (round 8, SF-1 and SF-2: a planted XDG_CONFIG_HOME holds a containers.conf that adds volumes and variables or names another engine).
 # The ~/.config/containers/containers.conf of the person is still read by podman: it is theirs (residual, docs/environment-file.md).
 mkdir -m 700 "$RUN_DIR/home" "$RUN_DIR/cwd"
+# the engine that the navigator starts (container-engine: podman, in ansible-navigator.yml), found on the PATH it gets and judged (B-1), runs rootless (S1)
+resolve_program podman podman "$TREE_REAL"
+engine_rules "$PROGRAM" "$RUN_DIR/home" "$HOME"
 for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION; do
   eval "value=\${$name:-}"
   if [ -n "$value" ]; then set -- "$name=$value" "$@"; fi

@@ -84,6 +84,36 @@ resolve_program() {
   program_rules "$1" "$PROGRAM"
 }
 
+# uid_rules: never as root. The runner mounts some paths of the host read-write (/etc/ssh/ when the host has its SSH known hosts), which only rootless
+# podman keeps out of reach of the container (lsn-security, round 10: found by the engine argument vector test in CI). The current uid, whatever it is, is
+# mapped through /proc/self/uid_map (the line where start <= uid < start + count gives host start + uid - start): a host uid of 0 is refused, and so is
+# an id or a map that cannot be read, or a uid outside the map (lsn-security, round 11, LOW on f078741: only uid 0 was looked up, so a namespace that root
+# made with the line 1000 0 1 passed). The root of a rootless container (0 1000 1), where the tests run, maps to the user and passes. engine_rules then
+# asks the engine itself.
+uid_rules() {
+  uid=$(id -u) || fail "the user id cannot be read"
+  case $uid in ''|*[!0-9]*) fail "the user id cannot be read" ;; esac
+  host=$(awk -v u="$uid" 'NF == 3 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $1 + 0 <= u + 0 && u + 0 < $1 + $3 \
+    { printf "%.0f\n", $2 + u - $1; exit }' /proc/self/uid_map 2>/dev/null) || host=
+  case $host in
+    ''|*[!0-9]*) fail "the user id $uid is not in /proc/self/uid_map: run it as your own user, with rootless podman" ;;
+    0) fail "do not run as root: run it as your own user, with rootless podman" ;;
+  esac
+}
+
+# engine_rules <podman> <HOME of the run> <home>: the engine itself runs rootless (lsn-security, round 11, S1: the effect, not the uid of the caller). It is
+# asked under an empty environment plus the list that the navigator and podman get (PATH, the XDG directories derived from the checked home, the runtime
+# directory and the bus of the user); an error, an empty answer or anything but exactly true is a no.
+engine_rules() {
+  eng=$1
+  set -- "HOME=$2" "PATH=$PATH" "XDG_CONFIG_HOME=$3/.config" "XDG_DATA_HOME=$3/.local/share"
+  rt=/run/user/$(id -u)
+  if [ -d "$rt" ]; then set -- "$@" "XDG_RUNTIME_DIR=$rt"; fi
+  if [ -S "$rt/bus" ]; then set -- "$@" "DBUS_SESSION_BUS_ADDRESS=unix:path=$rt/bus"; fi
+  ans=$(env -i "$@" "$eng" info --format '{{.Host.Security.Rootless}}' </dev/null 2>/dev/null) || ans=
+  [ "$ans" = true ] || fail "podman ($eng) does not say that it runs rootless: run it as your own user, with rootless podman"
+}
+
 # own_dir <label> <path>: a directory, not a link, yours, and not writable by the group or by everyone
 # (fails closed: a stat that fails is a no)
 own_dir() {

@@ -118,6 +118,23 @@
         dest: "{{ test_out }}/mk/bin/aws"
         mode: "0755"
 
+- name: "A podman that says it runs rootless, first on PATH: make run asks the engine before the run (lsn-security, round 11, S1): {{ test_case.name }}"
+  block:
+    - name: "Its directory: {{ test_case.name }}"
+      ansible.builtin.file:
+        path: "{{ test_out }}/mk/bin"
+        state: directory
+        mode: "0700"
+
+    - name: "The stub: {{ test_case.name }}"
+      ansible.builtin.copy:
+        content: |
+          #!/bin/sh
+          case $1 in info) echo true ;; esac
+          exit 0
+        dest: "{{ test_out }}/mk/bin/podman"
+        mode: "0755"
+
 - name: "Stub programs that the case puts first on PATH (round 10, sixth pass: a find that does not end): {{ test_case.name }}"
   when: test_case.stubs is defined
   block:
@@ -247,7 +264,8 @@
   ansible.builtin.command:
     # HOME through env, never in the environment of the module: Ansible starts the module itself in Python, which would read the user site of that HOME
     argv: >-
-      {{ ['env', 'HOME=' ~ (test_case.env | default({})).get('HOME', test_out ~ '/mk/home')] + test_case.argv_env | default([])
+      {{ ['env', 'HOME=' ~ (test_case.env | default({})).get('HOME', test_out ~ '/mk/home'),
+          'PATH=' ~ test_out ~ '/mk/bin:' ~ (test_case.env | default({})).get('PATH', lookup('ansible.builtin.env', 'PATH'))] + test_case.argv_env | default([])
          + (['sh', '-c', 'umask 002; exec sh scripts/make-run.sh'] if test_case.umask002 | default(false) else ['sh', 'scripts/make-run.sh']) }}
     chdir: "{{ (test_out ~ '/mk/' ~ test_case.tree_at | default('tree')) if test_case.tree is defined else (playbook_dir ~ '/../..') }}"
   environment: "{{ test_mk_env | combine(test_case.env | default({}) | dict2items | rejectattr('key', 'eq', 'HOME') | items2dict) }}"

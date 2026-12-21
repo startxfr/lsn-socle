@@ -6,6 +6,12 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 11 of the lsn-security review (S1, N1, N2, and the uid map). **The engine is asked, not only the caller**: `make run`, `make test-*` and
+  `ee-check` run only when `podman info`, under the same empty environment plus list that the navigator gives podman, says exactly `true` for
+  rootless (an error, no answer or another word is a no). **Root is refused by mapping your uid**, whatever it is, through `/proc/self/uid_map`: a
+  host uid of 0, a uid outside the map or a map that cannot be read is a no; the root of a rootless container, where the tests run, maps to you
+  and passes. Both rules are in `scripts/run-rules.sh`. The residual of the runner mount names the whole `/etc/ssh/` directory. The engine check of
+  `make test-make` refuses the mounts spelled `--volume`, `--mount` or `-v=`. Mutants MU1 to MU9, MS1 to MS5.
 - Round 10 of the lsn-security review, the low items and the review of reviewer B (on 5cabf67: L-a to L-j, B-1 to B-9). **One file of rules,
   `scripts/run-rules.sh`,** sourced by `make-run.sh`, `navigator.sh` and `ee/pin.sh`: HOME (yours, not a link, only you can write it, a plain real path,
   not inside a directory of lsn-socle), the variables of the terminal, PATH (no entry is, or resolves into, a directory of lsn-socle), and the programs
