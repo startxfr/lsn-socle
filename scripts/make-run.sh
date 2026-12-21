@@ -165,7 +165,8 @@ dedicated() {
   esac
   [ "$2" = "$want" ] || fail "$1 must be its dedicated directory $want (the run mounts no other directory of yours)"
   q=$(dirname "$2")
-  while [ "$q" != "$HOME_REAL" ]; do
+  # the walk also stops at / (a path outside the home, which the line above refuses, would loop there forever: dirname / is /)
+  while [ "$q" != "$HOME_REAL" ] && [ "$q" != / ]; do
     if [ -d "$q" ]; then own_dir "$1" "$q"; fi
     q=$(dirname "$q")
   done
@@ -248,7 +249,7 @@ STATE_DIR=$HOME_REAL/.local/state/lsn-socle
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
 q=$STATE_DIR
-while [ "$q" != "$HOME_REAL" ]; do own_dir "the state directory" "$q"; q=$(dirname "$q"); done
+while [ "$q" != "$HOME_REAL" ] && [ "$q" != / ]; do own_dir "the state directory" "$q"; q=$(dirname "$q"); done
 RUN_DIR=$(mktemp -d "$STATE_DIR/run.XXXXXXXXXX")
 # removed only when it is what mktemp made under the state directory (never an empty or another path)
 trap 'case $RUN_DIR in "$STATE_DIR"/run.?*) rm -rf -- "$RUN_DIR" ;; esac' EXIT

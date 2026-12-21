@@ -200,7 +200,7 @@ MUTANTS = [
  ('MA11 the Git directory of a linked work tree is not seen', M, ' || [ -f "$1/commondir" ]; }', ' || false; }', 1, 'runpath'),
  ('MA12 a home inside a place of lsn-socle is accepted', M, '    fail "HOME is inside a directory of lsn-socle', '    true "HOME is inside a directory of lsn-socle', 1, 'runpath'),
  ('MA13 the parents of a place are not judged', M, '    if [ -d "$q" ]; then own_dir "$1" "$q"; fi', '    :', 1, 'runpath'),
- ('MA14 the state directory and its parents are not judged', M, 'while [ "$q" != "$HOME_REAL" ]; do own_dir "the state directory" "$q"; q=$(dirname "$q"); done', ':', 1, 'runpath'),
+ ('MA14 the state directory and its parents are not judged', M, 'while [ "$q" != "$HOME_REAL" ] && [ "$q" != / ]; do own_dir "the state directory" "$q"; q=$(dirname "$q"); done', ':', 1, 'runpath'),
  ('MA15 the log of the navigator may be a link', M, '[ ! -L "$LOG_DIR/ansible-navigator.log" ] || fail', 'true || fail', 1, 'runpath'),
  ('MA16 the navigator runs from the tree', M, 'cd "$RUN_DIR/cwd"\n"$@"', '"$@"', 1, 'runpath'),
  ('MA17 the directory of the run in the cache root', M, 'RUN_DIR=$(mktemp -d "$STATE_DIR/run.XXXXXXXXXX")', 'RUN_DIR=$(mktemp -d "$CACHE_ROOT/run.XXXXXXXXXX")', 1, 'runpath'),
