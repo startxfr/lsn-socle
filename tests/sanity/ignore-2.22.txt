@@ -1,0 +1,1 @@
+plugins/lookup/role_options.py validate-modules:missing-gplv3-license

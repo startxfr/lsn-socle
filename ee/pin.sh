@@ -78,6 +78,7 @@ if [ -z "$cosign" ]; then
   cache="$HOME/.local/share/lsn-socle-tools/bin"
   kept="$cache/cosign-$cosign_version"
   # the directory of the tools is yours alone, not a link (round 10, sixth pass, L1)
+  # shellcheck disable=SC2174  # only the tools directory itself must be 0700; it is checked (owner, not a link) right after
   mkdir -p -m 700 "$cache"
   { [ -d "$cache" ] && [ ! -L "$cache" ] && [ "$(stat -c %u "$cache")" = "$(id -u)" ]; } \
     || { echo "refused: $cache is not a directory of yours" >&2; exit 1; }

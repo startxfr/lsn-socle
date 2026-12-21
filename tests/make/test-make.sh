@@ -86,6 +86,7 @@ CASES=$((CASES + 1))
 if printf '%s\n' "$out" | grep -qF -e "$D/.local/share/lsn-socle/" -e "$D/.cache/lsn-socle/"; then echo "FAIL make changelog uses a directory that make run mounts"; FAILED=$((FAILED + 1))
 else echo "ok   make changelog uses no directory that make run mounts"; fi
 CASES=$((CASES + 1))
+# shellcheck disable=SC2016  # the text of pin.sh, with its $HOME, is searched literally
 if grep -qF 'cache="$HOME/.local/share/lsn-socle-tools/bin"' ee/pin.sh && ! grep -v '^ *#' ee/pin.sh | grep -qF -e '.cache/lsn-socle' -e '.local/share/lsn-socle/'; then
   echo "ok   ee/pin.sh keeps cosign in ~/.local/share/lsn-socle-tools"
 else echo "FAIL ee/pin.sh keeps cosign elsewhere than ~/.local/share/lsn-socle-tools"; FAILED=$((FAILED + 1)); fi
@@ -152,6 +153,12 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   CASES=$((CASES + 1))
   if [ -f "$D/nav-argv" ] && grep -qxF "$PINNED" "$D/nav-argv"; then echo "ok   make run: the pinned image by default"
   else echo "FAIL make run: the pinned image did not run:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  # never as root: make run refuses an id of 0 before anything (the runner mounts /etc/ssh/ read-write when the host has its known hosts)
+  mkdir -m 700 "$D/rootbin"; printf '#!/bin/sh\necho 0\n' > "$D/rootbin/id"; chmod 755 "$D/rootbin/id"
+  rm -f "$D/nav-argv"; out=$(run "PATH=$D/rootbin:$D/bin:$PATH" --)
+  CASES=$((CASES + 1))
+  if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "do not run as root"; then echo "ok   make run: refuses to run as root"
+  else echo "FAIL make run: ran as root:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
   printf 'run: override RUN_EE_IMAGE := attacker.example.invalid/ee:1\nrun: override RUN_EE_IMAGE_OVERRIDE := yes\n' > "$D/planted.mk"
   # attack <label> <environment assignment> -- <make arguments...>: the attacker image never reaches the navigator, and the run was refused by the gate
   # (its message) or ran the pinned image: not a run that failed for another reason (round 10, nit of C)
@@ -201,6 +208,7 @@ fi
 F=$D/dedicated.sh
 { echo 'fail() { echo "$*" >&2; exit 2; }'
   sed -n '/^own_dir() {$/,/^}$/p; /^dedicated() {$/,/^}$/p' scripts/make-run.sh | grep -vF 'must be its dedicated directory'
+  # shellcheck disable=SC2016  # written into the extracted script, expanded there
   echo 'HOME_REAL=$1; dedicated OUTPUT_ROOT "$2"; echo accepted'; } > "$F"
 CASES=$((CASES + 1))
 out=$(sh "$F" "$H" /lsn-socle-test-not-there/a/b 2>&1) && rc=0 || rc=$?
@@ -231,16 +239,22 @@ if [ -n "$NAV_REAL" ] && command -v python3 >/dev/null 2>&1 && python3 -I -c 'im
   E=$D/engine; mkdir -m 700 "$E" "$E/bin"
   # the navigator of this host, with its own user site (the run gives it a private HOME); and a podman that only records
   printf '#!/bin/sh\nexec env PYTHONUSERBASE="%s/.local" "%s" "$@"\n' "$HOME" "$NAV_REAL" > "$E/nav"
+  # shellcheck disable=SC2016  # the body of the stub podman, expanded when it runs
   printf '#!/bin/sh\ncase $1 in run) printf "%%s\\n" "$@" > "%s/run"; prev=; for a in "$@"; do [ "$prev" = --env-file ] && cp "$a" "%s/env"; prev=$a; done ;; esac\nexit 0\n' "$E" "$E" > "$E/bin/podman"
   chmod 755 "$E/nav" "$E/bin/podman"
   # what a person's shell may hold: an agent socket, a .ssh of the home, a variable of theirs
   mkdir -m 700 "$H/.ssh" "$E/agent"; : > "$E/agent/sock"
   # engine_ok <label> <allowed -v patterns, one per line>: every -v of the recorded run matches one; no .ssh, no agent, no other variable
+  # ansible-runner also mounts /etc/ssh/ at the same path when the host has /etc/ssh/ssh_known_hosts (CI ubuntu runners do): allowed then, and only then
+  KNOWN_HOSTS=/etc/ssh/ssh_known_hosts
   engine_ok() {
     label=$1; allowed=$2
+    if [ -e "$KNOWN_HOSTS" ]; then allowed="$allowed
+/etc/ssh/:/etc/ssh/"; fi
     CASES=$((CASES + 1))
     [ -f "$E/run" ] || { echo "FAIL $label: the engine was not run"; FAILED=$((FAILED + 1)); return; }
     bad=$(awk 'p { print } { p = ($0 == "-v") }' "$E/run" | while IFS= read -r v; do
+      # shellcheck disable=SC2254  # the allowed mounts are glob patterns, matched as globs on purpose
       ok=; while IFS= read -r pat; do [ -n "$pat" ] || continue; case $v in $pat) ok=1 ;; esac; done <<EOF
 $allowed
 EOF
@@ -252,6 +266,23 @@ EOF
     else echo "ok   $label"; fi
   }
   shellenv() { env -i PATH="$E/bin:$PATH" SHELL=/bin/sh HOME="$H" SSH_AUTH_SOCK="$E/agent/sock" LSN_SOCLE_TEST_SECRET=x NAVIGATOR="$E/nav" "$@"; }
+  # both sides of the /etc/ssh/ rule, on a recorded argument vector: accepted with a known hosts file, refused without it, and nothing else of /etc
+  printf '%s\n' run -v /etc/ssh/:/etc/ssh/ > "$E/run"; : > "$E/env"; : > "$E/kh"
+  for side in present absent other; do
+    CASES=$((CASES + 1))
+    case $side in
+      present) out=$(KNOWN_HOSTS=$E/kh; engine_ok probe "") ;;
+      absent) out=$(KNOWN_HOSTS=$E/no-kh; engine_ok probe "") ;;
+      other) printf '%s\n' run -v /etc/:/etc/ > "$E/run"; out=$(KNOWN_HOSTS=$E/kh; engine_ok probe "") ;;
+    esac
+    case $side:$out in
+      present:"ok   probe"|absent:"FAIL probe"*|other:"FAIL probe"*) echo "ok   the mount of /etc/ssh/ by the runner: $side" ;;
+      *) echo "FAIL the mount of /etc/ssh/ by the runner: $side gave: $out"; FAILED=$((FAILED + 1)) ;;
+    esac
+  done
+  rm -f "$E/run" "$E/env"
+  # never as root (the runner mounts /etc/ssh/ read-write): an id of 0 is refused by navigator.sh before anything
+  mkdir -m 700 "$E/rootbin"; printf '#!/bin/sh\necho 0\n' > "$E/rootbin/id"; chmod 755 "$E/rootbin/id"
   TREE=$(pwd -P)
   RUNTMP='/tmp/ansible-navigator_*/'
   rm -f "$E/run" "$E/env"
@@ -306,6 +337,7 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   nav_refused "a tree with a ',' in its path" "the working tree has a character that is not allowed" "$E/t,x"
   nav_refused "a home with a ',' in its path" "HOME has a character that is not allowed" "$E/t2" HOME="$E/h,x"
   nav_refused "a home inside the tree" "HOME is the working tree or inside it" "$E/t2" HOME="$E/t2/home"
+  nav_refused "a run as root" "do not run as root" "$E/t2" PATH="$E/rootbin:$E/bin:/usr/bin:/bin"
   CASES=$((CASES + 1))
   if [ ! -e "$E/t2/home/.local" ]; then echo "ok   navigator.sh makes nothing under a home that it refuses"
   else echo "FAIL navigator.sh made the state directory under a home inside the tree"; FAILED=$((FAILED + 1)); fi
@@ -315,6 +347,7 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   # no absolute directory: the tools of the check are not found either, so the refusal comes one line earlier; refused all the same
   nav_refused "a PATH without an absolute directory" "navigator.sh: PATH " "$E/t2" PATH="bin:."
   # the navigator gets the absolute entries only: a navigator that records its PATH
+  # shellcheck disable=SC2016  # the body of the stub navigator, expanded when it runs
   printf '#!/bin/sh\nprintf "%%s" "$PATH" > "%s/path"\n' "$E" > "$E/navp"; chmod 755 "$E/navp"
   CASES=$((CASES + 1)); rm -f "$E/path"
   (cd "$E/t2" && shellenv PATH="bin::$E/bin:.:/usr/bin:/bin" NAVIGATOR="$E/navp" /bin/sh "$TREE/scripts/navigator.sh" test localhost/x:1 tests/a.yml >/dev/null 2>&1) || true

@@ -31,6 +31,11 @@ done
 IFS=$old_ifs; set +f
 [ -n "$CLEAN_PATH" ] || fail "PATH holds no absolute directory"
 PATH=$CLEAN_PATH; export PATH
+# Never as root: the runner mounts some paths of the host read-write (the directory of the SSH known hosts of the host, when it exists), which only
+# rootless podman keeps out of reach of the container (lsn-security, round 10: found by the engine argument vector test in CI). An id that cannot be read
+# is a no.
+uid=$(id -u) || fail "the user id cannot be read"
+case $uid in ''|*[!0-9]*|0) fail "do not run as root: run it as your own user, with rootless podman" ;; esac
 TREE=$(pwd -P)
 # the tree and the home go into --eev and --lf: a ':' or a ',' would add a mount or an option (round 10, sixth pass, lsn-main N1; make-run.sh, A-F5)
 case $TREE in /*) ;; *) fail "the working tree does not resolve to an absolute path" ;; esac
@@ -57,6 +62,7 @@ chmod 700 "$STATE"
 q=$STATE
 while [ "$q" != "$HOME_REAL" ] && [ "$q" != / ]; do
   [ -d "$q" ] && [ ! -L "$q" ] || fail "$q is not a directory"
+  # shellcheck disable=SC2015  # fail exits: a stat that fails stops here, never runs on
   o=$(stat -c %u "$q") && m=$(stat -c %A "$q") || fail "$q cannot be read"
   [ "$o" = "$(id -u)" ] || fail "$q is not yours"
   case $m in d?????????) ;; *) fail "$q cannot be read" ;; esac

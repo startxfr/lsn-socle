@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Turn what a person gives to `make run` into the ONE file of extra variables that Ansible gets, after checking it.
 
 Why (lsn-security, rounds 4 to 6, MF2, MF7, MF8, MF12, MF14, S1): extra variables beat every fact a role sets, and Ansible renders their strings as templates
@@ -6,10 +5,12 @@ Why (lsn-security, rounds 4 to 6, MF2, MF7, MF8, MF12, MF14, S1): extra variable
 key=value parser read more than a checker does (tags such as !!omap, a #jinja2: header, \\x and octal escapes, `\\ ` in a key). So Ansible never sees the
 text of the person. It sees strict JSON written here, from data that this script parsed and judged:
 
-  environment file   yaml.safe_load without aliases, tags or implicit timestamps; keys socle_* only (not the ones set below); scalar types str, int, float, bool, null; no template
-                     syntax, no #jinja2, no control, format, private-use or unassigned character in any string or key, no key starting with __ansible; depth, size and number of nodes bounded.
-  STEP, SHA, KUBECONFIG_FILE, EXTRA   from the environment (make exports them as RUN_*, raw), never from a command line: STEP ^[a-z0-9-]{1,40}$, SHA empty or 64 hex digits,
-                     KUBECONFIG_FILE a plain path to an existing file (the real path is used); EXTRA only `--check`, `--diff` and `-e KEY=VALUE` with KEY socle_* or one of three confirmations, VALUE from a
+  environment file   yaml.safe_load without aliases, tags or implicit timestamps; keys socle_* only (not the ones set below); scalar types str, int,
+                     float, bool, null; no template syntax, no #jinja2, no control, format, private-use or unassigned character in any string or key, no
+                     key starting with __ansible; depth, size and number of nodes bounded.
+  STEP, SHA, KUBECONFIG_FILE, EXTRA   from the environment (make exports them as RUN_*, raw), never from a command line: STEP ^[a-z0-9-]{1,40}$, SHA
+                     empty or 64 hex digits, KUBECONFIG_FILE a plain path to an existing file (the real path is used); EXTRA only `--check`, `--diff`
+                     and `-e KEY=VALUE` with KEY socle_* or one of three confirmations, VALUE from a
                      strict character class, no repeated key.
 It prints the validated flags, one per line, and nothing else on stdout; messages go to stderr and never hold a value. Exit 0 accepted, 1 refused, 2 cannot run.
 
@@ -68,7 +69,9 @@ def line_of(node):
 
 
 def judge_node(node, yaml, state, depth=0):
-    """The YAML node tree, before any Python object is built: only plain tags, no alias, no anchor, no merge key, a bounded size. A message names a line, never a text."""
+    """The YAML node tree, before any Python object is built: only plain tags, no alias, no anchor, no merge key, a bounded size.
+
+    A message names a line, never a text."""
     state['nodes'] += 1
     if state['nodes'] > MAX_NODES:
         raise Refused(f'more than {MAX_NODES} nodes')
@@ -78,7 +81,7 @@ def judge_node(node, yaml, state, depth=0):
     if node.tag not in TAGS_OK:
         raise Refused(f'a YAML tag that is not a plain scalar, list or mapping, at {where}')
     if isinstance(node, yaml.MappingNode):
-        names = [key.value for key, _ in node.value if isinstance(key, yaml.ScalarNode)]
+        names = [key.value for key, _node in node.value if isinstance(key, yaml.ScalarNode)]
         if len(names) != len(set(names)):
             raise Refused(f'a key given twice, in the mapping at {where}')
         for key, value in node.value:
@@ -91,7 +94,8 @@ def judge_node(node, yaml, state, depth=0):
             if key.value.startswith('__ansible'):
                 raise Refused(f'a key that starts with __ansible (Ansible reads it as a marker), at {line_of(key)}')
             if depth == 0 and not SOCLE.fullmatch(key.value):
-                raise Refused(f'keys that are not socle_* (first at {line_of(key)}); the roles read nothing else from the file, per-run values go to STEP, SHA and EXTRA')
+                raise Refused(f'keys that are not socle_* (first at {line_of(key)}); '
+                              'the roles read nothing else from the file, per-run values go to STEP, SHA and EXTRA')
             if depth == 0 and key.value in SET_HERE:
                 raise Refused(f'a key that the checker sets itself (STEP, KUBECONFIG_FILE, SHA), at {line_of(key)}')
             judge_node(value, yaml, state, depth + 1)
@@ -200,7 +204,8 @@ def judge_extra(extra):
                 raise Refused('-e takes KEY=VALUE with one =')
             key, value = pair.split('=')
             if not (SOCLE.fullmatch(key) or key in CONFIRMATIONS) or key in SET_HERE:
-                raise Refused(f'-e takes socle_* or one of {", ".join(sorted(CONFIRMATIONS))}; socle_step, socle_kubeconfig and the plan hash have their own argument')
+                raise Refused(f'-e takes socle_* or one of {", ".join(sorted(CONFIRMATIONS))}; '
+                              'socle_step, socle_kubeconfig and the plan hash have their own argument')
             if not VALUE.fullmatch(value):
                 raise Refused(f'-e {key}: the value is empty or has a character outside [A-Za-z0-9._/:@,~-]')
             if key in pairs:
@@ -250,7 +255,8 @@ def run(out):
         if not os.path.isfile(kube):  # a missing path or a directory (~ is the whole home) would be mounted into the container as it is
             raise Refused('the kubeconfig is not a file')
         # The typed path was checked, the path that a link resolves to was not: its name is someone else's text (an extracted archive, a shared folder). It goes
-        # into the file of extra variables, which the roles render, and into a mount specification (lsn-security, round 8, MF-1). The same rule as the typed one,
+        # into the file of extra variables, which the roles render, and into a mount specification (lsn-security, round 8, MF-1).
+        # The same rule as the typed one,
         # which also bans `:`, `,` and a line break, and the same check of any character.
         if not PATH.fullmatch(kube) or kube == '/' or '..' in kube.split('/'):
             raise Refused('the kubeconfig resolves to a path with a character that is not allowed: [A-Za-z0-9._/~-] only')

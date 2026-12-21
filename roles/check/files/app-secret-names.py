@@ -1,13 +1,16 @@
-#!/usr/bin/env python3
-# Read-only check (pipe `oc get ... -o json` into it, never to a terminal: that JSON holds the values): no Argo CD Application may carry a secret-like value in its Helm parameters, values, valuesObject,
+# Read-only check (pipe `oc get ... -o json` into it, never to a terminal: that JSON holds the values): no Argo CD Application may carry a secret-like
+# value in its Helm parameters, values, valuesObject,
 # fileParameters, plugin env or jsonnet variables. Reads `oc get applications.argoproj.io -A -o json` on stdin.
 # v7. Prints NAMES ONLY (namespace/application: where path), never a value. Exit 0 clean, 1 finding, 2 cannot run (fail closed).
 # Run with python3 -I on a host; in an execution environment whose packages live in the user site, python -E -P.
-import json, re, sys
+import json
+import re
+import sys
 try:
     import yaml
 except Exception:
-    print("cannot run: PyYAML missing", file=sys.stderr); sys.exit(2)
+    print("cannot run: PyYAML missing", file=sys.stderr)
+    sys.exit(2)
 
 SECRETISH = re.compile(r'(pass(word|wd)?|pwd|(^|[^a-z])pw($|[^a-z])|token|secret|credentials?|creds?|api[-_]?key|private[-_]?key|access[-_]?key|'
                        r'secret[-_]?key|auth[-_]?key|bearer|client[-_]?secret|basic[-_]?auth|htpasswd)', re.I)
@@ -22,7 +25,9 @@ DATA_KEY = re.compile(r'^[-._a-zA-Z0-9]{1,253}$')   # a key of a Secret (AWS_SEC
 USERINFO = re.compile(r'://[^/@\s]*@')
 # The shape of a credential, wherever it sits (an AWS key id under storage.ident is not under a secret-like name): AWS key ids,
 # GitHub tokens, a PEM private key.
-KEY_SHAPE = re.compile(r'(^|[^A-Z0-9])(AKIA|ASIA|ABIA|ACCA|A3T[A-Z0-9])[A-Z0-9]{16}($|[^A-Z0-9])|-----BEGIN [A-Z ]*PRIVATE KEY|(^|[^A-Za-z0-9_])(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})')
+KEY_SHAPE = re.compile(r'(^|[^A-Z0-9])(AKIA|ASIA|ABIA|ACCA|A3T[A-Z0-9])[A-Z0-9]{16}($|[^A-Z0-9])|-----BEGIN [A-Z ]*PRIVATE KEY|'
+                       r'(^|[^A-Za-z0-9_])(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})')
+
 
 def looks_random(value):
     # A name is words joined by dashes or dots; a long run of hex, or letters and digits mixed with no separator, is a token.
@@ -30,9 +35,11 @@ def looks_random(value):
         return True
     return len(value) >= 16 and not re.search(r'[-._]', value) and re.search(r'[0-9]', value) and re.search(r'[A-Za-z]', value)
 
+
 def key_like(seg):
     # A map key or a parameter name can itself be a credential (users: {<key id>: ...}): never printed, and a finding.
     return bool(KEY_SHAPE.search(seg)) or bool(looks_random(seg))
+
 
 def shown(path):
     # The path is printed only up to the first secret-like segment, and a segment that is not a plain word is never printed:
@@ -45,6 +52,7 @@ def shown(path):
                 out.append('*')
             break
     return '.'.join(out)
+
 
 def name_only(path, value):
     last = path[-1]
@@ -63,10 +71,13 @@ def name_only(path, value):
         return bool(NAME_PARENT.search(parent))
     return bool(NAME_ONLY.match(last))
 
+
 MAX_NODES = 200000
+
 
 class TooLarge(Exception):
     pass
+
 
 def walk(obj, path, count=None):
     # Bounded: YAML aliases can make a small document a huge tree.
@@ -88,6 +99,7 @@ def walk(obj, path, count=None):
     else:
         yield path, obj
 
+
 def check_path(where, path, value, out):
     if any(key_like(seg) for seg in path):
         out.append('%s %s (a name with the shape of a key id, token or random secret)' % (where, shown(path) or '<value>'))
@@ -103,11 +115,13 @@ def check_path(where, path, value, out):
     if any(SECRETISH.search(p) for p in path) and not name_only(path, value):
         out.append('%s %s' % (where, shown(path)))
 
+
 def main():
     try:
         doc = json.load(sys.stdin)
     except Exception:
-        print("cannot run: input is not JSON", file=sys.stderr); return 2
+        print("cannot run: input is not JSON", file=sys.stderr)
+        return 2
     found = 0
     for app in doc.get('items', []):
         try:
@@ -119,42 +133,45 @@ def main():
             print('%s/%s: %s (checked by hand)' % (md.get('namespace', '?'), md.get('name', '?'), why))
     return 1 if found else 0
 
+
 def check_app(app):
     found = 0
-    if True:
-        md = app.get('metadata', {}); spec = app.get('spec', {})
-        sources = ([spec['source']] if spec.get('source') else []) + list(spec.get('sources') or [])
-        out = []
-        for src in sources:
-            if USERINFO.search(str(src.get('repoURL', ''))):
-                out.append('repoURL holds a user name or a password')
-            h = src.get('helm') or {}
-            for p in h.get('parameters') or []:
-                check_path('parameter', str(p.get('name', '')).split('.'), p.get('value'), out)
-            for p in h.get('fileParameters') or []:
-                check_path('fileParameter', str(p.get('name', '')).split('.'), None, out)
-            if h.get('values'):
-                try:
-                    v = yaml.safe_load(h['values'])
-                except Exception:
-                    out.append('values (cannot be read: checked by hand)'); v = None
-                for path, val in walk(v, []):
-                    check_path('values', path, val, out)
-            for path, val in walk(h.get('valuesObject') or {}, []):
-                check_path('valuesObject', path, val, out)
-            for e in ((src.get('plugin') or {}).get('env') or []):
-                check_path('plugin env', [str(e.get('name', ''))], e.get('value'), out)
-            k = src.get('kustomize') or {}
-            for path, val in walk(k, []):
-                check_path('kustomize', path, val, out)
-            j = ((src.get('directory') or {}).get('jsonnet') or {})
-            for kind in ('extVars', 'tlas'):
-                for e in j.get(kind) or []:
-                    check_path('jsonnet ' + kind, [str(e.get('name', ''))], e.get('value'), out)
-        if out:
-            found += 1
-            print('%s/%s: %s' % (md.get('namespace', '?'), md.get('name', '?'), ', '.join(sorted(set(out)))))
+    md = app.get('metadata', {})
+    spec = app.get('spec', {})
+    sources = ([spec['source']] if spec.get('source') else []) + list(spec.get('sources') or [])
+    out = []
+    for src in sources:
+        if USERINFO.search(str(src.get('repoURL', ''))):
+            out.append('repoURL holds a user name or a password')
+        h = src.get('helm') or {}
+        for p in h.get('parameters') or []:
+            check_path('parameter', str(p.get('name', '')).split('.'), p.get('value'), out)
+        for p in h.get('fileParameters') or []:
+            check_path('fileParameter', str(p.get('name', '')).split('.'), None, out)
+        if h.get('values'):
+            try:
+                v = yaml.safe_load(h['values'])
+            except Exception:
+                out.append('values (cannot be read: checked by hand)')
+                v = None
+            for path, val in walk(v, []):
+                check_path('values', path, val, out)
+        for path, val in walk(h.get('valuesObject') or {}, []):
+            check_path('valuesObject', path, val, out)
+        for e in ((src.get('plugin') or {}).get('env') or []):
+            check_path('plugin env', [str(e.get('name', ''))], e.get('value'), out)
+        k = src.get('kustomize') or {}
+        for path, val in walk(k, []):
+            check_path('kustomize', path, val, out)
+        j = ((src.get('directory') or {}).get('jsonnet') or {})
+        for kind in ('extVars', 'tlas'):
+            for e in j.get(kind) or []:
+                check_path('jsonnet ' + kind, [str(e.get('name', ''))], e.get('value'), out)
+    if out:
+        found += 1
+        print('%s/%s: %s' % (md.get('namespace', '?'), md.get('name', '?'), ', '.join(sorted(set(out)))))
     return found
+
 
 try:
     rc = main()
