@@ -19,7 +19,12 @@ argument_specs:
         description: Name of the environment (an account or a customer). Defaults to C(socle_environment).
       tofu_target:
         type: str
-        description: Root to run, relative to O(tofu_source_dir), for example C(targets/aws-ipi).
+        description: Root to run, relative to O(tofu_source_dir), for example C(targets/aws-ipi). One of O(tofu_known_targets), written exactly.
+      tofu_known_targets:
+        type: list
+        elements: str
+        default: [targets/aws-ipi, targets/dns-zone, targets/state-bucket]
+        description: The roots that the role runs. Not settable through C(make run), which takes socle_* keys only.
       tofu_action:
         type: str
         choices: [plan, apply, output, state-list, unlock]

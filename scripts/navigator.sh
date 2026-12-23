@@ -18,24 +18,30 @@
 #     .git/config) is readable by their image, which has network access (lsn-security, L-f). The image of these targets is free
 #     (EE_LOCAL for the tests, EE_IMAGE for ee-check); the image gate of make run guards what make run mounts.
 set -eu
+# The tools of this script come from the system only, PATH=/usr/bin:/bin (lsn-security, round 11, C2: id, awk, grep, stat and realpath ran from the PATH
+# of the caller before path_rules judged it). The PATH of the caller is kept in CALLER_PATH, judged below, and used only, as RUN_PATH, to find the navigator
+# and podman, and as the PATH that they get (podman finds conmon, crun and pasta there). Residuals: make itself, and the sh of the recipes, are found on
+# your PATH before anything here runs, so never put a directory of lsn-socle in it; the environment of your shell is trusted (docs/environment-file.md).
+CALLER_PATH=${PATH-}
+PATH=/usr/bin:/bin; export PATH
 umask 077
 fail() { echo "navigator.sh: $*" >&2; exit 2; }
 [ $# -ge 1 ] || fail "usage: NAV_IMAGE=<image> sh scripts/navigator.sh test tests/<role>/<playbook>.yml | aws-profile | versions"
 MODE=$1; shift
 IMAGE=${NAV_IMAGE:-}
 case $IMAGE in ''|-*|*[!A-Za-z0-9._/:@-]*) fail "the image is not a plain image reference" ;; esac
-# PATH: the rule of make-run.sh (round 10, sixth pass, lsn-main N3): printable ASCII, at most 4000 characters, absolute directories only (an empty or
-# relative entry means the current directory)
-[ -n "$PATH" ] && [ "${#PATH}" -le 4000 ] || fail "PATH is empty or longer than 4000 characters"
-[ "$(printf '%s' "$PATH" | LC_ALL=C tr -d ' -~' | wc -c)" -eq 0 ] || fail "PATH has a character that is not allowed"
+# the PATH of the caller: the rule of make-run.sh (round 10, sixth pass, lsn-main N3): printable ASCII, at most 4000 characters, absolute directories only
+# (an empty or relative entry means the current directory); kept as RUN_PATH, never the PATH of the tools of this script (C2)
+[ -n "$CALLER_PATH" ] && [ "${#CALLER_PATH}" -le 4000 ] || fail "PATH is empty or longer than 4000 characters"
+[ "$(printf '%s' "$CALLER_PATH" | LC_ALL=C tr -d ' -~' | wc -c)" -eq 0 ] || fail "PATH has a character that is not allowed"
 set -f
 CLEAN_PATH=; old_ifs=$IFS; IFS=:
-for dir in $PATH; do
+for dir in $CALLER_PATH; do
   case $dir in /*) CLEAN_PATH=${CLEAN_PATH:+$CLEAN_PATH:}$dir ;; esac
 done
 IFS=$old_ifs; set +f
 [ -n "$CLEAN_PATH" ] || fail "PATH holds no absolute directory"
-PATH=$CLEAN_PATH; export PATH
+RUN_PATH=$CLEAN_PATH
 TREE=$(pwd -P)
 # the tree and the home go into --eev and --lf: a ':' or a ',' would add a mount or an option (round 10, sixth pass, lsn-main N1; make-run.sh, A-F5)
 case $TREE in /*) ;; *) fail "the working tree does not resolve to an absolute path" ;; esac
@@ -51,8 +57,11 @@ uid_rules  # never as root (scripts/run-rules.sh)
 home_rules
 locale_rules
 path_rules
-resolve_program NAVIGATOR "${NAVIGATOR:-ansible-navigator}" "$TREE"  # not from a directory of lsn-socle (B-1)
-NAVIGATOR=$PROGRAM
+# not from a directory of lsn-socle (B-1); versions runs podman only, not the navigator (round 11, nit)
+if [ "$MODE" != versions ]; then
+  resolve_program NAVIGATOR "${NAVIGATOR:-ansible-navigator}" "$TREE"
+  NAVIGATOR=$PROGRAM
+fi
 # a HOME in the tree would put the state directory, the log and the directory of the run into the mounted tree (lsn-main N2; make-run.sh refuses it by
 # the output root, which would be inside the tree); checked before anything is made under HOME
 case "$HOME_REAL/" in "$TREE"/*) fail "HOME is the working tree or inside it ($HOME_REAL): give your own home" ;; esac
@@ -95,9 +104,9 @@ esac
 
 # the environment of make-run.sh: what podman and the navigator need, derived from the checked home, never from the caller
 if [ "$MODE" = versions ]; then
-  # podman itself, not the navigator: no mount, no network, no relabelling (ADR-0006)
+  # podman itself, not the navigator: no mount (so nothing to relabel: no label option, round 11, nit), no network (ADR-0006)
   resolve_program podman podman "$TREE"
-  set -- "$PROGRAM" run --rm --network=none --security-opt=label=disable "$IMAGE" sh -c 'ansible --version | head -3; \
+  set -- "$PROGRAM" run --rm --network=none "$IMAGE" sh -c 'ansible --version | head -3; \
 ansible-galaxy collection list 2>/dev/null | grep -E "startx|kubernetes"; tofu version | head -1; oc version --client | head -1; \
 openshift-install version | head -1; helm version --short; aws --version; python3.14 --version'
 else
@@ -107,7 +116,7 @@ for name in LANG LC_ALL LC_CTYPE TERM; do
   eval "value=\${$name:-}"
   if [ -n "$value" ]; then set -- "$name=$value" "$@"; fi
 done
-set -- "PATH=$PATH" "XDG_CONFIG_HOME=$HOME_REAL/.config" "XDG_DATA_HOME=$HOME_REAL/.local/share" "PYTHONUSERBASE=$HOME_REAL/.local" "$@"
+set -- "PATH=$RUN_PATH" "XDG_CONFIG_HOME=$HOME_REAL/.config" "XDG_DATA_HOME=$HOME_REAL/.local/share" "PYTHONUSERBASE=$HOME_REAL/.local" "$@"
 RUNTIME_DIR=/run/user/$(id -u)
 if [ -d "$RUNTIME_DIR" ]; then set -- "XDG_RUNTIME_DIR=$RUNTIME_DIR" "$@"; fi
 if [ -S "$RUNTIME_DIR/bus" ]; then set -- "DBUS_SESSION_BUS_ADDRESS=unix:path=$RUNTIME_DIR/bus" "$@"; fi

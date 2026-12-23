@@ -20,6 +20,16 @@ RUN_INPUTS := PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_LOCAL ENGI
 $(foreach v,$(filter MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(error $(v) cannot be given on the command line of this Makefile)))
 $(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
 $(foreach v,$(RUN_INPUTS),$(if $(filter environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
+# Every other variable of the environment is plain text too (lsn-security, round 11, S2: TOOLS_BIN='...' of the environment ran at parse time, even under
+# make -n): the names that make itself uses, MAKE% and .%, are left to it.
+$(foreach v,$(filter-out MAKE% .% $(RUN_INPUTS),$(.VARIABLES)),$(if $(filter environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
+
+# The PATH of the caller holds no directory of lsn-socle, by its written path or by its real path ($(realpath) is a function of make, no program): make
+# runs sed, git and date below, and the recipes their tools, from that PATH, and a container of a run may have written such a directory (lsn-security,
+# round 11, M1). Checked before the first program that make runs; scripts/run-rules.sh judges it again (also an entry that does not exist yet, which holds
+# no program for make and whose real path $(realpath) cannot give). make itself was found on that PATH already.
+LSN_SOCLE_DIRS := /.cache/lsn-socle/ /.local/share/lsn-socle/ /.config/lsn/ /.aws/sso/cache/ /.local/state/lsn-socle/
+$(foreach d,$(subst :, ,$(value PATH)),$(foreach s,$(LSN_SOCLE_DIRS),$(if $(or $(findstring $(s),$(d)/),$(findstring $(s),$(realpath $(d))/)),$(error PATH holds $(d), a directory of lsn-socle that the containers of the runs can write: take it out of PATH))))
 
 COLLECTION_NS   := startx
 COLLECTION_NAME := lasuite_socle
@@ -37,7 +47,7 @@ BUILDER         ?= ansible-builder
 NAVIGATOR       ?= ansible-navigator
 # The published image pinned by digest, read from ansible-navigator.yml (one place to change): what make run uses. Never from the command line or the
 # environment (round 9, N3: EE_PUBLISHED=<other image> of the environment was run).
-override EE_PUBLISHED := $(shell sed -n 's/^ *image: *//p' ansible-navigator.yml)
+override EE_PUBLISHED := $(shell /usr/bin/sed -n 's/^ *image: *//p' ansible-navigator.yml)
 EE_IMAGE        ?= $(EE_PUBLISHED)
 # The image built from the tree by make ee-build: what the tests use (make run EE_IMAGE=$(EE_LOCAL) tries a change).
 EE_LOCAL        ?= localhost/lsn-socle-ee:dev
@@ -61,7 +71,7 @@ AWS_SSO_CACHE   ?= $(HOME)/.aws/sso/cache
 # before the script judges it (lsn-security, round 10, L-i). EE_IMAGE not given is the pinned image.
 override export NAV_EE_LOCAL := $(value EE_LOCAL)
 override export NAV_EE_IMAGE := $(if $(filter undefined,$(ORIGIN_EE_IMAGE)),$(EE_PUBLISHED),$(value EE_IMAGE))
-NAVIGATOR_TEST   = NAV_IMAGE="$$NAV_EE_LOCAL" sh scripts/navigator.sh test
+NAVIGATOR_TEST   = NAV_IMAGE="$$NAV_EE_LOCAL" /bin/sh scripts/navigator.sh test
 # AWS profiles inside the EE, where HOME is /root (ADR-0006): the lab directory at its host path with the files by
 # environment variable, and the SSO token cache at /root/.aws/sso/cache, where the AWS CLI looks for it (no variable).
 AWS_MOUNTS       = $(if $(wildcard $(AWS_DIR)/config),--eev "$(AWS_DIR):$(AWS_DIR):ro" \
@@ -148,17 +158,17 @@ ee-pull: ## Pull the published execution environment, pinned by digest (make run
 
 .PHONY: ee-pin
 ee-pin: ## Propose the digest of the published devel image as the pin of ansible-navigator.yml (prints the diff, never commits)
-	sh ee/pin.sh $(PIN_ARGS)
+	/bin/sh ee/pin.sh $(PIN_ARGS)
 
 .PHONY: ee-check
 ee-check: ## Print the versions of the tools inside the execution environment (EE_IMAGE=$(EE_LOCAL) for a local build)
-	@NAV_IMAGE="$$NAV_EE_IMAGE" sh scripts/navigator.sh versions
+	@NAV_IMAGE="$$NAV_EE_IMAGE" /bin/sh scripts/navigator.sh versions
 	@$(MAKE) --no-print-directory ee-aws-profile
 
 .PHONY: ee-aws-profile
 ee-aws-profile: # used by ee-check: offline proof that an AWS profile mounted as make run does is seen inside the EE, by its file variable and under /root/.aws
 	@# scripts/navigator.sh makes the fake AWS directory itself: never AWS_DIR or AWS_SSO_CACHE, so no directory of yours is mounted (round 10, M2)
-	@NAV_IMAGE="$$NAV_EE_IMAGE" sh scripts/navigator.sh aws-profile && \
+	@NAV_IMAGE="$$NAV_EE_IMAGE" /bin/sh scripts/navigator.sh aws-profile && \
 	  echo "AWS profile mounts: ok (the lab config by AWS_CONFIG_FILE, the SSO cache at /root/.aws/sso/cache, nothing else of ~/.aws)" \
 	  || { echo "AWS profile mounts: the fake profile or the SSO cache is not seen inside the EE as expected" >&2; exit 1; }
 
@@ -182,7 +192,7 @@ export OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE NAVIGATOR PYTHON
 
 .PHONY: run
 run: ## A person runs a step: make run PLAYBOOK=<state_bucket|dns_zone|aws_ipi|tofu> ENV=<file> STEP=<step> [SHA=<sha256>]
-	@sh scripts/make-run.sh
+	@/bin/sh scripts/make-run.sh
 
 .PHONY: run-image
 run-image: ## Print what make run would give to scripts/make-run.sh, raw, as the Makefile sees it (not its /proc check), and run nothing

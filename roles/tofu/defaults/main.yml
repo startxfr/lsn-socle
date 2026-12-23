@@ -7,6 +7,10 @@ tofu_cluster: "{{ socle_cluster_name }}"
 tofu_environment: "{{ socle_environment }}"
 # The OpenTofu root to run, relative to tofu_source_dir: targets/<target>.
 tofu_target: "{{ socle_target }}"
+# The roots that the role runs, written exactly (lsn-security, round 11, S5): no other spelling (targets/aws-ipi/., a ../, a link planted in the work
+# directory of the output root), and the key of the state is the name of one of them. Not a socle_* name, so make run cannot set it
+# (scripts/normalise-run.py); the offline tests give their own root.
+tofu_known_targets: [targets/aws-ipi, targets/dns-zone, targets/state-bucket]
 tofu_action: plan # plan | apply | output | state-list | unlock
 tofu_destroy: false # with plan: write a destroy plan
 

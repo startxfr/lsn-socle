@@ -1729,12 +1729,13 @@
       rc: 2
       called: false
       msg: "AWS_DIR: .*/home/[.]config/lsn can be written by the group or by everyone"
-    - name: "a state directory that is a link is refused"
+    - name: "a state directory that is a link is refused, and nothing is made through it (round 11, S4)"
       dirs: ["home/.local/elsewhere"]
       links: [{src: "home/.local/elsewhere", dest: "home/.local/state"}]
       rc: 2
       called: false
       msg: "the state directory: .* is not a directory"
+      not_created: "{{ test_out }}/mk/home/.local/elsewhere/lsn-socle"
     - name: "a log of the navigator that is a link is refused"
       dirs: ["home/.local/state/lsn-socle"]
       files: ["home/target"]
@@ -1742,12 +1743,27 @@
       rc: 2
       called: false
       msg: "ansible-navigator.log is a link"
-    - name: "a search for repositories that does not end is stopped after 60 seconds, and refuses (MA18)"
-      stubs: [{name: find, content: "#!/bin/sh\nsleep 100\n"}]
-      argv_env: ["PATH={{ test_out }}/mk/bin:/usr/local/bin:/usr/bin:/bin"]
+    - name: "an environment file in a directory of lsn-socle is refused (round 11, S6)"
+      files: ["home/.cache/lsn-socle/e.yml"]
+      env:
+        RUN_ENV: "{{ test_out }}/mk/home/.cache/lsn-socle/e.yml"
       rc: 2
       called: false
-      msg: "OUTPUT_ROOT cannot be searched for Git repositories"
+      msg: "ENV is .*/home/[.]cache/lsn-socle/e[.]yml, in a directory of lsn-socle"
+    - name: "an environment file reached through a link into a directory of lsn-socle is refused (round 11, S6)"
+      files: ["home/.config/lsn/secrets/e.yml"]
+      links: [{src: "home/.config/lsn/secrets", dest: "home/envs"}]
+      env:
+        RUN_ENV: "{{ test_out }}/mk/home/envs/e.yml"
+      rc: 2
+      called: false
+      msg: "ENV is .*/home/envs/e[.]yml, in a directory of lsn-socle"
+    - name: "a find on the PATH of the caller is never run: the tools of make-run.sh come from /usr/bin:/bin (round 11, C2; MA18 is in test-make now)"
+      stubs: [{name: find, content: "#!/bin/sh\n: > {{ test_out }}/mk/find-ran\nexec /usr/bin/find \"$@\"\n"}]
+      argv_env: ["PATH={{ test_out }}/mk/bin:/usr/local/bin:/usr/bin:/bin"]
+      rc: 0
+      called: true
+      not_created: "{{ test_out }}/mk/find-ran"
     - name: "programs kept in the output root are named, never run (lsn-security, sixth pass)"
       dirs: ["home/.local/share/lsn-socle/tools/venv"]
       rc: 0
@@ -1908,7 +1924,7 @@
     test_run_lines: "{{ test_run_block.split('\n') | select('match', '^\\t') | list }}"
   ansible.builtin.assert:
     that:
-      - test_run_lines == ['\t@sh scripts/make-run.sh']
+      - test_run_lines == ['\t@/bin/sh scripts/make-run.sh']
       - test_makefile is search('unexport PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE')
       - test_makefile is search('export RUN_STEP := [$][(]value STEP[)]')
       - test_makefile is search('export RUN_EXTRA := [$][(]value EXTRA[)]')

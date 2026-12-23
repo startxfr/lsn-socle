@@ -1,6 +1,7 @@
 # shellcheck shell=sh
 # Rules shared by scripts/make-run.sh and scripts/navigator.sh (lsn-security, round 10, L-a to L-c): one text, so that the two cannot drift apart.
-# Sourced from the root of the tree (. ./scripts/run-rules.sh), never run. The caller defines fail <message>, which exits.
+# Sourced from the root of the tree (. ./scripts/run-rules.sh), never run. The caller defines fail <message>, which exits, and RUN_PATH, the judged PATH of
+# the caller (absolute entries only), where the programs of the person are found; the tools of these functions come from PATH, /usr/bin:/bin (C2).
 
 # in_lsn_dirs <path>: the path is one of the directories of lsn-socle that the containers of the runs write or that the runs read from them (the output
 # root, the cache root, the AWS and secrets directories under ~/.config/lsn, the SSO cache, the state directory), or is inside one of them.
@@ -40,11 +41,11 @@ locale_rules() {
   done
 }
 
-# path_rules: no entry of PATH (absolute entries only, already) is, or is inside, a directory of lsn-socle, by its written path or by its real path: podman,
-# the AWS CLI, python3, sh, find and the navigator are found there, and a container of a run may have written what such a directory holds (L-c).
+# path_rules: no entry of RUN_PATH (absolute entries only, already) is, or is inside, a directory of lsn-socle, by its written path or by its real path:
+# podman, the AWS CLI, python3 and the navigator are found there, and get it, and a container of a run may have written what such a directory holds (L-c).
 path_rules() {
   set -f; old_ifs=$IFS; IFS=:
-  for dir in $PATH; do
+  for dir in $RUN_PATH; do
     IFS=$old_ifs
     r=$(realpath --canonicalize-missing -- "$dir") || fail "PATH holds $dir, which cannot be resolved"
     if in_lsn_dirs "$dir" || in_lsn_dirs "$r"; then
@@ -63,21 +64,31 @@ program_rules() {
   if in_lsn_dirs "$2" || in_lsn_dirs "$r"; then
     fail "$1 is $2, in a directory of lsn-socle that the containers of the runs can write: never run it"
   fi
+  # fails closed (round 11, nit): a program that cannot be read is a no, and so is an interpreter that is not an absolute path (it would be found from
+  # the working directory); a program without a #! line (a binary) has no interpreter to judge
+  [ -r "$r" ] || fail "$1 cannot be read ($r)"
   i=$(head -c 512 -- "$r" 2>/dev/null | sed -n '1s/^#![[:space:]]*\([^[:space:]]*\).*/\1/p' 2>/dev/null) || i=
   case $i in
+    '') ;;
     /*) ri=$(realpath --canonicalize-missing -- "$i") || fail "$1 has an interpreter that cannot be resolved ($i)"
         if in_lsn_dirs "$i" || in_lsn_dirs "$ri"; then fail "$1 runs $i, in a directory of lsn-socle that the containers of the runs can write"; fi ;;
+    *) fail "$1 has an interpreter that is not an absolute path ($i)" ;;
   esac
 }
 
-# resolve_program <label> <name or path> <tree>: sets PROGRAM to the absolute path of the program that will run (a name is found on PATH, a relative
-# path is taken under <tree>), an executable file judged by program_rules. The caller runs PROGRAM, the path that was judged.
+# on_run_path <name>: a program of that name is on RUN_PATH (PATH is set for the search and put back)
+on_run_path() { op_path=$PATH; PATH=$RUN_PATH; op=$(command -v "$1") || op=; PATH=$op_path; case $op in /*) return 0 ;; esac; return 1; }
+
+# resolve_program <label> <name or path> <tree>: sets PROGRAM to the absolute path of the program that will run (a name is found on RUN_PATH, the PATH
+# of the caller, set for that search and put back: an assignment before a builtin is not kept the same way by every sh; a relative path is taken under
+# <tree>), an executable file judged by program_rules. The caller runs PROGRAM, the path that was judged.
 resolve_program() {
   case $2 in
     ''|-*) fail "$1: '$2' is not a program name" ;;
     /*) PROGRAM=$2 ;;
     */*) PROGRAM=$3/$2 ;;
-    *) PROGRAM=$(command -v "$2") || fail "$1: $2 is not found" ;;
+    *) rp_path=$PATH; PATH=$RUN_PATH; PROGRAM=$(command -v "$2") || PROGRAM=; PATH=$rp_path
+       [ -n "$PROGRAM" ] || fail "$1: $2 is not found" ;;
   esac
   case $PROGRAM in /*) ;; *) fail "$1: $2 is not found as a program" ;; esac
   [ -f "$PROGRAM" ] && [ -x "$PROGRAM" ] || fail "$1: $PROGRAM is not an executable file"
@@ -97,20 +108,24 @@ uid_rules() {
     { printf "%.0f\n", $2 + u - $1; exit }' /proc/self/uid_map 2>/dev/null) || host=
   case $host in
     ''|*[!0-9]*) fail "the user id $uid is not in /proc/self/uid_map: run it as your own user, with rootless podman" ;;
-    0) fail "do not run as root: run it as your own user, with rootless podman" ;;
+    0) if [ "$uid" != 0 ]; then
+         fail "do not run as root: the user id $uid maps to root of the user namespace above (a toolbox or a distrobox with keep-id, or a" \
+           "namespace that root made): run it on the host, as your own user"
+       fi
+       fail "do not run as root: run it as your own user, with rootless podman" ;;
   esac
 }
 
 # engine_rules <podman> <HOME of the run> <home>: the engine itself runs rootless (lsn-security, round 11, S1: the effect, not the uid of the caller). It is
-# asked under an empty environment plus the list that the navigator and podman get (PATH, the XDG directories derived from the checked home, the runtime
-# directory and the bus of the user); an error, an empty answer or anything but exactly true is a no.
+# asked under an empty environment plus the list that the navigator and podman get (RUN_PATH as PATH, the XDG directories derived from the checked home,
+# the runtime directory and the bus of the user); an error, an empty answer, no answer within 60 seconds or anything but exactly true is a no.
 engine_rules() {
   eng=$1
-  set -- "HOME=$2" "PATH=$PATH" "XDG_CONFIG_HOME=$3/.config" "XDG_DATA_HOME=$3/.local/share"
+  set -- "HOME=$2" "PATH=$RUN_PATH" "XDG_CONFIG_HOME=$3/.config" "XDG_DATA_HOME=$3/.local/share"
   rt=/run/user/$(id -u)
   if [ -d "$rt" ]; then set -- "$@" "XDG_RUNTIME_DIR=$rt"; fi
   if [ -S "$rt/bus" ]; then set -- "$@" "DBUS_SESSION_BUS_ADDRESS=unix:path=$rt/bus"; fi
-  ans=$(env -i "$@" "$eng" info --format '{{.Host.Security.Rootless}}' </dev/null 2>/dev/null) || ans=
+  ans=$(timeout 60 env -i "$@" "$eng" info --format '{{.Host.Security.Rootless}}' </dev/null 2>/dev/null) || ans=
   [ "$ans" = true ] || fail "podman ($eng) does not say that it runs rootless: run it as your own user, with rootless podman"
 }
 
@@ -137,17 +152,24 @@ own_walk() {
   [ "$q" = "$HOME_REAL" ] || fail "$1: $2 is not under your home ($HOME_REAL)"
 }
 
+# filter_out: what a container printed, made harmless for the terminal (lsn-security, round 10, L-d; round 11, C1). Each control character becomes a `?`,
+# never deleted (deleting ESC in c2 1b 9b joined c2 9b, a C1 CSI): first the 7-bit controls but the tab (line breaks are the lines of sed), then the C1
+# controls written in UTF-8 (c2 80 to c2 9f), last, so that nothing replaced before can make one. The terminal of VSCodium (xterm.js) reads the code points
+# 144, 155 and 157 as DCS, CSI and OSC in every state. Other bytes of 0x80 and above stay: the letters, the euro sign and the quotes of UTF-8 are kept.
+# Residual: it assumes a UTF-8 terminal; a lone raw byte 0x9b reaches the terminal as it is (VSCodium shows it as U+FFFD), so a terminal in an 8-bit
+# Latin locale could read it as a control. GNU sed (-u: each line is written as soon as it is read).
+filter_out() { LC_ALL=C sed -u 's/[\x00-\x08\x0b-\x1f\x7f]/?/g; s/\xc2[\x80-\x9f]/?/g'; }
+
 # run_filtered <status file> <command...>: runs the command with stdin from /dev/null (no playbook asks for input, and a container does not read what you
-# type), and its output, stdout and stderr together, through a filter that keeps printable characters, line breaks and tabs: what a container prints
-# cannot move the cursor, write the clipboard (OSC 52), make links or make the terminal answer (lsn-security, round 10, L-d). Returns the status of the
-# command, kept in a file of the caller (sh has no pipefail). Bytes of 0x80 and above stay (UTF-8): a terminal in UTF-8 mode does not read them as controls.
+# type), and its output, stdout and stderr together, through filter_out: what a container prints cannot move the cursor, write the clipboard (OSC 52),
+# make links or make the terminal answer (lsn-security, round 10, L-d). Returns the status of the command, kept in a file of the caller (sh has no pipefail).
 # Its variables have names of their own (rf_*): a caller that keeps a status in rc gets it from the return value only (MD3 survived through a shared rc).
 # The status is taken with || so that set -e (make-run.sh calls it as a plain command) does not end the left side of the pipe before it writes the
 # status: without it make run lost the status of a navigator that failed and returned 1, with an error about the missing status file.
 run_filtered() {
   rf_st=$1; shift
   rm -f -- "$rf_st"
-  { rf_rc=0; "$@" </dev/null 2>&1 || rf_rc=$?; echo "$rf_rc" > "$rf_st"; } | LC_ALL=C tr -d '\000-\010\013-\037\177'
+  { rf_rc=0; "$@" </dev/null 2>&1 || rf_rc=$?; echo "$rf_rc" > "$rf_st"; } | filter_out
   rf_status=; { read -r rf_status < "$rf_st"; } 2>/dev/null || rf_status=
   case $rf_status in ''|*[!0-9]*) rf_status=1 ;; esac
   return "$rf_status"

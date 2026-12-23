@@ -4,6 +4,11 @@
 # attestation of that digest (identity: the workflow ee.yml on devel), edits the file, prints the diff.
 # It never commits: a person reviews the diff and commits it.
 set -eu
+# The tools of this script (sed, awk, curl, sha256sum, git and the tools of scripts/run-rules.sh) come from the system only, PATH=/usr/bin:/bin
+# (lsn-security, round 11, C2). The PATH of the caller, its absolute entries only, is RUN_PATH: skopeo and cosign are found there, judged by path_rules.
+CALLER_PATH=${PATH-}
+PATH=/usr/bin:/bin; export PATH
+umask 077  # what this script makes is private (round 11, nit)
 
 usage() {
   echo "usage: $0 [--dry-run] [tag]"
@@ -27,16 +32,21 @@ file=ansible-navigator.yml
 [ -f "$file" ] || { echo "run it from the root of lsn-socle ($file not found)" >&2; exit 2; }
 # HOME and PATH by the rules of make run, and no program of a directory of lsn-socle runs here (lsn-security, round 10, B-1: cosign was found on PATH)
 fail() { echo "ee/pin.sh: $*" >&2; exit 1; }
+RUN_PATH=; old_ifs=$IFS; IFS=:; set -f
+for dir in $CALLER_PATH; do case $dir in /*) RUN_PATH=${RUN_PATH:+$RUN_PATH:}$dir ;; esac; done
+IFS=$old_ifs; set +f
 . ./scripts/run-rules.sh
 home_rules
 path_rules
-command -v skopeo >/dev/null 2>&1 || { echo "skopeo is needed" >&2; exit 1; }
+on_run_path skopeo || { echo "skopeo is needed" >&2; exit 1; }
 resolve_program skopeo skopeo "$PWD"
 skopeo=$PROGRAM
 
 digest=$("$skopeo" inspect --no-tags "docker://$repo:$tag" --format '{{.Digest}}')
+# exactly sha256: and 64 lowercase hexadecimal digits: the digest goes into the pin and into the reference that cosign checks (round 11, nit)
 case "$digest" in
-  sha256:*) ;;
+  sha256:*[!0-9a-f]*) echo "no digest for $repo:$tag" >&2; exit 1 ;;
+  sha256:*) [ "${#digest}" -eq 71 ] || { echo "no digest for $repo:$tag" >&2; exit 1; } ;;
   *) echo "no digest for $repo:$tag" >&2; exit 1 ;;
 esac
 
@@ -75,7 +85,7 @@ tmp=""
 part=""
 run=""
 trap 'rm -f "$tmp" "$part"; [ -z "$run" ] || rm -rf "$run"' EXIT
-if command -v cosign >/dev/null 2>&1; then
+if on_run_path cosign; then
   resolve_program cosign cosign "$PWD"  # judged before it runs at all (B-1)
   major=$(cosign_major "$PROGRAM")
   case "$major" in ''|*[!0-9]*) major=0 ;; esac
@@ -83,7 +93,7 @@ if command -v cosign >/dev/null 2>&1; then
 fi
 if [ -z "$cosign" ]; then
   # outside every directory that make run mounts into the container (round 10, A-F1: ~/.cache/lsn-socle is mounted read-write)
-  cache="$HOME/.local/share/lsn-socle-tools/bin"
+  cache="$HOME_REAL/.local/share/lsn-socle-tools/bin"  # the checked home (home_rules): own_walk stops there
   kept="$cache/cosign-$cosign_version"
   # the directory of the tools is yours alone, not a link (round 10, sixth pass, L1)
   # with its parents up to the home, before anything is made, and again after (scripts/run-rules.sh, own_walk; B-3: a link in the middle was followed)
@@ -125,12 +135,15 @@ echo "verified: signature and SBOM attestation by $identity"
 [ "$dry" -eq 1 ] && exit 0
 
 day=$(date -u +%F)
-tmp=$(mktemp)
+# the new file is made beside the old one, never under TMPDIR, and moved over it: a file of TMPDIR that a container could swap before the copy would have been
+# the pin of the next make run (lsn-security, round 11, S1)
+tmp=$(mktemp "$file.XXXXXX")
 awk -v new="$new" -v src="$source" -v day="$day" '
   /^ *# The published image, pinned by digest/ { sub(/: .*/, ": " src ", pinned on " day "."); print; next }
   /^ *image: / { sub(/image: .*/, "image: " new); print; next }
   { print }
 ' "$file" > "$tmp"
-cat "$tmp" > "$file"
+chmod 644 "$tmp"
+mv -f "$tmp" "$file"
 git --no-pager diff -- "$file"
 echo "Review the diff, then commit it with lsn-push; this script never commits."

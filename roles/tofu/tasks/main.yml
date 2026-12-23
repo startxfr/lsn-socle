@@ -13,6 +13,15 @@
     quiet: true
   when: "'aws-ipi' in (tofu_target | string).split('/')"
 
+# One of the roots of the collection, written exactly (lsn-security, round 11, S5): no other spelling of a path reaches prepare.yml or the key of the state.
+- name: Check the target
+  ansible.builtin.assert:
+    that:
+      - tofu_target is string
+      - tofu_target in tofu_known_targets
+    fail_msg: "The target must be one of {{ tofu_known_targets | join(', ') }}, written exactly; {{ tofu_target | to_json }} is not."
+    quiet: true
+
 - name: Check the inputs
   ansible.builtin.assert:
     that:

@@ -10,6 +10,13 @@
 # usage: make run PLAYBOOK=<playbook> ENV=<file> STEP=<step> [SHA=<plan sha256>] [EXTRA='--check -e socle_k=v'] [KUBECONFIG_FILE=<path>]
 # (the script itself reads RUN_PLAYBOOK, RUN_ENV, RUN_STEP, RUN_SHA, RUN_EXTRA, RUN_KUBECONFIG_FILE, RUN_EE_IMAGE and RUN_EE_IMAGE_OVERRIDE)
 set -eu
+# The tools of this script come from the system only, PATH=/usr/bin:/bin (lsn-security, round 11, C2: id, awk, grep, stat and realpath ran from the PATH
+# of the caller before path_rules judged it). The PATH of the caller is kept in CALLER_PATH, judged below, and used only, as RUN_PATH, to find the navigator,
+# podman, the AWS CLI and PYTHON, and as the PATH that podman (it finds conmon, crun and pasta there), the navigator and the AWS CLI get; the checker that
+# PYTHON runs and refuse-git-path.sh get the fixed PATH. Residuals: make itself, and the sh of the recipes, are found on your PATH before anything here
+# runs, so never put a directory of lsn-socle in it; the environment of your shell is trusted (docs/environment-file.md).
+CALLER_PATH=${PATH-}
+PATH=/usr/bin:/bin; export PATH
 umask 077  # what this script creates is private (round 10, B-5: under umask 002 the output root was made 0775, then refused for good)
 
 fail() { echo "make run: $*" >&2; exit 2; }
@@ -41,19 +48,19 @@ plain_path() {
 }
 plain_path HOME
 
-# PATH: absolute directories only (an empty or relative entry means the current directory), on one line. The tools of this script and of the navigator are found there.
-# Judged by its length and by a count of the bytes that are not printable ASCII, not by a pattern: a bounded repetition of 4000 took minutes in some grep builds
-# (round 9, N4).
-[ -n "$PATH" ] && [ "${#PATH}" -le 4000 ] || fail "PATH is empty or longer than 4000 characters"
-[ "$(printf '%s' "$PATH" | LC_ALL=C tr -d ' -~' | wc -c)" -eq 0 ] || fail "PATH has a character that is not allowed"
+# The PATH of the caller: absolute directories only (an empty or relative entry means the current directory), on one line. The navigator, podman, the AWS CLI
+# and PYTHON are found there (RUN_PATH), never the tools of this script. Judged by its length and by a count of the bytes that are not printable ASCII, not by a
+# pattern: a bounded repetition of 4000 took minutes in some grep builds (round 9, N4).
+[ -n "$CALLER_PATH" ] && [ "${#CALLER_PATH}" -le 4000 ] || fail "PATH is empty or longer than 4000 characters"
+[ "$(printf '%s' "$CALLER_PATH" | LC_ALL=C tr -d ' -~' | wc -c)" -eq 0 ] || fail "PATH has a character that is not allowed"
 set -f
 CLEAN_PATH=; old_ifs=$IFS; IFS=:
-for dir in $PATH; do
+for dir in $CALLER_PATH; do
   case $dir in /*) CLEAN_PATH=${CLEAN_PATH:+$CLEAN_PATH:}$dir ;; esac
 done
 IFS=$old_ifs; set +f
 [ -n "$CLEAN_PATH" ] || fail "PATH holds no absolute directory"
-PATH=$CLEAN_PATH; export PATH
+RUN_PATH=$CLEAN_PATH
 
 # The variables that the navigator is given (below) are validated here, in every mode, or they are not passed: it writes each one as a line of the file of environment
 # variables of podman, so a line break in a value would add a variable (lsn-security, round 8, MF-2). The profile and the regions are also what the AWS CLI reads.
@@ -94,21 +101,25 @@ typed_on_make() {
   # the source first (round 10, B-4): MAKEFLAGS, GNUMAKEFLAGS or MAKEFILES in the environment of that make can give it words and code; then none counts.
   # An environment that cannot be read is a no.
   menv=$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null) || { GATE_WHY="the environment of make cannot be read"; return 1; }
-  # a case on each line, no other program: a sed BRE with \| is GNU only (sixth pass), and a pipeline took the status of its last command, so an error
-  # of grep left GATE_WHY empty and the gate open (lsn-security, round 10, B-6). A line break inside a value can only add a refusal.
+  # a case on the whole text, no other program and no I/O: a sed BRE with \| is GNU only (sixth pass), a pipeline took the status of its last command, so
+  # an error of grep left GATE_WHY empty and the gate open (lsn-security, round 10, B-6), and a here-document that could not be written (a big environment
+  # under ulimit -f or a full /tmp) read nothing and left the gate open too (round 11, M3). A line break inside a value can only add a refusal.
   GATE_WHY=
-  while IFS= read -r line; do
-    case $line in MAKEFLAGS=*|GNUMAKEFLAGS=*|MAKEFILES=*) GATE_WHY=${line%%=*}; break ;; esac
-  done <<EOF_MENV
-$menv
-EOF_MENV
+  for n in MAKEFLAGS GNUMAKEFLAGS MAKEFILES; do
+    case "
+$menv" in *"
+$n="*) GATE_WHY=$n; break ;; esac
+  done
   if [ -n "$GATE_WHY" ]; then GATE_WHY="$GATE_WHY is in the environment of make: unset it to run another image"; return 1; fi
   # whole arguments (round 10, N2): an argument that holds a line break would be read as two, so there must be as many lines as arguments; and an argument
   # counts only when it is an assignment and the argument before it is not an option (its value: -o, --eval, -sW and the like; a flag without a value
   # before an assignment makes it not count, which only refuses)
-  args=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null) || return 1
-  [ "$(tr -cd '\0' < "/proc/$pid/cmdline" | wc -c)" -eq "$(printf '%s\n' "$args" | wc -l)" ] || return 1
-  assignments=$(printf '%s\n' "$args" | {
+  # The text keeps its last line break (a command substitution drops them all, and trailing empty arguments then balanced the count: round 11, nit): every
+  # argument ends with a line break, so the lines are counted with printf '%s'; a read that fails leaves no dot, which is a no.
+  args=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null && echo .) || return 1
+  case $args in *.) args=${args%.} ;; *) return 1 ;; esac
+  [ "$(tr -cd '\0' < "/proc/$pid/cmdline" | wc -c)" -eq "$(printf '%s' "$args" | wc -l)" ] || return 1
+  assignments=$(printf '%s' "$args" | {
     IFS= read -r _argv0; before=
     while IFS= read -r arg; do
       case $before in -*) ;; *) case $arg in -*) ;; *=*) printf '%s\n' "$arg" ;; esac ;; esac
@@ -131,7 +142,7 @@ for name in OUTPUT_ROOT CACHE_ROOT AWS_DIR AWS_SSO_CACHE SECRETS_DIR; do
 done
 
 # First line of ADR-0004: on the host, where the Git repositories are visible; the roles check again.
-env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$OUTPUT_ROOT" || fail "OUTPUT_ROOT is inside a Git work tree"
+env -i "PATH=$PATH" "HOME=$HOME" /bin/sh roles/tofu/files/refuse-git-path.sh "$OUTPUT_ROOT" || fail "OUTPUT_ROOT is inside a Git work tree"
 [ -f "$AWS_DIR/config" ] || {
   echo "No AWS config for the lab at $AWS_DIR/config. The execution environment sees only that directory, never the whole ~/.aws." >&2
   echo "Create it with the profile of the lab only: see docs/user-guide/first-run-aws-ipi.md, 'The AWS profile of the lab'." >&2
@@ -143,6 +154,19 @@ env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$OUTPUT
 home_rules
 path_rules
 TREE_REAL=$(realpath --canonicalize-existing -- "$(pwd)") || fail "the working tree cannot be resolved"
+# The environment file is not in a directory of lsn-socle, by its written path or by its real path (lsn-security, round 11, S6): a container of a run could
+# rewrite it for the next run. Made absolute as the checker does (~ and ~/ from HOME, a relative path from here), which judges its characters.
+# shellcheck disable=SC2088  # the text ~ and ~/ that the checker expands, matched as text
+case $RUN_ENV in
+  '~') env_abs=$HOME ;;
+  '~/'*) env_abs=$HOME/${RUN_ENV#\~/} ;;
+  /*) env_abs=$RUN_ENV ;;
+  *) env_abs=$TREE_REAL/$RUN_ENV ;;
+esac
+env_real=$(realpath --canonicalize-missing -- "$env_abs") || fail "ENV cannot be resolved"
+if in_lsn_dirs "$env_abs" || in_lsn_dirs "$env_real"; then
+  fail "ENV is $RUN_ENV, in a directory of lsn-socle that the containers of the runs can write: keep the environment file elsewhere"
+fi
 # own_dir <label> <path>: in scripts/run-rules.sh
 # dedicated <name> <real path>: the only place of each directory of the run, exactly (round 10, A-F2: a deny-list under the home let through ~/go/bin, a
 # virtual environment holding the navigator, and other directories of programs; sixth pass, F2: a subdirectory chosen under a read-write root could be swapped
@@ -184,7 +208,7 @@ git_rule() {
     [ "$p" = / ] && break
     p=$(dirname "$p")
   done
-  env -i "PATH=$PATH" "HOME=$HOME" sh roles/tofu/files/refuse-git-path.sh "$2" >/dev/null 2>&1 || fail "$1 is inside a Git work tree"
+  env -i "PATH=$PATH" "HOME=$HOME" /bin/sh roles/tofu/files/refuse-git-path.sh "$2" >/dev/null 2>&1 || fail "$1 is inside a Git work tree"
   [ -d "$2" ] || return 0
   # down four levels; an error of the search, more than 60 seconds, or more than 1000 names found is a no
   found=$(timeout 60 find "$2" -maxdepth 4 \( -name .git -o -name HEAD \) -print 2>&1) || fail "$1 cannot be searched for Git repositories"
@@ -239,9 +263,9 @@ EEV_SECRETS=
 # Bounded to 60 seconds like the search for repositories; three names at most.
 progs=$( { timeout 60 find "$OUTPUT_ROOT" -path '*/.terraform' -prune -o \( -type d \( -name bin -o -name venv -o -name .venv \) -o -type f -perm /111 \) -print \
   2>/dev/null || true; } | head -n 3)
-# the names were made by containers: printed through the filter of run_filtered (L-d)
+# the names were made by containers: printed through filter_out, the filter of run_filtered (L-d, C1)
 [ -z "$progs" ] || printf 'warning: the output root holds programs that the containers of the runs could rewrite, never run them on the host:\n%s\n' "$progs" \
-  | LC_ALL=C tr -d '\000-\010\013-\037\177' >&2
+  | filter_out >&2
 
 # The directory of the run: the file of extra variables (mounted read-only, the only thing of it that is), the answer of the checker, the empty user base, the
 # HOME of the navigator and its empty working directory. Created by mktemp (0700, unpredictable name) under ~/.local/state/lsn-socle, which no run mounts
@@ -313,7 +337,7 @@ elif [ -z "$CHECK_MODE" ]; then
     eval "[ -z \"\${$name:-}\" ]" || fail "$name is set in the shell: unset it, the run reads the profile $AWS_PROFILE of $AWS_DIR only"
   done
   resolve_program "the AWS CLI" aws "$TREE_REAL"  # it runs on the host with the profile of the lab: not from a directory of lsn-socle (B-1)
-  acct=$(env -i "HOME=$HOME" "PATH=$PATH" LC_ALL=C "AWS_CONFIG_FILE=$AWS_DIR/config" "AWS_SHARED_CREDENTIALS_FILE=$AWS_DIR/credentials" \
+  acct=$(env -i "HOME=$HOME" "PATH=$RUN_PATH" LC_ALL=C "AWS_CONFIG_FILE=$AWS_DIR/config" "AWS_SHARED_CREDENTIALS_FILE=$AWS_DIR/credentials" \
     "$PROGRAM" --profile "$AWS_PROFILE" sts get-caller-identity --query Account --output text 2>/dev/null) || {
     echo "AWS profile '$AWS_PROFILE' has no valid credentials in $AWS_DIR." >&2
     echo "For an SSO profile, run first: AWS_CONFIG_FILE=$AWS_DIR/config aws sso login --profile $AWS_PROFILE" >&2
@@ -360,7 +384,7 @@ for name in LANG LC_ALL LC_CTYPE TERM AWS_PROFILE AWS_REGION AWS_DEFAULT_REGION;
   eval "value=\${$name:-}"
   if [ -n "$value" ]; then set -- "$name=$value" "$@"; fi
 done
-set -- "PATH=$PATH" "XDG_CONFIG_HOME=$HOME/.config" "XDG_DATA_HOME=$HOME/.local/share" "PYTHONUSERBASE=$HOME/.local" "$@"
+set -- "PATH=$RUN_PATH" "XDG_CONFIG_HOME=$HOME/.config" "XDG_DATA_HOME=$HOME/.local/share" "PYTHONUSERBASE=$HOME/.local" "$@"
 RUNTIME_DIR=/run/user/$(id -u)
 if [ -d "$RUNTIME_DIR" ]; then set -- "XDG_RUNTIME_DIR=$RUNTIME_DIR" "$@"; fi
 if [ -S "$RUNTIME_DIR/bus" ]; then set -- "DBUS_SESSION_BUS_ADDRESS=unix:path=$RUNTIME_DIR/bus" "$@"; fi

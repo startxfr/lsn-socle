@@ -20,6 +20,6 @@
     - name: The refusal is the one the case expects
       ansible.builtin.assert:
         that: >-
-          ansible_failed_result.msg | default('') is search('2 to 19 characters' if test_case.refused else 'tofu_unlock_confirm')
+          ansible_failed_result.msg | default('') is search(test_case.msg | default('2 to 19 characters' if test_case.refused else 'tofu_unlock_confirm'))
         fail_msg: "{{ ansible_failed_result.msg | default('') }}"
         quiet: true

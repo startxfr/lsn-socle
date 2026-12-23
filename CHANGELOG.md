@@ -6,6 +6,24 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 11, the review of lsn-security on 0d8efd8 (not OK), all in one head:
+  - **The tools of the scripts come from `/usr/bin:/bin` only** (M1). `make-run.sh`, `navigator.sh` and `ee/pin.sh` keep the `PATH` of the caller apart,
+    judge it with `/usr/bin/realpath`, and use it only to find the navigator, podman, the AWS CLI, `PYTHON`, skopeo and cosign. A `realpath` planted in a
+    linked entry made `path_rules` accept a directory of lsn-socle before. The Makefile refuses such a `PATH` itself, by its text and its real path, before
+    the first program it runs; it calls `/bin/sh` and `/usr/bin/sed` by their paths. Podman, the navigator and the AWS CLI still get the judged `PATH`.
+  - **The output of the containers replaces every control character with `?`** (M2), the C1 controls of UTF-8 too, and never deletes one: deleting ESC in
+    `c2 1b 9b` made a C1 CSI. The warning of the output root uses the same filter.
+  - **The gate of another image has no I/O for the environment of make** (M3): a here-document that bash could not write (a big environment under
+    `ulimit -f`, a full `/tmp`) left the gate open.
+  - Every variable of the environment is plain text for make (S2: `TOOLS_BIN='$(shell …)'` ran at parse time, even under `make -n`), and `TOOLS_BIN` must be
+    a plain absolute path. No file of `TMPDIR` in `ee/pin.sh` and in the changelog run (S1). `\Z` on the four allow-lists that ended with `$`, and a check
+    that no other one does (S3). The tests see that nothing is made through a link before the walk (S4). The role tofu runs only its three roots, written
+    exactly (S5). `make run` refuses an environment file in a directory of lsn-socle (S6). New residual lines (S7).
+  - Nits: the engine is asked under a bound of 60 seconds; `program_rules` refuses a program that cannot be read and a relative interpreter; `navigator.sh
+    versions` resolves no navigator and has no label option; a clear message for a toolbox or distrobox with keep-id; `ee/pin.sh` takes a digest of the
+    exact shape, runs under `umask 077` and walks from the checked home; the count of the arguments of make keeps its last line break.
+  - Tests and mutants: MT1 to MT41, MA14b, MZ3b; MA18 and MN8 move to the make group (MA18m, MN8m), where their cases now are.
+
 - Round 11, the mutants of the run-path group (on 34accb9): **the cases of a refused `EE_IMAGE` now name the refusal of the
   shape**. They only looked for the word `EE_IMAGE`, which the refusal of an image that is not the pinned one also holds, so a shape
   check that let an image start with a dash (`--privileged`) still passed them: MK19 survived. Tests only; `make-run.sh` is unchanged.

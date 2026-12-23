@@ -10,6 +10,8 @@
     socle_cluster_name: lsnsocle-test
     socle_environment: test
     socle_target: targets/null
+    # the root of the tests, and the names that the cases below give (the role runs only the roots of this list: round 11, S5)
+    tofu_known_targets: [targets/null, targets/aws-ipi, targets/dns-zone]
     tofu_source_dir: "{{ playbook_dir }}"
     tofu_backend: local
     tofu_output_dir: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test', true) }}"
@@ -120,6 +122,10 @@
         - {name: abcdefghijklmnopqrst, target: targets/aws-ipi/., refused: true}
         - {name: abcdefghijklmnopqrs, target: targets/aws-ipi, refused: false}
         - {name: abcdefghijklmnopqrst, target: targets/dns-zone, refused: false}
+        # another spelling of a root is not a root (round 11, S5)
+        - {name: abcdefghijklmnopqrs, target: targets/aws-ipi/., refused: true, msg: 'The target must be one of'}
+        - {name: lab, target: targets/../targets/dns-zone, refused: true, msg: 'The target must be one of'}
+        - {name: lab, target: targets/state-bucket, refused: true, msg: 'The target must be one of'}
       loop_control:
         loop_var: test_case
         label: "{{ test_case.name | to_json }} {{ test_case.target }}"

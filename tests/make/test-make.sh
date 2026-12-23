@@ -87,7 +87,7 @@ if printf '%s\n' "$out" | grep -qF -e "$D/.local/share/lsn-socle/" -e "$D/.cache
 else echo "ok   make changelog uses no directory that make run mounts"; fi
 CASES=$((CASES + 1))
 # shellcheck disable=SC2016  # the text of pin.sh, with its $HOME, is searched literally
-if grep -qF 'cache="$HOME/.local/share/lsn-socle-tools/bin"' ee/pin.sh && ! grep -v '^ *#' ee/pin.sh | grep -qF -e '.cache/lsn-socle' -e '.local/share/lsn-socle/'; then
+if grep -qF 'cache="$HOME_REAL/.local/share/lsn-socle-tools/bin"' ee/pin.sh && ! grep -v '^ *#' ee/pin.sh | grep -qF -e '.cache/lsn-socle' -e '.local/share/lsn-socle/'; then
   echo "ok   ee/pin.sh keeps cosign in ~/.local/share/lsn-socle-tools"
 else echo "FAIL ee/pin.sh keeps cosign elsewhere than ~/.local/share/lsn-socle-tools"; FAILED=$((FAILED + 1)); fi
 
@@ -109,8 +109,10 @@ for v in PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_PUBLISHED EE_LO
   CASES=$((CASES + 1))
   if [ -e "$m" ]; then echo "FAIL a command substitution typed in $v ran"; FAILED=$((FAILED + 1)); fi
 done
+# every variable of the environment, not only the names of make run (lsn-security, round 11, S2: TOOLS_BIN of the environment ran at parse time, even under -n)
 for v in PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_LOCAL ENGINE NAVIGATOR NAVIGATOR_LOG PYTHON XDG_CACHE_HOME AWS_PROFILE \
-         OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE LSN_SOCLE_EE_IMAGE_OVERRIDE RUN_EE_IMAGE EE_PUBLISHED HOME; do
+         OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE LSN_SOCLE_EE_IMAGE_OVERRIDE RUN_EE_IMAGE EE_PUBLISHED HOME \
+         TOOLS_BIN TOFU SANITY_OPTS BUILDER EE_REVISION EE_CREATED FOO_ANYTHING; do
   m="$D/marker-env-$v"
   env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" "$v=\$(shell touch $m)" make -s --no-print-directory run-image >/dev/null 2>&1
   CASES=$((CASES + 1))
@@ -121,6 +123,16 @@ for v in PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_LOCAL ENGINE NA
   if [ -e "$m" ]; then echo "FAIL a command substitution inherited in $v ran with make -e"; FAILED=$((FAILED + 1)); fi
 done
 [ "$FAILED" -eq 0 ] && echo "ok   no typed or inherited command substitution ran"
+# and under make -n, the case of the review (round 11, S2)
+m="$D/marker-env-n-TOOLS_BIN"
+env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" "TOOLS_BIN=\$(shell touch $m)" make -n -s --no-print-directory help >/dev/null 2>&1
+CASES=$((CASES + 1))
+if [ -e "$m" ]; then echo "FAIL a command substitution inherited in TOOLS_BIN ran under make -n"; FAILED=$((FAILED + 1)); else echo "ok   make -n runs no command substitution inherited in TOOLS_BIN"; fi
+# TOOLS_BIN names a target and goes into recipes: a plain absolute path, or make stops
+for v in 'rel/bin' '/a b' "/a'b" '/a;b'; do
+  out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" TOOLS_BIN="$v" make -s --no-print-directory run-image 2>&1)
+  check_has "make refuses TOOLS_BIN=$v" "$out" "TOOLS_BIN must be a plain absolute path"
+done
 
 # End to end: make run with a stub navigator. Another image runs only when both words are typed on the command line of make (round 10, C1).
 # the dedicated directories of the run under the home of the test (round 10, A-F2: make run mounts no other directory)
@@ -128,14 +140,15 @@ H=$D/home
 (umask 077; mkdir -p "$H/.local/share/lsn-socle" "$H/.cache/lsn-socle" "$H/.config/lsn/aws")
 printf '[default]\nregion = eu-north-1\n' > "$H/.config/lsn/aws/config"
 printf 'socle_cluster_name: lsnsocle-test\nsocle_gitops: {suiteplatform: {name: dev}}\n' > "$D/env.yml"
-printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/nav-argv"\n' "$D" > "$D/nav.sh"
+# shellcheck disable=SC2016  # the body of the stub, expanded when it runs
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/nav-argv"\nprintf "%%s" "$PATH" > "%s/nav-path"\n' "$D" "$D" > "$D/nav.sh"
 chmod 755 "$D/nav.sh"
 # the stub is also the first ansible-navigator on PATH: a run that would drop NAVIGATOR still never reaches a real navigator
 mkdir -m 700 "$D/bin"; cp "$D/nav.sh" "$D/bin/ansible-navigator"
 # and a podman that answers whether it runs rootless (lsn-security, round 11, S1): the word in podman-says (true when there is none; fail exits 1, none
 # prints nothing), and false whenever a variable of the caller reaches it (the engine is asked under env -i)
 # shellcheck disable=SC2016  # the body of the stub, expanded when it runs
-printf '#!/bin/sh\ncase $1 in info) [ -z "${PLANTED:-}" ] || { echo false; exit 0; }; a=true; [ ! -f "%s/podman-says" ] || read -r a < "%s/podman-says"; case $a in fail) exit 1 ;; none) exit 0 ;; esac; echo "$a" ;; esac\nexit 0\n' "$D" "$D" > "$D/bin/podman"
+printf '#!/bin/sh\ncase $1 in info) printf "%%s" "$PATH" > "%s/podman-path"; [ -z "${PLANTED:-}" ] || { echo false; exit 0; }; a=true; [ ! -f "%s/podman-says" ] || read -r a < "%s/podman-says"; case $a in fail) exit 1 ;; none) exit 0 ;; sleep) exec sleep 100 ;; esac; echo "$a" ;; esac\nexit 0\n' "$D" "$D" "$D" > "$D/bin/podman"
 chmod 755 "$D/bin/podman"
 run() {  # run <environment assignments...> -- <make arguments...>
   rm -f "$D/nav-argv"
@@ -149,6 +162,18 @@ $1"; shift; done
      AWS_DIR="$H/.config/lsn/aws" OUTPUT_ROOT="$H/.local/share/lsn-socle" CACHE_ROOT="$H/.cache/lsn-socle" AWS_SSO_CACHE="$H/.aws/sso/cache" \
      SECRETS_DIR="$H/.config/lsn/secrets" "$@" 2>&1)
 }
+# run_direct <environment assignments...>: scripts/make-run.sh without make, with what the Makefile exports for the default run (the pinned image), so that the
+# checks of the script are seen even where the Makefile refuses first (PATH: round 11, M1)
+run_direct() {
+  rm -f "$D/nav-argv"
+  (IFS='
+'; envs=$*
+  # shellcheck disable=SC2086  # the assignments, one per line, split on purpose
+  # RUN_NS=1: in a new user namespace that maps no uid (unshare -U; make itself cannot start a program there, so only without make)
+  ${RUN_NS:+unshare} ${RUN_NS:+-U} env -i PATH="$D/bin:$PATH" HOME="$D/home" RUN_PLAYBOOK=gitops RUN_ENV="$D/env.yml" RUN_STEP=render RUN_EE_IMAGE="$PINNED" NAVIGATOR="$D/nav.sh" \
+     AWS_DIR="$H/.config/lsn/aws" OUTPUT_ROOT="$H/.local/share/lsn-socle" CACHE_ROOT="$H/.cache/lsn-socle" AWS_SSO_CACHE="$H/.aws/sso/cache" \
+     SECRETS_DIR="$H/.config/lsn/secrets" $envs /bin/sh scripts/make-run.sh 2>&1)
+}
 if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null && [ -r /proc/self/cmdline ]; then
   out=$(run -- EE_IMAGE=localhost/lsn-socle-ee:dev LSN_SOCLE_EE_IMAGE_OVERRIDE=yes)
   CASES=$((CASES + 1))
@@ -158,14 +183,57 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   CASES=$((CASES + 1))
   if [ -f "$D/nav-argv" ] && grep -qxF "$PINNED" "$D/nav-argv"; then echo "ok   make run: the pinned image by default"
   else echo "FAIL make run: the pinned image did not run:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  # the engine is asked with the PATH that the navigator gets, the judged PATH of the caller, where podman finds conmon, crun and pasta (S1; C2)
+  CASES=$((CASES + 1))
+  np=$(cat "$D/nav-path" 2>/dev/null); pp=$(cat "$D/podman-path" 2>/dev/null)
+  case $np in "$D/bin:"*) np_ok=1 ;; *) np_ok= ;; esac
+  if [ -n "$np_ok" ] && [ "$pp" = "$np" ]; then echo "ok   make run: the engine and the navigator get the same PATH, the one of the caller"
+  else echo "FAIL make run: the engine got PATH '$pp', the navigator '$np'"; FAILED=$((FAILED + 1)); fi
+  # the checker that PYTHON runs gets the fixed PATH, never the one of the caller (C2)
+  PYABS=$(command -v python3)
+  # shellcheck disable=SC2016  # the body of the stub, expanded when it runs
+  printf '#!/bin/sh\nprintf "%%s\\n" "$PATH" >> "%s/py-path"\nexec "%s" "$@"\n' "$D" "$PYABS" > "$D/pyrec.sh"; chmod 755 "$D/pyrec.sh"
+  rm -f "$D/py-path"; out=$(run "PYTHON=$D/pyrec.sh" --)
+  CASES=$((CASES + 1))
+  if [ -f "$D/nav-argv" ] && [ -s "$D/py-path" ] && ! grep -qvxF /usr/bin:/bin "$D/py-path"; then echo "ok   make run: the checker gets PATH=/usr/bin:/bin"
+  else echo "FAIL make run: the checker got another PATH, or no run:"; cat "$D/py-path" 2>/dev/null | sed 's/^/    /'; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
   # PATH holds no directory of lsn-socle, by its written path or by its real path through a link (lsn-security, round 10, L-c)
   ln -s "$H/.cache/lsn-socle" "$D/cache-link"
-  for p in "$H/.cache/lsn-socle/bin" "$D/cache-link/bin" "$H/.local/state/lsn-socle"; do
-    rm -f "$D/nav-argv"; out=$(run "PATH=$p:$D/bin:$PATH" --)
+  # make itself refuses first (the Makefile, by the text and by $(realpath), before any program of that PATH runs), and make-run.sh refuses by itself (M1).
+  # A linked entry whose target holds a realpath that lies (it answers /usr/bin) is refused by both: the real path comes from /usr/bin/realpath (C2).
+  # The entries exist: a missing one holds no program, and make-run.sh judges it by its real path all the same.
+  mkdir -p "$H/.cache/lsn-socle/bin" "$H/.cache/lsn-socle/lie"; ln -s "$H/.cache/lsn-socle/lie" "$D/mybin"
+  # shellcheck disable=SC2016  # the body of the stub, expanded when it runs
+  printf '#!/bin/sh\necho realpath >> "%s/tool-ran"\necho /usr/bin\n' "$D" > "$H/.cache/lsn-socle/lie/realpath"; chmod 755 "$H/.cache/lsn-socle/lie/realpath"
+  for p in "$H/.cache/lsn-socle/bin" "$D/cache-link/bin" "$H/.local/state/lsn-socle" "$D/mybin"; do
+    rm -f "$D/nav-argv" "$D/tool-ran"; out=$(run "PATH=$p:$D/bin:$PATH" --)
     CASES=$((CASES + 1))
-    if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "PATH holds $p, a directory of lsn-socle"; then echo "ok   make run: refuses PATH with $p"
-    else echo "FAIL make run: PATH with $p was not refused:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+    if [ ! -f "$D/nav-argv" ] && [ ! -f "$D/tool-ran" ] && printf '%s\n' "$out" | grep -qF "*** PATH holds $p, a directory of lsn-socle"; then echo "ok   make: refuses PATH with $p"
+    else echo "FAIL make: PATH with $p was not refused by the Makefile:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+    rm -f "$D/tool-ran"; out=$(run_direct "PATH=$p:$D/bin:$PATH")
+    CASES=$((CASES + 1))
+    if [ ! -f "$D/nav-argv" ] && [ ! -f "$D/tool-ran" ] && printf '%s\n' "$out" | grep -qF "make run: PATH holds $p, a directory of lsn-socle"; then echo "ok   make-run.sh: refuses PATH with $p"
+    else echo "FAIL make-run.sh: PATH with $p was not refused, or a tool of it ran:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
   done
+  rm -f "$D/tool-ran"
+  # the tools of make-run.sh come from /usr/bin:/bin only (lsn-security, round 11, C2): a stub of each, in a directory of lsn-socle (refused by path_rules,
+  # which ran after id, awk, stat and realpath of that PATH before) and in a plain directory of PATH (taken), never runs; each one records its name
+  mkdir -p "$H/.cache/lsn-socle/bin"; mkdir -m 700 "$D/tools"
+  for tool in id awk realpath stat sed grep tr wc head cut cat dirname mktemp find timeout env sh git; do
+    for dir in "$H/.cache/lsn-socle/bin" "$D/tools"; do
+      printf '#!/bin/sh\necho "%s" >> "%s/tool-ran"\nexec /usr/bin/%s "$@"\n' "$tool" "$D" "$tool" > "$dir/$tool"; chmod 755 "$dir/$tool"
+    done
+  done
+  rm -f "$D/nav-argv" "$D/tool-ran"; out=$(run_direct "PATH=$H/.cache/lsn-socle/bin:$D/bin:$PATH")
+  CASES=$((CASES + 1))
+  if [ ! -f "$D/nav-argv" ] && [ ! -f "$D/tool-ran" ] && printf '%s\n' "$out" | grep -qF "make run: PATH holds $H/.cache/lsn-socle/bin, a directory of lsn-socle"; then
+    echo "ok   make run: no tool of a directory of lsn-socle on PATH runs before the refusal"
+  else echo "FAIL make run: a tool of $H/.cache/lsn-socle/bin ran, or no refusal: $(cat "$D/tool-ran" 2>/dev/null | tr '\n' ' ')"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  rm -f "$D/nav-argv" "$D/tool-ran"; out=$(run_direct "PATH=$D/tools:$D/bin:$PATH")
+  CASES=$((CASES + 1))
+  if [ -f "$D/nav-argv" ] && [ ! -f "$D/tool-ran" ]; then echo "ok   make run: no tool of the PATH of the caller runs"
+  else echo "FAIL make run: a tool of the PATH of the caller ran, or no run: $(cat "$D/tool-ran" 2>/dev/null | tr '\n' ' ')"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  rm -f "$D/tool-ran"
   # the check of Git work trees does not read the GIT_* of the shell: a GIT_DIR of another repository does not make a clean place refused (MM9 survived
   # the whole run-path driver on 34adae4: the shape walk sees every repository, so the empty environment only keeps a GIT_DIR of yours out of the verdict)
   git init -q "$D/other-repo"
@@ -184,6 +252,15 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   out=$(run -- )
   check_has "make run: a warning names an executable file of the output root" "$out" "$H/.local/share/lsn-socle/notes/helper.sh"
   rm -f "$H/.local/share/lsn-socle/notes/helper.sh"
+  # the names were written by containers: printed through filter_out, a control character as ? (L-d, C1)
+  esc_name=$H/.local/share/lsn-socle/notes/$(printf 'a\033]52;c;eA==\007b\302\233c')
+  printf '#!/bin/sh\n' > "$esc_name"; chmod 700 "$esc_name"
+  out=$(run -- )
+  CASES=$((CASES + 1))
+  if printf '%s\n' "$out" | grep -qF "notes/a?]52;c;eA==?b?c" && ! printf '%s' "$out" | LC_ALL=C grep -q "$(printf '[\033\007]\|\302\233')"; then
+    echo "ok   make run: the warning of the output root prints a control character of a name as ?"
+  else echo "FAIL make run: the warning of the output root printed a control character:"; printf '%s\n' "$out" | od -c | sed 's/^/    /' | head -20; FAILED=$((FAILED + 1)); fi
+  rm -f "$esc_name"
   # no program of a directory of lsn-socle runs on the host: the navigator, its interpreter, python3, the AWS CLI (lsn-security, round 10, B-1)
   mkdir -p "$H/.local/share/lsn-socle/x"
   for f in "$H/.local/share/lsn-socle/x/nav" "$H/.cache/lsn-socle/py" "$H/.cache/lsn-socle/sh" "$H/.cache/lsn-socle/aws"; do
@@ -200,16 +277,28 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   }
   prog_case "a navigator under the output root" "NAVIGATOR is $H/.local/share/lsn-socle/x/nav, in a directory of lsn-socle" -- NAVIGATOR="$H/.local/share/lsn-socle/x/nav"
   prog_case "a navigator whose interpreter is in the cache" "NAVIGATOR runs $H/.cache/lsn-socle/sh, in a directory of lsn-socle" -- NAVIGATOR="$D/nav-interp.sh"
+  printf '#!sh\nexit 0\n' > "$D/nav-relative.sh"; chmod 755 "$D/nav-relative.sh"
+  prog_case "a navigator whose interpreter is not an absolute path" "NAVIGATOR has an interpreter that is not an absolute path (sh)" -- NAVIGATOR="$D/nav-relative.sh"
+  printf '#!/bin/sh\nexit 0\n' > "$D/nav-unreadable.sh"; chmod 311 "$D/nav-unreadable.sh"
+  prog_case "a navigator that cannot be read" "NAVIGATOR cannot be read ($D/nav-unreadable.sh)" -- NAVIGATOR="$D/nav-unreadable.sh"
   prog_case "a python3 in the cache" "PYTHON is $H/.cache/lsn-socle/py, in a directory of lsn-socle" "PYTHON=$H/.cache/lsn-socle/py" --
   ln -s "$H/.cache/lsn-socle/aws" "$D/bin/aws"
   prog_case "an AWS CLI that resolves into the cache" "the AWS CLI is $D/bin/aws, in a directory of lsn-socle" AWS_PROFILE=lab --
   rm -f "$D/bin/aws"
-  # never as root: make run refuses an id of 0 before anything (the runner mounts /etc/ssh/ read-write when the host has its known hosts)
-  mkdir -m 700 "$D/rootbin"; printf '#!/bin/sh\necho 0\n' > "$D/rootbin/id"; chmod 755 "$D/rootbin/id"
-  rm -f "$D/nav-argv"; out=$(run "PATH=$D/rootbin:$D/bin:$PATH" --)
+  # never as root (the runner mounts /etc/ssh/ read-write when the host has its known hosts). The uid comes from /usr/bin/id, never from the PATH of the
+  # caller (C2): an id of 0 planted there is not run, and the run goes on. Root itself is refused by uid_rules (the uid_rules cases below); end to end, a
+  # uid that the map does not hold (unshare -U, where user namespaces exist) is refused before anything, which a make-run.sh without uid_rules does not do.
+  mkdir -m 700 "$D/rootbin"; printf '#!/bin/sh\necho planted >> "%s/planted-ran"\necho 0\n' "$D" > "$D/rootbin/id"; chmod 755 "$D/rootbin/id"
+  rm -f "$D/nav-argv" "$D/planted-ran"; out=$(run "PATH=$D/rootbin:$D/bin:$PATH" --)
   CASES=$((CASES + 1))
-  if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "do not run as root"; then echo "ok   make run: refuses to run as root"
-  else echo "FAIL make run: ran as root:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  if [ -f "$D/nav-argv" ] && [ ! -f "$D/planted-ran" ]; then echo "ok   make run: an id on the PATH of the caller is never run"
+  else echo "FAIL make run: the id of the PATH of the caller ran, or no run:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  if unshare -U true 2>/dev/null; then
+    rm -f "$D/nav-argv"; out=$(RUN_NS=1 run_direct)
+    CASES=$((CASES + 1))
+    if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "make run: the user id 65534 is not in /proc/self/uid_map"; then echo "ok   make run: refuses a uid that is not mapped (unshare -U)"
+    else echo "FAIL make run: a uid that is not mapped was not refused:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  else echo "skip make run: a uid that is not mapped: no user namespaces here (unshare -U)"; fi
   # the engine itself must say that it runs rootless, exactly true (lsn-security, round 11, S1): false, nothing, an error are a no
   for says in false none fail True; do
     echo "$says" > "$D/podman-says"; rm -f "$D/nav-argv"; out=$(run --)
@@ -217,6 +306,13 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
     if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "does not say that it runs rootless"; then echo "ok   make run: refuses an engine that answers $says"
     else echo "FAIL make run: an engine that answers $says was not refused:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
   done
+  # an engine that does not answer is a no after 60 seconds, not a run that hangs (round 11, nit): the stub sleeps 100 seconds, so a probe without its
+  # bound takes 100 seconds or more, and fails the case
+  echo sleep > "$D/podman-says"; rm -f "$D/nav-argv"
+  start=$(date +%s); out=$(run_direct); took=$(( $(date +%s) - start ))
+  CASES=$((CASES + 1))
+  if [ ! -f "$D/nav-argv" ] && [ "$took" -lt 100 ] && printf '%s\n' "$out" | grep -qF "does not say that it runs rootless"; then echo "ok   make run: refuses an engine that does not answer within 60 seconds"
+  else echo "FAIL make run: an engine that does not answer (${took}s):"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
   rm -f "$D/podman-says"
   # it is asked under an empty environment: a variable of the caller does not reach it
   rm -f "$D/nav-argv"; out=$(run PLANTED=1 --)
@@ -264,6 +360,25 @@ LSN_SOCLE_EE_IMAGE_OVERRIDE=yes"
   attack "the image as the value of -o, in a clean environment" -- "EE_IMAGE:=$IMG" -o "EE_IMAGE=$IMG" LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
   attack "the image inside a typed value with line breaks, in a clean environment" -- "EE_IMAGE:=$IMG" "FOO=1
 EE_IMAGE=$IMG" LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
+  # the check of the environment of make has no I/O (lsn-security, round 11, M3): a here-document of a big environment that bash cannot write (ulimit -f 0,
+  # SIGXFSZ ignored; a full /tmp does the same) read nothing and left the gate open. typed_on_make of make-run.sh, run by bash under such a make.
+  if command -v bash >/dev/null 2>&1; then
+    F=$D/typed.sh
+    { echo 'fail() { echo "$*" >&2; exit 2; }'
+      sed -n '/^typed_on_make() {$/,/^}$/p' scripts/make-run.sh
+      # shellcheck disable=SC2016  # written into the extracted script, expanded there
+      echo 'GATE_WHY=; if typed_on_make "EE_IMAGE=x" "LSN_SOCLE_EE_IMAGE_OVERRIDE=yes"; then echo "gate open"; else echo "refused: $GATE_WHY"; fi'; } > "$F"
+    printf 'x:\n\t@trap "" XFSZ; ulimit -f 0; bash %s\n' "$F" > "$D/typed.mk"
+    big=$(head -c 70000 /dev/zero | tr '\0' a)
+    out=$(env -i PATH=/usr/bin:/bin BIG="$big" MAKEFLAGS=k make -s --no-print-directory -f "$D/typed.mk" x EE_IMAGE=x LSN_SOCLE_EE_IMAGE_OVERRIDE=yes 2>&1)
+    check "typed_on_make: a big environment that bash cannot write to a file still holds MAKEFLAGS" "$out" \
+      "refused: MAKEFLAGS is in the environment of make: unset it to run another image"
+  else echo "skip typed_on_make under bash: no bash here"; fi
+  # and the text of that check: no here-document in typed_on_make, no pipeline on the environment of make
+  body=$(sed -n '/^typed_on_make() {$/,/^}$/p' scripts/make-run.sh)
+  CASES=$((CASES + 1))
+  if ! printf '%s\n' "$body" | grep -qF '<<' && ! printf '%s\n' "$body" | grep -F 'menv' | grep -qE '(^|[^|])[|]([^|]|$)'; then echo "ok   typed_on_make: no here-document, no pipeline on the environment of make"
+  else echo "FAIL typed_on_make holds a here-document or a pipeline on the environment of make"; FAILED=$((FAILED + 1)); fi
 elif [ -n "${CI:-}" ]; then
   CASES=$((CASES + 1)); FAILED=$((FAILED + 1))
   echo "FAIL make run end to end did not run in CI: python3 with PyYAML, or /proc, is missing"
@@ -298,7 +413,8 @@ uid_case "the root of a rootless container is the user" 0 '0 1000 1\n1 100000 65
 uid_case "a uid of the second line maps with its offset" 1 '0 1000 1\n1 100000 65536\n' "accepted 100000"
 uid_case "a uid inside a range maps with its offset" 7 '5 0 10\n' "accepted 2"
 uid_case "a uid outside every range is refused" 70000 '0 1000 1\n1 100000 65536\n' "the user id 70000 is not in $D/uid_map: run it as your own user, with rootless podman"
-uid_case "a namespace that root made with 1000 0 1 is refused" 1000 '1000 0 1\n' "$ROOT_NO"
+uid_case "a namespace that root made with 1000 0 1 is refused, with the message of keep-id" 1000 '1000 0 1\n' \
+  "do not run as root: the user id 1000 maps to root of the user namespace above (a toolbox or a distrobox with keep-id, or a namespace that root made): run it on the host, as your own user"
 uid_case "an empty map is refused" 1000 '' "the user id 1000 is not in $D/uid_map: run it as your own user, with rootless podman"
 uid_case "a line that is not three numbers is refused" 0 '0 x 1\n' "the user id 0 is not in $D/uid_map: run it as your own user, with rootless podman"
 uid_case "an id that is not a number is refused" abc '0 0 4294967295\n' "the user id cannot be read"
@@ -308,6 +424,7 @@ uid_case "a map that cannot be read is refused" 1000 - "the user id 1000 is not 
 # the function of scripts/run-rules.sh, called directly, with a status file in a directory that does not exist.
 F=$D/runfiltered.sh
 { echo 'set -eu'
+  grep '^filter_out() {' scripts/run-rules.sh
   sed -n '/^run_filtered() {$/,/^}$/p' scripts/run-rules.sh
   # shellcheck disable=SC2016  # written into the extracted script, expanded there
   echo 'rc=0; run_filtered "$1" sh -c "exit $2" || rc=$?; echo "status $rc"'; } > "$F"
@@ -321,6 +438,88 @@ rf_case() {
 rf_case "the status of a command that fails is kept" "$D/rf-status" 7 "status 7"
 rf_case "the status of a command that succeeds is kept" "$D/rf-status" 0 "status 0"
 rf_case "a status that cannot be kept is a failure" "$D/no-such-dir/rf-status" 0 "status 1"
+
+# filter_out replaces every control character with ?, never deletes one (deleting ESC in c2 1b 9b joined c2 9b, a C1 CSI), the C1 controls of UTF-8
+# (c2 80 to c2 9f) last; the tab, the letters, the euro sign and the quotes of UTF-8 stay (lsn-security, round 11, C1). In octal: dash has no \x.
+F=$D/filter.sh
+{ grep '^filter_out() {' scripts/run-rules.sh; echo 'filter_out'; } > "$F"
+# fo_case <label> <input, a printf format> <the bytes out, in hex>
+fo_case() {
+  CASES=$((CASES + 1))
+  # shellcheck disable=SC2059  # the input is a format of the test
+  got=$(printf "$2" | sh "$F" | od -An -tx1 | tr -s ' \n' '  ' | sed 's/^ //; s/ $//')
+  if [ "$got" = "$3" ]; then echo "ok   filter_out: $1"
+  else echo "FAIL filter_out: $1: '$3' expected, got '$got'"; FAILED=$((FAILED + 1)); fi
+}
+fo_case "ESC between the halves of a C1 CSI does not join them" '\141\302\033\233\142' "61 c2 3f 9b 62"
+fo_case "a C1 pair inside a C1 pair does not leave one" '\170\302\302\233\233\171' "78 c2 3f 9b 79"
+fo_case "a C1 CSI" '\302\233' "3f"
+fo_case "a C1 OSC and its text" '\302\235\122\073' "3f 52 3b"
+fo_case "a C1 DCS" '\302\220' "3f"
+fo_case "NUL, SOH, ESC and CR; the tab stays" '\000\001\033\015\011\101' "3f 3f 3f 3f 09 41"
+fo_case "DEL" '\177\101' "3f 41"
+fo_case "the letters, the euro sign and the quotes of UTF-8 stay" '\303\251\342\202\254\342\200\234\342\200\235' "c3 a9 e2 82 ac e2 80 9c e2 80 9d"
+fo_case "the lines stay" 'a\nb\n' "61 0a 62 0a"
+
+# own_dir: a stat that fails is a no, with its own message (MA19 survived on 34adae4: the owner check refused too, with another message). The function of
+# scripts/run-rules.sh, called directly with a stat that fails: the tools of the scripts come from /usr/bin:/bin, so a stub on PATH never runs (C2).
+F=$D/owndir.sh
+{ echo 'fail() { echo "$*" >&2; exit 2; }'; echo 'id() { /usr/bin/id "$@"; }'; echo 'stat() { return 1; }'
+  sed -n '/^own_dir() {$/,/^}$/p' scripts/run-rules.sh
+  # shellcheck disable=SC2016  # written into the extracted script, expanded there
+  echo 'own_dir "the state directory" "$1"; echo accepted'; } > "$F"
+mkdir -m 700 "$D/ownd"
+out=$(sh "$F" "$D/ownd" 2>&1) || true
+check "own_dir: a stat that fails is a no, with its own message" "$out" "the state directory: $D/ownd cannot be read"
+
+# git_rule: a search for repositories that does not end is stopped after 60 seconds and refuses (MA18). The functions of make-run.sh, called directly, with
+# the find of the search replaced by a stub that sleeps, written into the extracted text (a find on PATH never runs: C2). Under an outer bound of 150
+# seconds: a search without its own bound fails the case, it does not hang the run.
+mkdir -m 700 "$D/hang" "$D/searched"
+printf '#!/bin/sh\nexec sleep 100\n' > "$D/hang/find"; chmod 755 "$D/hang/find"
+F=$D/gitrule.sh
+{ echo 'fail() { echo "$*" >&2; exit 2; }'
+  sed -n '/^git_dir() {$/,/^}$/p' scripts/make-run.sh
+  sed -n '/^git_rule() {$/,/^}$/p' scripts/make-run.sh | sed "s|find \"\$2\" -maxdepth|$D/hang/find \"\$2\" -maxdepth|"
+  # shellcheck disable=SC2016  # written into the extracted script, expanded there
+  echo 'git_rule CACHE_ROOT "$1"; echo accepted'; } > "$F"
+CASES=$((CASES + 1))
+start=$(date +%s); out=$(timeout 150 sh "$F" "$D/searched" 2>&1) && rc=0 || rc=$?; took=$(( $(date +%s) - start ))
+if [ "$rc" -eq 2 ] && [ "$took" -lt 100 ] && printf '%s\n' "$out" | grep -qxF "CACHE_ROOT cannot be searched for Git repositories"; then
+  echo "ok   git_rule: a search that does not end is stopped after 60 seconds, and refuses"
+else echo "FAIL git_rule: a search that does not end (rc $rc, ${took}s): $out"; FAILED=$((FAILED + 1)); fi
+
+# The scripts start the same way (lsn-security, round 11, C2, B1): the PATH of the caller kept, the fixed PATH, then the rules, and uid_rules is the first
+# command after them; and valid() judges in the C locale (MN8: no glibc at hand lets [A-Za-z] take another letter, so this text is what holds it).
+for f in scripts/make-run.sh scripts/navigator.sh; do
+  CASES=$((CASES + 1))
+  order=$(grep -nxE 'CALLER_PATH=\$\{PATH-\}|PATH=/usr/bin:/bin; export PATH|\. \./scripts/run-rules\.sh|uid_rules( .*)?' "$f" | cut -d: -f1 | tr '\n' ' ')
+  # shellcheck disable=SC2086  # the line numbers, split on purpose
+  set -- $order
+  after=$(sed -n "$(( ${3:-0} + 1 ))p" "$f")
+  if [ $# -eq 4 ] && [ "$1" -lt "$2" ] && [ "$2" -lt "$3" ] && [ "$4" -eq $(( $3 + 1 )) ] && [ "$(sed -n "$(( $2 ))p" "$f")" = 'PATH=/usr/bin:/bin; export PATH' ] \
+    && [ "$(sed -n 1,"$1"p "$f" | grep -cvE '^(#|set -eu$|$)')" -eq 1 ]; then echo "ok   $f: the PATH of the caller kept, the fixed PATH, the rules, then uid_rules"
+  else echo "FAIL $f: the start is not CALLER_PATH, the fixed PATH, the rules, uid_rules (lines $order; after the rules: $after)"; FAILED=$((FAILED + 1)); fi
+done
+CASES=$((CASES + 1))
+# shellcheck disable=SC2016  # lines of make-run.sh and run-rules.sh, matched as text
+if grep -qF 'printf '"'"'%s\n'"'"' "$v" | LC_ALL=C grep -Eq "^($2)\$" || fail "$1 is empty or has a character that is not allowed"' scripts/make-run.sh \
+  && grep -qF 'printf '"'"'%s\n'"'"' "$v" | LC_ALL=C grep -Eq "^($re)\$" || fail "$n is empty or has a character that is not allowed"' scripts/run-rules.sh; then
+  echo "ok   valid() of make-run.sh and locale_rules judge in the C locale"
+else echo "FAIL valid() of make-run.sh or locale_rules does not run grep under LC_ALL=C"; FAILED=$((FAILED + 1)); fi
+# no file of TMPDIR where a container could swap it (lsn-security, round 11, S1): ee/pin.sh makes the new pin beside ansible-navigator.yml, and the changelog
+# run of release.mk takes its private directory under /tmp, never TMPDIR
+CASES=$((CASES + 1))
+# shellcheck disable=SC2016  # lines of ee/pin.sh and release.mk, matched as text
+if grep -qxF 'tmp=$(mktemp "$file.XXXXXX")' ee/pin.sh && grep -qxF 'mv -f "$tmp" "$file"' ee/pin.sh && ! grep -qE 'mktemp( -d)?\)' ee/pin.sh \
+  && grep -qF 'd=$$(env -u TMPDIR mktemp -d)' release.mk && ! grep -qF 'd=$$(mktemp -d)' release.mk; then echo "ok   ee/pin.sh and the changelog run make no file under TMPDIR"
+else echo "FAIL ee/pin.sh or the changelog run makes a file under TMPDIR"; FAILED=$((FAILED + 1)); fi
+# every allow-list of match or search in the roles ends with \Z, not $, which also takes a last line break (lsn-security, round 11, S3); the named
+# exceptions: a deny list (a line break there only adds a refusal), and searches of the lines of a file and of DNS records, where none can arrive
+CASES=$((CASES + 1))
+dollar=$(python3 -I tests/make/allowlist_anchors.py)
+if [ -z "$dollar" ]; then echo "ok   every allow-list of match or search in the roles ends with \\Z"
+else echo "FAIL allow-lists of match or search that end with \$: $dollar"; FAILED=$((FAILED + 1)); fi
 
 # The walk of dedicated() fails closed (lsn-main on be1d6c4): with the exact check taken out, a path outside the home whose parents do not exist (so no
 # parent is judged on the way) is refused by the check after the walk. No make path reaches it while the exact check holds: the function is called directly.
@@ -365,16 +564,27 @@ pin_kept() {  # pin_kept <home>: a stub as the kept cosign v3.1.6 of that home, 
   printf '#!/bin/sh\nprintf "%%s\\n" "$0" >> "%s/cosign-ran"\nexit 0\n' "$PB" > "$1/.local/share/lsn-socle-tools/bin/cosign-v3.1.6"
   chmod 755 "$1/.local/share/lsn-socle-tools/bin/cosign-v3.1.6"
 }
-pin_run() { env -i PATH="$1" HOME="$2" sh ee/pin.sh --dry-run v1 2>&1; }
+# curl comes from /usr/bin now (C2): a proxy that answers nothing makes any download fail at once; no case reaches it (a kept file, a cosign 3 on
+# PATH, or a refusal before)
+pin_run() { env -i PATH="$1" HOME="$2" https_proxy=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 sh ee/pin.sh --dry-run v1 2>&1; }
 pin_kept "$PB/home"
 CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
 out=$(pin_run "$PB/bin:/usr/bin:/bin" "$PB/home") && rc=0 || rc=$?
-if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -qF 'does not match the SHA-256'; then echo "ok   ee/pin.sh refuses a kept cosign that is not the pinned one, and runs nothing"
+if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -qF "$PB/home/.local/share/lsn-socle-tools/bin/cosign-v3.1.6 does not match the SHA-256"; then echo "ok   ee/pin.sh refuses a kept cosign that is not the pinned one, and runs nothing"
 else echo "FAIL ee/pin.sh ran or accepted a kept cosign that is not the pinned one (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
-# with a sha256sum that says yes, what runs is the private copy, made in the tools directory, never the kept file nor a directory of TMPDIR
-mkdir -m 700 "$PB/yes"; printf '#!/bin/sh\nexit 0\n' > "$PB/yes/sha256sum"; chmod 755 "$PB/yes/sha256sum"
+# a sha256sum on PATH that says yes never runs: the tools of ee/pin.sh come from /usr/bin:/bin (C2), so the kept cosign is still refused
+mkdir -m 700 "$PB/yes"; printf '#!/bin/sh\necho planted >> "%s/sha-ran"\nexit 0\n' "$PB" > "$PB/yes/sha256sum"; chmod 755 "$PB/yes/sha256sum"
+CASES=$((CASES + 1)); rm -f "$PB/cosign-ran" "$PB/sha-ran"
+out=$(pin_run "$PB/yes:$PB/bin:/usr/bin:/bin" "$PB/home") && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && [ ! -f "$PB/sha-ran" ] && printf '%s\n' "$out" | grep -qF 'does not match the SHA-256'; then
+  echo "ok   ee/pin.sh never runs a sha256sum of PATH"
+else echo "FAIL ee/pin.sh ran a sha256sum of PATH, or took the kept cosign (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
+# what runs is the private copy, made in the tools directory, never the kept file nor a directory of TMPDIR: a copy of the script whose pin is the
+# SHA-256 of the stub
+sum=$(sha256sum "$PB/home/.local/share/lsn-socle-tools/bin/cosign-v3.1.6" | cut -d' ' -f1)
+sed "s/^cosign_sha256=.*/cosign_sha256=$sum/" ee/pin.sh > "$PB/pin-copy.sh"
 CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
-out=$(TMPDIR="$PB" pin_run "$PB/yes:$PB/bin:/usr/bin:/bin" "$PB/home") && rc=0 || rc=$?
+out=$(TMPDIR="$PB" env -i PATH="$PB/bin:/usr/bin:/bin" HOME="$PB/home" sh "$PB/pin-copy.sh" --dry-run v1 2>&1) && rc=0 || rc=$?
 ran=$(head -n 1 "$PB/cosign-ran" 2>/dev/null)
 case $ran in
   "$PB/home/.local/share/lsn-socle-tools/bin/run."*/cosign) echo "ok   ee/pin.sh runs its private copy of the kept cosign, in the tools directory" ;;
@@ -383,12 +593,21 @@ esac
 CASES=$((CASES + 1))
 if [ -z "$(find "$PB/home/.local/share/lsn-socle-tools/bin" -name 'run.*')" ]; then echo "ok   ee/pin.sh removes its private copy"
 else echo "FAIL ee/pin.sh left its private copy"; FAILED=$((FAILED + 1)); fi
+# a cosign 3 of PATH is the one that runs, found on the PATH of the caller (on_run_path), never on the fixed PATH of the tools
+mkdir -m 700 "$PB/c3"
+# shellcheck disable=SC2016  # the body of the stub, expanded when it runs
+printf '#!/bin/sh\ncase $1 in version) echo "GitVersion: v3.9.9" ;; *) printf "%%s\\n" "$0" >> "%s/cosign-ran" ;; esac\nexit 0\n' "$PB" > "$PB/c3/cosign"; chmod 755 "$PB/c3/cosign"
+CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
+out=$(pin_run "$PB/c3:$PB/bin:/usr/bin:/bin" "$PB/home") && rc=0 || rc=$?
+if [ "$rc" -eq 0 ] && [ "$(head -n 1 "$PB/cosign-ran" 2>/dev/null)" = "$PB/c3/cosign" ]; then echo "ok   ee/pin.sh runs the cosign 3 of the PATH of the caller"
+else echo "FAIL ee/pin.sh did not run the cosign 3 of PATH (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
 # the tools directory a link: refused before anything runs
 # shellcheck disable=SC2174  # the parents are made in the private directory of the test
 mkdir -p -m 700 "$PB/home2/.local/share" "$PB/elsewhere"; ln -s "$PB/elsewhere" "$PB/home2/.local/share/lsn-socle-tools"
 CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
 out=$(pin_run "$PB/bin:/usr/bin:/bin" "$PB/home2") && rc=0 || rc=$?
-if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -qF 'the tools directory: '"$PB/home2/.local/share/lsn-socle-tools is not a directory"; then echo "ok   ee/pin.sh refuses a tools directory that is a link"
+if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && [ ! -e "$PB/elsewhere/bin" ] && printf '%s\n' "$out" | grep -qF 'the tools directory: '"$PB/home2/.local/share/lsn-socle-tools is not a directory"; then
+  echo "ok   ee/pin.sh refuses a tools directory that is a link, and makes nothing through it"
 else echo "FAIL ee/pin.sh took a tools directory that is a link (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
 # a cosign on PATH that resolves into a directory of lsn-socle: refused before it runs, even for its version
 # shellcheck disable=SC2174  # the parents are made in the private directory of the test
@@ -397,8 +616,26 @@ printf '#!/bin/sh\necho planted >> "%s/cosign-ran"\necho "GitVersion: v3.9.9"\n'
 ln -s "$PB/home3/.cache/lsn-socle/cosign" "$PB/lnk/cosign"
 CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
 out=$(pin_run "$PB/lnk:$PB/bin:/usr/bin:/bin" "$PB/home3") && rc=0 || rc=$?
-if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -qF 'in a directory of lsn-socle'; then echo "ok   ee/pin.sh refuses a cosign of PATH that resolves into a directory of lsn-socle"
+if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -qF "cosign is $PB/lnk/cosign, in a directory of lsn-socle"; then echo "ok   ee/pin.sh refuses a cosign of PATH that resolves into a directory of lsn-socle"
 else echo "FAIL ee/pin.sh ran a cosign of lsn-socle (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
+
+# ee/pin.sh judges the home, PATH and skopeo by the rules of make run (scripts/run-rules.sh): refused before anything runs
+mkdir -m 770 "$PB/home-g"
+# shellcheck disable=SC2174  # the parents are made in the private directory of the test
+mkdir -p -m 700 "$PB/home3/.cache/lsn-socle/sk" "$PB/sklnk"
+# shellcheck disable=SC2016  # the body of the stub, expanded when it runs
+printf '#!/bin/sh\necho planted >> "%s/cosign-ran"\n' "$PB" > "$PB/home3/.cache/lsn-socle/sk/skopeo"; chmod 755 "$PB/home3/.cache/lsn-socle/sk/skopeo"
+ln -s "$PB/home3/.cache/lsn-socle/sk/skopeo" "$PB/sklnk/skopeo"
+# pin_refused <label> <expected text> <PATH> <home>
+pin_refused() {
+  CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
+  out=$(pin_run "$3" "$4") && rc=0 || rc=$?
+  if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -qF -- "$2"; then echo "ok   ee/pin.sh refuses $1"
+  else echo "FAIL ee/pin.sh did not refuse $1 (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
+}
+pin_refused "a home that the group can write" "HOME can be written by the group or by everyone" "$PB/bin:/usr/bin:/bin" "$PB/home-g"
+pin_refused "a PATH with a directory of lsn-socle" "PATH holds $PB/home3/.cache/lsn-socle/sk, a directory of lsn-socle" "$PB/home3/.cache/lsn-socle/sk:$PB/bin:/usr/bin:/bin" "$PB/home"
+pin_refused "a skopeo of PATH that resolves into a directory of lsn-socle" "skopeo is $PB/sklnk/skopeo, in a directory of lsn-socle" "$PB/sklnk:$PB/bin:/usr/bin:/bin" "$PB/home"
 
 # navigator.sh refuses to run when /lsn-socle-tree exists on the host, whatever it is: a directory, a fifo, a dangling link (lsn-security, round 10,
 # B-7). The host has no such path, so the line of the script runs here with another path in its place; a missing path passes.
@@ -437,7 +674,7 @@ if [ -n "$NAV_REAL" ] && command -v python3 >/dev/null 2>&1 && python3 -I -c 'im
   # shellcheck disable=SC2016  # the body of the stub, expanded when it runs
   printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/navargv"\nexec env PYTHONUSERBASE="%s/.local" "%s" "$@"\n' "$E" "$HOME" "$NAV_REAL" > "$E/nav"
   # shellcheck disable=SC2016  # the body of the stub, expanded when it runs
-  printf '#!/bin/sh\ncase $1 in run) printf "%%s\\n" "$@" > "%s/run"; prev=; for a in "$@"; do [ "$prev" = --env-file ] && cp "$a" "%s/env"; prev=$a; done; wc -c > "%s/stdin"; printf "\\033]52;c;eA==\\007planted-osc\\n" ;; info) a=true; [ ! -f "%s/podman-says" ] || read -r a < "%s/podman-says"; echo "$a" ;; esac\nexit 0\n' "$E" "$E" "$E" "$E" "$E" > "$E/bin/podman"
+  printf '#!/bin/sh\ncase $1 in run) printf "%%s\\n" "$@" > "%s/run"; prev=; for a in "$@"; do [ "$prev" = --env-file ] && cp "$a" "%s/env"; prev=$a; done; wc -c > "%s/stdin"; printf "\\033]52;c;eA==\\007planted-osc\\015\\010\\016\\302\\233\\302\\235x\\302\\220\\n" ;; info) a=true; [ ! -f "%s/podman-says" ] || read -r a < "%s/podman-says"; echo "$a" ;; esac\nexit 0\n' "$E" "$E" "$E" "$E" "$E" > "$E/bin/podman"
   chmod 755 "$E/nav" "$E/bin/podman"
   # what a person's shell may hold: an agent socket, a .ssh of the home, a variable of theirs
   mkdir -m 700 "$H/.ssh" "$E/agent"; : > "$E/agent/sock"
@@ -491,8 +728,8 @@ EOF
     esac
   done
   rm -f "$E/run" "$E/env"
-  # never as root (the runner mounts /etc/ssh/ read-write): an id of 0 is refused by navigator.sh before anything
-  mkdir -m 700 "$E/rootbin"; printf '#!/bin/sh\necho 0\n' > "$E/rootbin/id"; chmod 755 "$E/rootbin/id"
+  # never as root (the runner mounts /etc/ssh/ read-write): the uid of navigator.sh comes from /usr/bin/id, an id of 0 planted on PATH never runs (C2)
+  mkdir -m 700 "$E/rootbin"; printf '#!/bin/sh\necho planted >> "%s/planted-ran"\necho 0\n' "$E" > "$E/rootbin/id"; chmod 755 "$E/rootbin/id"
   TREE=$(pwd -P)
   RUNTMP='/tmp/ansible-navigator_*/'
   rm -f "$E/run" "$E/env"
@@ -527,12 +764,14 @@ $H/.local/state/lsn-socle/nav.*/cwd/:$H/.local/state/lsn-socle/nav.*/cwd/
 $RUNTMP:/runner/:Z
 ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   # what the container prints reaches the terminal filtered, and it reads nothing of what is typed (lsn-security, round 10, L-d): the stub podman reads
-  # its stdin and prints an OSC 52 sequence (write the clipboard) with a marker; the marker comes through, the ESC and the BEL do not
+  # its stdin and prints an OSC 52 sequence (write the clipboard) with a marker, then CR, BS, SO and the C1 CSI, OSC and DCS of UTF-8 (round 11, C1);
+  # the marker comes through, none of the controls does
   printf 'typed secret\n' > "$E/typed"
-  # io_ok <label> <output>: stdin of the engine was empty, the marker came through, no ESC nor BEL
+  # io_ok <label> <output>: stdin of the engine was empty, the marker came through, no ESC, BEL, CR, BS, SO nor a C1 pair of UTF-8 (c2 80 to c2 9f)
   io_ok() {
     CASES=$((CASES + 1))
-    if [ "$(cat "$E/stdin" 2>/dev/null)" = 0 ] && printf '%s' "$2" | grep -qF planted-osc && ! printf '%s' "$2" | LC_ALL=C grep -q "$(printf '[\033\007]')"; then
+    if [ "$(cat "$E/stdin" 2>/dev/null)" = 0 ] && printf '%s' "$2" | grep -qF planted-osc \
+      && ! printf '%s' "$2" | LC_ALL=C grep -qE "$(printf '[\033\007\015\010\016]|\302[\200-\237]')"; then
       echo "ok   $1: no stdin for the container, its output filtered"
     else echo "FAIL $1: stdin $(cat "$E/stdin" 2>/dev/null), or a control character reached the terminal"; FAILED=$((FAILED + 1)); fi
   }
@@ -625,12 +864,17 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
   # shellcheck disable=SC2174  # the parents are made in the private directory of the test
   mkdir -p -m 700 "$E/hlog/.local/state/lsn-socle"; ln -s "$E/elsewhere-log" "$E/hlog/.local/state/lsn-socle/ansible-navigator.log"
   nav_refused "a log that is a link" "ansible-navigator.log is a link" "$E/t2" HOME="$E/hlog"
-  # a stat that fails is a no, with its own message (MA19 survived on 34adae4: the owner check refused too, with another message)
-  mkdir -m 700 "$E/statbin"
-  # shellcheck disable=SC2174  # the parents are made in the private directory of the test
-  mkdir -p -m 700 "$E/hst/.local/state/lsn-socle"
-  printf '#!/bin/sh\ncase "$*" in *"%s/.local/state/lsn-socle"*) exit 1 ;; esac\nexec /usr/bin/stat "$@"\n' "$E/hst" > "$E/statbin/stat"; chmod 755 "$E/statbin/stat"
-  nav_refused "a state directory that stat cannot read" "the state directory: $E/hst/.local/state/lsn-socle cannot be read" "$E/t2" HOME="$E/hst" PATH="$E/statbin:$E/bin:/usr/bin:/bin"
+  # the tools of navigator.sh come from /usr/bin:/bin only (C2): stubs of them on the PATH of the caller never run, up to a refusal that comes after
+  # uid_rules, home_rules and the state directory (a group-writable home here)
+  mkdir -m 700 "$E/tools"
+  for tool in id awk realpath stat sed grep tr wc head dirname mktemp env sh; do
+    printf '#!/bin/sh\necho "%s" >> "%s/tool-ran"\nexec /usr/bin/%s "$@"\n' "$tool" "$E" "$tool" > "$E/tools/$tool"; chmod 755 "$E/tools/$tool"
+  done
+  rm -f "$E/tool-ran"
+  nav_refused "a home that the group can write, with tools on PATH" "HOME can be written by the group or by everyone" "$E/t2" HOME="$E/hg" PATH="$E/tools:$E/bin:/usr/bin:/bin"
+  CASES=$((CASES + 1))
+  if [ ! -f "$E/tool-ran" ]; then echo "ok   navigator.sh runs no tool of the PATH of the caller"
+  else echo "FAIL navigator.sh ran tools of the PATH of the caller: $(tr '\n' ' ' < "$E/tool-ran")"; FAILED=$((FAILED + 1)); fi
   for img in 'x;y' '-x' 'a b'; do
     CASES=$((CASES + 1)); rm -f "$E/run"
     if (cd "$E/t2" && shellenv NAV_IMAGE="$img" /bin/sh "$TREE/scripts/navigator.sh" test tests/a.yml >/dev/null 2>&1) || [ -f "$E/run" ]; then
@@ -638,7 +882,19 @@ ${RUNTMP}artifacts/:/runner/artifacts/:Z"
     else echo "ok   navigator.sh refuses the image '$img'"; fi
   done
   nav_refused "a navigator in a directory of lsn-socle" "NAVIGATOR is $H/.cache/lsn-socle/nav, in a directory of lsn-socle" "$E/t2" NAVIGATOR="$H/.cache/lsn-socle/nav"
-  nav_refused "a run as root" "do not run as root" "$E/t2" PATH="$E/rootbin:$E/bin:/usr/bin:/bin"
+  rm -f "$E/planted-ran"
+  nav_refused "a home that the group can write, with an id of 0 on PATH" "HOME can be written by the group or by everyone" "$E/t2" HOME="$E/hg" PATH="$E/rootbin:$E/bin:/usr/bin:/bin"
+  CASES=$((CASES + 1))
+  if [ ! -f "$E/planted-ran" ]; then echo "ok   navigator.sh never runs an id of the PATH of the caller"
+  else echo "FAIL navigator.sh ran the id of the PATH of the caller"; FAILED=$((FAILED + 1)); fi
+  if unshare -U true 2>/dev/null; then
+    CASES=$((CASES + 1)); rm -f "$E/run"
+    msg=$(cd "$E/t2" && timeout 180 unshare -U env -i PATH="$E/bin:$PATH" SHELL=/bin/sh HOME="$H" NAVIGATOR="$E/nav" NAV_IMAGE=localhost/x:1 \
+      /bin/sh "$TREE/scripts/navigator.sh" test tests/a.yml 2>&1 >/dev/null) && rc=0 || rc=$?
+    if [ "$rc" -ne 0 ] && [ ! -f "$E/run" ] && printf '%s' "$msg" | grep -qF "navigator.sh: the user id 65534 is not in /proc/self/uid_map"; then
+      echo "ok   navigator.sh refuses a uid that is not mapped (unshare -U)"
+    else echo "FAIL navigator.sh did not refuse a uid that is not mapped (rc $rc): $msg"; FAILED=$((FAILED + 1)); fi
+  else echo "skip navigator.sh: a uid that is not mapped: no user namespaces here (unshare -U)"; fi
   # the engine must say that it runs rootless (lsn-security, round 11, S1)
   echo false > "$E/podman-says"
   nav_refused "an engine that does not run rootless" "does not say that it runs rootless" "$E/t2"

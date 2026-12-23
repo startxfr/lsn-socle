@@ -47,8 +47,8 @@
 - name: Refuse a Secret whose name or namespace is not what a namespace of the suite may be
   ansible.builtin.assert:
     that:
-      - gitops_secrets | map(attribute='namespace') | reject('match', '^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$') | list == []
-      - gitops_secrets | map(attribute='name') | reject('match', '^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$') | list == []
+      - gitops_secrets | map(attribute='namespace') | reject('match', '^lasuite-[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?\Z') | list == []
+      - gitops_secrets | map(attribute='name') | reject('match', '^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?\Z') | list == []
       - gitops_secrets | map(attribute='namespace') | map('trim') | list == gitops_secrets | map(attribute='namespace') | list
     fail_msg: >-
       socle_gitops.secrets: the namespace of a Secret must be a namespace of the suite (lasuite- followed by a DNS label, 52 characters at most)

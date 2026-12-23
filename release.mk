@@ -3,10 +3,16 @@
 ##@ Release
 
 # The version of the release is the one of galaxy.yml; the tag is v$(VERSION).
-VERSION          := $(shell sed -n 's/^version: *//p' galaxy.yml)
+VERSION          := $(shell /usr/bin/sed -n 's/^version: *//p' galaxy.yml)
 # The tools of a release live outside every directory that make run mounts into the container (round 10, A-F1: under the output root, a role or an
 # image could replace git-cliff, which then ran on the host in the signing clone). The archive is checked against its SHA-512 before every use.
 TOOLS_BIN        ?= $(HOME)/.local/share/lsn-socle-tools/bin
+# a plain absolute path: what is left of it once the allowed characters are taken out must be empty (round 11, S2). A value of the environment or of the
+# command line is already plain text (the loops of the Makefile), so expanding it gives its text; the default expands HOME, itself plain.
+PLAIN_CHARS := a b c d e f g h i j k l m n o p q r s t u v w x y z A B C D E F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9 . _ / -
+plain_rest = $(eval _plain := $$($(1)))$(foreach c,$(PLAIN_CHARS),$(eval _plain := $$(subst $(c),,$$(_plain))))$(_plain)
+$(if $(strip $(call plain_rest,TOOLS_BIN)),$(error TOOLS_BIN must be a plain absolute path (A-Za-z0-9._/-)))
+$(if $(and $(filter /%,$(TOOLS_BIN)),$(filter 1,$(words $(TOOLS_BIN)))),,$(error TOOLS_BIN must be a plain absolute path (A-Za-z0-9._/-)))
 # The pin cannot be replaced from the environment or the command line (lsn-security, L-j): override and :=.
 override GIT_CLIFF_VERSION := 2.14.2
 GIT_CLIFF_KEPT    = $(TOOLS_BIN)/$(GIT_CLIFF_ARCHIVE)
@@ -19,9 +25,9 @@ COLLECTION_TARBALL = $(BUILD_DIR)/startx-lasuite_socle-$(VERSION).tar.gz
 .PHONY: git-cliff
 git-cliff: $(GIT_CLIFF_KEPT) ## Download git-cliff (linux x86_64) outside the repository and every mounted directory, checking its pinned SHA-512
 $(GIT_CLIFF_KEPT):
-	mkdir -p -m 700 $(TOOLS_BIN)
-	cd $(TOOLS_BIN) && curl -sSfLO https://github.com/orhun/git-cliff/releases/download/v$(GIT_CLIFF_VERSION)/$(GIT_CLIFF_ARCHIVE)
-	cd $(TOOLS_BIN) && echo '$(GIT_CLIFF_SHA512)  $(GIT_CLIFF_ARCHIVE)' | sha512sum -c - || { rm -f $(GIT_CLIFF_KEPT); exit 1; }
+	mkdir -p -m 700 "$(TOOLS_BIN)"
+	cd "$(TOOLS_BIN)" && curl -sSfLO https://github.com/orhun/git-cliff/releases/download/v$(GIT_CLIFF_VERSION)/$(GIT_CLIFF_ARCHIVE)
+	cd "$(TOOLS_BIN)" && echo '$(GIT_CLIFF_SHA512)  $(GIT_CLIFF_ARCHIVE)' | sha512sum -c - || { rm -f $(GIT_CLIFF_KEPT); exit 1; }
 
 # changelog adds the section of v$(VERSION) on top of CHANGELOG.md and never rewrites a released
 # section. Release candidates are folded into the final (ignore_tags in cliff.toml), so the sections
@@ -34,7 +40,8 @@ CHANGELOG_FROM = $(shell git describe --tags --abbrev=0 --exclude '*-rc.*' 2>/de
 changelog: git-cliff ## Add the section of v<version of galaxy.yml> to CHANGELOG.md (release-prep commit)
 	@! grep -q '^## \[$(VERSION)\]' CHANGELOG.md || { echo "CHANGELOG.md already has a section $(VERSION)"; exit 1; }
 	@# checked before every use, then run from a private directory of this run only (no check-then-run on a shared file)
-	@set -e; d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
+	@# never under TMPDIR (round 11, S1: a TMPDIR in a mounted root let a container swap git-cliff between the check and the run)
+	@set -e; d=$$(env -u TMPDIR mktemp -d); trap 'rm -rf "$$d"' EXIT; \
 	  cp $(GIT_CLIFF_KEPT) "$$d/a.tar.gz"; \
 	  echo '$(GIT_CLIFF_SHA512)  '"$$d/a.tar.gz" | sha512sum -c - >/dev/null || { echo "refused: $(GIT_CLIFF_KEPT) does not match its SHA-512" >&2; exit 1; }; \
 	  tar -xzOf "$$d/a.tar.gz" git-cliff-$(GIT_CLIFF_VERSION)/git-cliff > "$$d/git-cliff"; chmod 700 "$$d/git-cliff"; \

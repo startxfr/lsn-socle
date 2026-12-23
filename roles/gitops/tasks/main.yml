@@ -77,10 +77,10 @@
   ansible.builtin.assert:
     that:
       - gitops_root_vars_final.values() | list == gitops_root_vars_final.values() | map('trim') | list
-      - gitops_root_vars_final | dict2items | rejectattr('value', 'match', '^[A-Za-z0-9._:/-]{0,253}$') | list | length == 0
+      - gitops_root_vars_final | dict2items | rejectattr('value', 'match', '^[A-Za-z0-9._:/-]{0,253}\Z') | list | length == 0
     fail_msg: >-
       Every value of application.vars is printable ASCII from A-Za-z0-9._:/- (253 characters at most), without a space or a line break at
-      its ends. Not safe: {{ gitops_root_vars_final | dict2items | rejectattr('value', 'match', '^[A-Za-z0-9._:/-]{0,253}$')
+      its ends. Not safe: {{ gitops_root_vars_final | dict2items | rejectattr('value', 'match', '^[A-Za-z0-9._:/-]{0,253}\Z')
       | map(attribute='key') | list }}.
     quiet: true
 
@@ -107,7 +107,7 @@
       - gitops_root_name is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\Z')
       - gitops_project is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\Z')
       - gitops_argocd_namespace is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\Z')
-      - gitops_root_value_files | reject('match', '^[A-Za-z0-9._-]+$') | list | length == 0
+      - gitops_root_value_files | reject('match', '^[A-Za-z0-9._-]+\Z') | list | length == 0
       - gitops_root_chart_version == gitops_root_chart_version | trim
       - gitops_chart_repo_url == gitops_chart_repo_url | trim
       - gitops_root_chart == gitops_root_chart | trim
