@@ -1744,6 +1744,7 @@
       called: false
       msg: "ansible-navigator.log is a link"
     - name: "an environment file in a directory of lsn-socle is refused (round 11, S6)"
+      dirs: ["home/.cache/lsn-socle"]
       files: ["home/.cache/lsn-socle/e.yml"]
       env:
         RUN_ENV: "{{ test_out }}/mk/home/.cache/lsn-socle/e.yml"
@@ -1751,6 +1752,7 @@
       called: false
       msg: "ENV is .*/home/[.]cache/lsn-socle/e[.]yml, in a directory of lsn-socle"
     - name: "an environment file reached through a link into a directory of lsn-socle is refused (round 11, S6)"
+      dirs: ["home/.config/lsn/secrets"]
       files: ["home/.config/lsn/secrets/e.yml"]
       links: [{src: "home/.config/lsn/secrets", dest: "home/envs"}]
       env:
