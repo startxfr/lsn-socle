@@ -18,7 +18,8 @@ It runs offline, calls no cloud API and touches the tree only through the copies
   python3 tests/mutation/run.py --wide MK18           (skip the narrow tags, run the whole driver)
 
 A mutant of the run path runs first on the tags of its file (TAGS in mutants.py: minutes), and on the whole driver only if it survives (about 20 minutes);
-a mutant of the role gitops runs on tests/gitops/test.yml (about two hours), one of the role tofu on tests/tofu/test.yml (minutes). On a shared machine, run it niced, one job at a time (--jobs 1, the default).
+a mutant of the role gitops runs on tests/gitops/test.yml (about two hours), one of the role tofu on tests/tofu/test.yml (minutes).
+On a shared machine, run it niced, one job at a time (--jobs 1, the default).
 """
 import argparse
 import os

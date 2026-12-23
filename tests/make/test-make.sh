@@ -370,7 +370,8 @@ EE_IMAGE=$IMG" LSN_SOCLE_EE_IMAGE_OVERRIDE=yes
       echo 'GATE_WHY=; if typed_on_make "EE_IMAGE=x" "LSN_SOCLE_EE_IMAGE_OVERRIDE=yes"; then echo "gate open"; else echo "refused: $GATE_WHY"; fi'; } > "$F"
     printf 'x:\n\t@trap "" XFSZ; ulimit -f 0; bash %s\n' "$F" > "$D/typed.mk"
     big=$(head -c 70000 /dev/zero | tr '\0' a)
-    out=$(env -i PATH=/usr/bin:/bin BIG="$big" MAKEFLAGS=k make -s --no-print-directory -f "$D/typed.mk" x EE_IMAGE=x LSN_SOCLE_EE_IMAGE_OVERRIDE=yes 2>&1)
+    # MAKEFLAGS first: the start of the environment counts as the start of a line (MT22 survived with PATH first)
+    out=$(env -i MAKEFLAGS=k PATH=/usr/bin:/bin BIG="$big" make -s --no-print-directory -f "$D/typed.mk" x EE_IMAGE=x LSN_SOCLE_EE_IMAGE_OVERRIDE=yes 2>&1)
     check "typed_on_make: a big environment that bash cannot write to a file still holds MAKEFLAGS" "$out" \
       "refused: MAKEFLAGS is in the environment of make: unset it to run another image"
   else echo "skip typed_on_make under bash: no bash here"; fi
@@ -635,6 +636,22 @@ pin_refused() {
 }
 pin_refused "a home that the group can write" "HOME can be written by the group or by everyone" "$PB/bin:/usr/bin:/bin" "$PB/home-g"
 pin_refused "a PATH with a directory of lsn-socle" "PATH holds $PB/home3/.cache/lsn-socle/sk, a directory of lsn-socle" "$PB/home3/.cache/lsn-socle/sk:$PB/bin:/usr/bin:/bin" "$PB/home"
+# skopeo only, on the PATH of the caller: the cosign of /usr/bin is not looked at, so the kept cosign is the one judged (MT13 survived: on_run_path on the
+# fixed PATH found the cosign of this host and gave the same answer)
+mkdir -m 700 "$PB/skonly" "$PB/badsk"; cp "$PB/bin/skopeo" "$PB/skonly/skopeo"
+CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
+out=$(pin_run "$PB/skonly" "$PB/home") && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -qF "$PB/home/.local/share/lsn-socle-tools/bin/cosign-v3.1.6 does not match the SHA-256"; then
+  echo "ok   ee/pin.sh looks for cosign on the PATH of the caller only"
+else echo "FAIL ee/pin.sh looked for cosign elsewhere than on the PATH of the caller (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
+# no skopeo on the PATH of the caller: refused, even with the skopeo of /usr/bin on this host
+pin_refused "a PATH without skopeo" "skopeo is needed" "$PB/home" "$PB/home"
+# a digest of another shape than sha256: and 64 lowercase hexadecimal digits (MT33)
+for dg in sha256:ABC sha256:0000 "sha256:$(printf '%063dg' 0)"; do
+  # shellcheck disable=SC2016  # the body of the stub, expanded when it runs
+  printf '#!/bin/sh\ncase $1 in inspect) echo %s ;; *) exit 1 ;; esac\n' "$dg" > "$PB/badsk/skopeo"; chmod 755 "$PB/badsk/skopeo"
+  pin_refused "the digest $dg" "no digest for" "$PB/badsk:$PB/bin:/usr/bin:/bin" "$PB/home"
+done
 pin_refused "a skopeo of PATH that resolves into a directory of lsn-socle" "skopeo is $PB/sklnk/skopeo, in a directory of lsn-socle" "$PB/sklnk:$PB/bin:/usr/bin:/bin" "$PB/home"
 
 # navigator.sh refuses to run when /lsn-socle-tree exists on the host, whatever it is: a directory, a fifo, a dangling link (lsn-security, round 10,
