@@ -6,6 +6,9 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 11, the mutants of the run-path group (on 34accb9): **the cases of a refused `EE_IMAGE` now name the refusal of the
+  shape**. They only looked for the word `EE_IMAGE`, which the refusal of an image that is not the pinned one also holds, so a shape
+  check that let an image start with a dash (`--privileged`) still passed them: MK19 survived. Tests only; `make-run.sh` is unchanged.
 - Round 11, the mutants of the make group (on 3f6c4b9): **`make run` kept the status of a navigator that failed**, as it says, only for a
   success. Under `set -e` the left side of the pipe of `run_filtered` ended at the failed command before it wrote the status, so `make run`
   returned 1 with an error about the missing status file (still a failure, never a success). The status is now taken with `||`, and the

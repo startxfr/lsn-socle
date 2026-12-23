@@ -1224,13 +1224,13 @@
         RUN_EE_IMAGE: "x y"
       rc: 2
       called: false
-      msg: "EE_IMAGE"
+      msg: "EE_IMAGE is empty or has a character that is not allowed"
     - name: "an image with a second line"
       env:
         RUN_EE_IMAGE: "localhost/lsn-socle-ee:dev\nx y"
       rc: 2
       called: false
-      msg: "EE_IMAGE"
+      msg: "EE_IMAGE is empty or has a character that is not allowed"
     - name: "a playbook with a second line"
       env:
         RUN_PLAYBOOK: "gitops\nx"
@@ -1817,7 +1817,7 @@
         RUN_EE_IMAGE: "--privileged"
       rc: 2
       called: false
-      msg: "EE_IMAGE"
+      msg: "EE_IMAGE is empty or has a character that is not allowed"
     - name: "a checker that answers a flag of its own"
       env:
         PYTHON: "{{ test_out }}/mk/pystub.sh"
@@ -1872,7 +1872,7 @@
         RUN_EE_IMAGE: "x\"y"
       rc: 2
       called: false
-      msg: "EE_IMAGE"
+      msg: "EE_IMAGE is empty or has a character that is not allowed"
     - name: "an environment file that does not exist"
       env:
         RUN_ENV: "/nonexistent/e.yml"
