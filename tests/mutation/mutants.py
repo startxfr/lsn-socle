@@ -5,6 +5,7 @@ Each entry is (name, file, old text, new text, how many times the old text occur
   precheck  the same driver, tag precheck (scripts/no-other-cluster.sh)
   full      tests/gitops/test.yml (the whole play: about two hours)
   make      tests/make/test-make.sh on the host (what GNU make itself does with typed and inherited values; the image has no make)
+  tofu      tests/tofu/test.yml (the role tofu offline, a root without provider: minutes)
 The deny-lists that the allow-list of the dedicated directories replaced (round 10, fifth pass: the directories of the system, the hidden directories
 of the home, the home of the account) are gone with their mutants. MP51, MM9 and MK16 are back (sixth pass: lsn-security showed each one has an effect).
 Equivalent mutants, left out: MP18 with one layer only (aws gets an empty environment twice, from env -i and from env=ENV: the mutant drops both).
@@ -811,15 +812,14 @@ MUTANTS = [
     ('MN8m the values are judged in the caller locale', M, 'LC_ALL=C grep -Eq "^($2)\\$"', 'grep -Eq "^($2)\\$"', 1, 'make'),
     # MA18 again in the make group: the stub find is reached through the path written into the extracted git_rule (C2: a find on PATH never runs)
     ('MA18m the search for repositories has no time bound', M, 'found=$(timeout 60 find "$2"', 'found=$(find "$2"', 1, 'make'),
-    # round 11, lsn-security (3): \Z in the filter forms of match; the vars of the root and the namespace of a Secret are also judged by trim, so $ there
-    # is equivalent and has no mutant
-    ('MT20 a value file may end with a line break', G + 'main.yml', "reject('match', '^[A-Za-z0-9._-]+\\Z')", "reject('match', '^[A-Za-z0-9._-]+$')", 1, 'full'),
+    # round 11, lsn-security (3): \Z in the filter forms of match, pinned by the static check of test-make (tests/make/allowlist_anchors.py, as lsn-security
+    # proposed: no case of tests/gitops pins the \Z sites); the value file is MT32 below
     ('MT21 the name of a Secret may end with a line break',
      G + 'inputs_check.yml',
      "reject('match', '^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?\\Z')",
      "reject('match', '^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$')",
      1,
-     'full'),
+     'make'),
     # round 11, lsn-security M3: the check of the environment of make has no I/O (the count of the arguments that keeps the last line break is not
     # reachable: GNU make refuses an empty argument, so no mutant)
     ('MT22 a variable of the environment of make at the start is not seen', M, '    case "\n$menv" in', '    case "$menv" in', 1, 'make'),
@@ -853,7 +853,7 @@ MUTANTS = [
      1,
      'make'),
     # round 11, lsn-security S5 and S6: the targets of tofu are an allow-list; the environment file is not in a directory of lsn-socle
-    ('MT34 tofu runs any target', 'roles/tofu/tasks/main.yml', '      - tofu_target in tofu_known_targets\n', '', 1, 'full'),
+    ('MT34 tofu runs any target', 'roles/tofu/tasks/main.yml', '      - tofu_target in tofu_known_targets\n', '', 1, 'tofu'),
     ('MT35 the environment file may be in a directory of lsn-socle', M, '  fail "ENV is $RUN_ENV, in a directory of lsn-socle', '  true "ENV is $RUN_ENV, in a directory of lsn-socle', 1, 'runpath'),
     ('MT36 the environment file is judged by its written path only', M, 'if in_lsn_dirs "$env_abs" || in_lsn_dirs "$env_real"; then', 'if in_lsn_dirs "$env_abs"; then', 1, 'runpath'),
     # round 11, the nits: the engine under a bound, program_rules fails closed, the navigator not resolved for versions

@@ -18,7 +18,7 @@ It runs offline, calls no cloud API and touches the tree only through the copies
   python3 tests/mutation/run.py --wide MK18           (skip the narrow tags, run the whole driver)
 
 A mutant of the run path runs first on the tags of its file (TAGS in mutants.py: minutes), and on the whole driver only if it survives (about 20 minutes);
-a mutant of the role runs on tests/gitops/test.yml (about two hours). On a shared machine, run it niced, one job at a time (--jobs 1, the default).
+a mutant of the role gitops runs on tests/gitops/test.yml (about two hours), one of the role tofu on tests/tofu/test.yml (minutes). On a shared machine, run it niced, one job at a time (--jobs 1, the default).
 """
 import argparse
 import os
@@ -39,6 +39,7 @@ import mutants  # noqa: E402
 IMAGE = os.environ.get('LSN_SOCLE_EE_IMAGE', 'localhost/lsn-socle-ee:dev')
 DRIVER = 'tests/gitops/run-path-driver.yml'
 FULL = 'tests/gitops/test.yml'
+TOFU = 'tests/tofu/test.yml'
 MAKE = 'tests/make/test-make.sh'
 RECAP = re.compile(r'^localhost\s+: ok=(\d+)\s+changed=\d+\s+unreachable=\d+\s+failed=(\d+)', re.M)
 FATAL = re.compile(r'^fatal: \[localhost\]: FAILED!', re.M)
@@ -145,6 +146,8 @@ def judge(dst, mutant, wide, workdir, slot, limit, baselines):
         return verdict_of(dst, FULL, '', log, max(limit, 6000), baselines) + ('test.yml',)
     if suite == 'make':
         return verdict_of(dst, MAKE, '', log, limit, baselines) + ('test-make',)
+    if suite == 'tofu':  # the role tofu, offline (a root without provider): round 11, S5
+        return verdict_of(dst, TOFU, '', log, limit, baselines) + ('test-tofu',)
     tags = mutants.TAGS.get(path, '') if suite == 'runpath' else 'precheck'
     if tags and not wide:
         verdict, detail = verdict_of(dst, DRIVER, tags, log, limit, baselines)
@@ -193,7 +196,7 @@ def main():
     parser.add_argument('names', nargs='*', help='mutants to run: a name or its first word (default: all)')
     parser.add_argument('--list', action='store_true', help='list the mutants and exit')
     parser.add_argument('--jobs', type=int, default=1)
-    parser.add_argument('--group', choices=['runpath', 'precheck', 'full', 'make'], help='only the mutants of this suite')
+    parser.add_argument('--group', choices=['runpath', 'precheck', 'full', 'make', 'tofu'], help='only the mutants of this suite')
     parser.add_argument('--timeout', type=int, default=3000, help='seconds allowed to one run of the driver (a busy machine needs more); '
                         'the full play always gets 6000 at least')
     parser.add_argument('--wide', action='store_true', help='run the whole driver at once, without the narrow tags')
