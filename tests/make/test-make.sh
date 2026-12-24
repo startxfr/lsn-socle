@@ -567,7 +567,8 @@ pin_kept() {  # pin_kept <home>: a stub as the kept cosign v3.1.6 of that home, 
 }
 # curl comes from /usr/bin now (C2): a proxy that answers nothing makes any download fail at once; no case reaches it (a kept file, a cosign 3 on
 # PATH, or a refusal before)
-pin_run() { env -i PATH="$1" HOME="$2" https_proxy=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 sh ee/pin.sh --dry-run v1 2>&1; }
+# /bin/sh by its path, as the Makefile calls it: the PATH of a case may hold no sh (round 11, C2)
+pin_run() { env -i PATH="$1" HOME="$2" https_proxy=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 /bin/sh ee/pin.sh --dry-run v1 2>&1; }
 pin_kept "$PB/home"
 CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
 out=$(pin_run "$PB/bin:/usr/bin:/bin" "$PB/home") && rc=0 || rc=$?
@@ -585,7 +586,7 @@ else echo "FAIL ee/pin.sh ran a sha256sum of PATH, or took the kept cosign (rc $
 sum=$(sha256sum "$PB/home/.local/share/lsn-socle-tools/bin/cosign-v3.1.6" | cut -d' ' -f1)
 sed "s/^cosign_sha256=.*/cosign_sha256=$sum/" ee/pin.sh > "$PB/pin-copy.sh"
 CASES=$((CASES + 1)); rm -f "$PB/cosign-ran"
-out=$(TMPDIR="$PB" env -i PATH="$PB/bin:/usr/bin:/bin" HOME="$PB/home" sh "$PB/pin-copy.sh" --dry-run v1 2>&1) && rc=0 || rc=$?
+out=$(TMPDIR="$PB" env -i PATH="$PB/bin:/usr/bin:/bin" HOME="$PB/home" /bin/sh "$PB/pin-copy.sh" --dry-run v1 2>&1) && rc=0 || rc=$?
 ran=$(head -n 1 "$PB/cosign-ran" 2>/dev/null)
 case $ran in
   "$PB/home/.local/share/lsn-socle-tools/bin/run."*/cosign) echo "ok   ee/pin.sh runs its private copy of the kept cosign, in the tools directory" ;;
