@@ -5,31 +5,33 @@
 
 # What a person types is made plain text first. A command-line variable is recursive: make would run a command substitution held in it every time it expands or
 # exports it, whatever the recipe does (lsn-security, round 7, S-5; round 8, SF-4: TOFU='...' ran). `override X := $(value X)` keeps the text and expands nothing.
-# Two lists: EVERY variable given on the command line (the names that make itself uses, MAKE* and the special ones, are left alone), and these names when they come
-# from the environment, the ones that `make run` reads. A default of this Makefile is not touched (the test is on the origin).
-# Residual, stated in docs/environment-file.md: GNU make reads MAKEFLAGS and MAKEFILES of the environment at start-up, and the other variables of the environment
-# are expanded as make always does; whoever sets the environment of the person already runs code as the person.
-# The origins of the two names that choose the image of make run, read before the loops below turn every origin into `override` (round 9, N3: read after them,
+# Two loops: EVERY variable given on the command line becomes `override` plain text (the names that make itself uses, MAKE* and the special ones, are refused),
+# and every variable of the environment becomes an ordinary plain variable (below). A default of this Makefile is not touched (the test is on the origin).
+# Residual, stated in docs/environment-file.md: GNU make reads MAKEFLAGS and MAKEFILES of the environment at start-up; whoever sets the environment of the
+# person already runs code as the person.
+# The origins of the two names that choose the image of make run, read before the loops below change every origin (round 9, N3: read after them,
 # EE_IMAGE of the command line was never seen). `override` here: a command-line ORIGIN_EE_IMAGE=command cannot replace them.
 override ORIGIN_EE_IMAGE := $(origin EE_IMAGE)
 override ORIGIN_EE_IMAGE_OVERRIDE := $(origin LSN_SOCLE_EE_IMAGE_OVERRIDE)
-RUN_INPUTS := PLAYBOOK ENV STEP SHA EXTRA KUBECONFIG_FILE EE_IMAGE EE_LOCAL ENGINE NAVIGATOR NAVIGATOR_LOG PYTHON HOME XDG_CACHE_HOME AWS_PROFILE \
-              OUTPUT_ROOT CACHE_ROOT SECRETS_DIR AWS_DIR AWS_SSO_CACHE LSN_SOCLE_EE_IMAGE_OVERRIDE \
-              RUN_PLAYBOOK RUN_ENV RUN_STEP RUN_SHA RUN_EXTRA RUN_KUBECONFIG_FILE RUN_EE_IMAGE RUN_EE_IMAGE_OVERRIDE
 # A typed name in MAKE% or .% is refused, not made plain: the loop below leaves those to make, and a typed MAKE_FOO='$(shell ...)' ran (round 10, C2).
 $(foreach v,$(filter MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(error $(v) cannot be given on the command line of this Makefile)))
 $(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
-$(foreach v,$(RUN_INPUTS),$(if $(filter environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
-# Every other variable of the environment is plain text too (lsn-security, round 11, S2: TOOLS_BIN='...' of the environment ran at parse time, even under
-# make -n): the names that make itself uses, MAKE% and .%, are left to it.
-$(foreach v,$(filter-out MAKE% .% $(RUN_INPUTS),$(.VARIABLES)),$(if $(filter environment%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
+# Every variable of the environment keeps its text (lsn-security, round 11, S2: TOOLS_BIN='...' of the environment ran at parse time, even under make -n),
+# as an ordinary variable of this Makefile, never `override` (round 11 on 31ef0b7, MUST-1: with override, the environment beat every later assignment of
+# this Makefile, like make -e: an exported BUILD_DIR was what make clean removed, and PLAIN_CHARS= turned the check of TOOLS_BIN off). So an assignment
+# below with := wins over the environment, and ?= keeps the value of the environment. Only make -e (origin `environment override`) keeps override, which
+# is what it asks for. The names that make itself uses, MAKE% and .%, are left to it. The names are evaluated as make reads them.
+$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter environment,$(origin $(v))),$(eval $(v) := $$(value $(v)))))
+$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter environment override,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
 
-# The PATH of the caller holds no directory of lsn-socle, by its written path or by its real path ($(realpath) is a function of make, no program): make
-# runs sed, git and date below, and the recipes their tools, from that PATH, and a container of a run may have written such a directory (lsn-security,
-# round 11, M1). Checked before the first program that make runs; scripts/run-rules.sh judges it again (also an entry that does not exist yet, which holds
-# no program for make and whose real path $(realpath) cannot give). make itself was found on that PATH already.
-LSN_SOCLE_DIRS := /.cache/lsn-socle/ /.local/share/lsn-socle/ /.config/lsn/ /.aws/sso/cache/ /.local/state/lsn-socle/
-$(foreach d,$(subst :, ,$(value PATH)),$(foreach s,$(LSN_SOCLE_DIRS),$(if $(or $(findstring $(s),$(d)/),$(findstring $(s),$(realpath $(d))/)),$(error PATH holds $(d), a directory of lsn-socle that the containers of the runs can write: take it out of PATH))))
+# The PATH of the caller holds no directory of lsn-socle, by its written path, by a link on its way or by its real path, no entry under /proc and no ~ or %:
+# make runs sed, git and date below, and the recipes their tools, from that PATH, and a container of a run may have written such a directory (lsn-security,
+# round 11, M1; on 31ef0b7, MUST-2 and SHOULD-1: the check here split the entries on spaces and judged the real path of their end only). Judged by
+# scripts/path-check.sh, the rules of scripts/run-rules.sh, run by /bin/sh by absolute path before the first other program; anything but `ok` stops make
+# (override: a PATH_CHECK=ok of the command line cannot replace the answer).
+# make itself was found on that PATH already.
+override PATH_CHECK := $(shell /bin/sh scripts/path-check.sh path)
+$(if $(filter-out ok,$(PATH_CHECK))$(if $(PATH_CHECK),,empty),$(error $(or $(PATH_CHECK),scripts/path-check.sh gave no answer)))
 
 COLLECTION_NS   := startx
 COLLECTION_NAME := lasuite_socle
@@ -202,7 +204,7 @@ run-image: ## Print what make run would give to scripts/make-run.sh, raw, as the
 
 .PHONY: test-make
 test-make: ## Host test of what make itself does with typed and inherited values (the image gate, plain text; needs make, runs no playbook)
-	sh tests/make/test-make.sh
+	/bin/sh tests/make/test-make.sh
 
 # The tests run the playbooks of tests/ in the image built from the tree (make ee-build first): the collection comes from that image; scripts/navigator.sh
 # mounts the tree READ-ONLY at /lsn-socle-tree (with its .git, for the refusal tests), never read-write (round 10, H1).

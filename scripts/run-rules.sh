@@ -12,6 +12,42 @@ in_lsn_dirs() {
   return 1
 }
 
+# chain_hits <absolute path>: true (0) when the path reaches a directory of lsn-socle by any hop, not only by its end (lsn-security, round 11 on 31ef0b7,
+# MUST-2: a link inside such a directory belongs to the container, which can point it elsewhere after a check of its end, so a PATH entry, a program, its
+# directory or ENV that went through one was judged benign and then ran or read what the container chose). The path is walked one component at a time,
+# from /: every prefix reached is judged, and a link is read one hop at a time (readlink without -f) and its target, made absolute, is walked in its turn,
+# so the written path, each link target and the end are judged as the prefixes they are (in_lsn_dirs matches a directory of lsn-socle anywhere in a path).
+# 40 links at most; a link that cannot be read, too many links or a path that is not absolute is a yes (fails closed). A component that does not exist
+# is taken as written, like realpath --canonicalize-missing.
+chain_hits() {
+  case $1 in /*) ;; *) return 0 ;; esac
+  ch_rest=$1; ch_cur=; ch_hops=0
+  while [ -n "$ch_rest" ]; do
+    case $ch_rest in /*) ch_rest=${ch_rest#/}; continue ;; esac
+    ch_comp=${ch_rest%%/*}
+    case $ch_rest in */*) ch_rest=/${ch_rest#*/} ;; *) ch_rest= ;; esac
+    case $ch_comp in
+      .) continue ;;
+      ..) ch_cur=${ch_cur%/*}; continue ;;
+    esac
+    ch_next=$ch_cur/$ch_comp
+    in_lsn_dirs "$ch_next" && return 0
+    if [ -L "$ch_next" ]; then
+      ch_hops=$((ch_hops + 1))
+      [ "$ch_hops" -le 40 ] || return 0
+      ch_t=$(readlink -- "$ch_next" && echo .) || return 0
+      ch_t=${ch_t%.}; ch_t=${ch_t%"
+"}
+      [ -n "$ch_t" ] || return 0
+      case $ch_t in /*) ;; *) ch_t=$ch_cur/$ch_t ;; esac
+      ch_rest=$ch_t$ch_rest; ch_cur=
+    else
+      ch_cur=$ch_next
+    fi
+  done
+  return 1
+}
+
 # home_rules: HOME is read by the checker, by podman (containers.conf under XDG_CONFIG_HOME) and by everything the navigator locates (round 9, N2; L-a). It must
 # be a directory of yours, not a link, that only you can write (a stat that fails is a no), with a plain real path, and not inside a directory of lsn-socle
 # (sixth pass, F5: it would take AWS_DIR, the user site, the settings of podman and the state of the run from what a container wrote). Sets HOME_REAL.
@@ -41,15 +77,21 @@ locale_rules() {
   done
 }
 
-# path_rules: no entry of RUN_PATH (absolute entries only, already) is, or is inside, a directory of lsn-socle, by its written path or by its real path:
-# podman, the AWS CLI, python3 and the navigator are found there, and get it, and a container of a run may have written what such a directory holds (L-c).
+# path_rules: no entry of RUN_PATH (absolute entries only, already) is, or is inside, a directory of lsn-socle, by its written path, by a link on its way
+# or by its real path (chain_hits): podman, the AWS CLI, python3 and the navigator are found there, and get it, and a container of a run may have written
+# what such a directory holds (L-c). An empty RUN_PATH is a no (round 11 on 31ef0b7, SHOULD-3: bash's command -v with PATH= finds ./skopeo). No entry
+# under /proc (/proc/self/cwd is judged at the tree and used from the directory of a run) and no ~ or % in an entry (bash expands ~, dash reads %func).
 path_rules() {
+  [ -n "$RUN_PATH" ] || fail "PATH holds no absolute directory"
   set -f; old_ifs=$IFS; IFS=:
   for dir in $RUN_PATH; do
     IFS=$old_ifs
-    r=$(realpath --canonicalize-missing -- "$dir") || fail "PATH holds $dir, which cannot be resolved"
-    if in_lsn_dirs "$dir" || in_lsn_dirs "$r"; then
-      fail "PATH holds $dir, a directory of lsn-socle that the containers of the runs can write: take it out of PATH"
+    case $dir in
+      /proc|/proc/*) fail "PATH holds $dir, under /proc: take it out of PATH" ;;
+      *'~'*|*%*) fail "PATH holds $dir, with a ~ or a %: take it out of PATH" ;;
+    esac
+    if chain_hits "$dir"; then
+      fail "PATH holds $dir, a directory of lsn-socle that the containers of the runs can write (or a link into one): take it out of PATH"
     fi
     IFS=:
   done
@@ -58,36 +100,40 @@ path_rules() {
 
 # program_rules <label> <absolute path>: a program that runs on the host is not, and does not resolve into, a directory of lsn-socle, nor does the
 # interpreter of its #! line (lsn-security, round 10, B-1: a navigator planted in ~/.cache/lsn-socle/bin, or NAVIGATOR under the output root, ran).
+# Every hop is judged (chain_hits, round 11 on 31ef0b7, MUST-2): the path of the program, so also each directory on its way (a python of a virtual
+# environment reached through a linked directory reads pyvenv.cfg and site-packages from that directory), and the interpreter.
 program_rules() {
   case $2 in /*) ;; *) fail "$1 does not resolve to an absolute path ($2)" ;; esac
   r=$(realpath --canonicalize-existing -- "$2") || fail "$1 cannot be resolved ($2)"
-  if in_lsn_dirs "$2" || in_lsn_dirs "$r"; then
-    fail "$1 is $2, in a directory of lsn-socle that the containers of the runs can write: never run it"
+  if chain_hits "$2"; then
+    fail "$1 is $2, in a directory of lsn-socle that the containers of the runs can write (or reached through a link into one): never run it"
   fi
   # fails closed (round 11, nit): a program that cannot be read is a no, and so is an interpreter that is not an absolute path (it would be found from
-  # the working directory); a program without a #! line (a binary) has no interpreter to judge
+  # the working directory); a program without a #! line (a binary) has no interpreter to judge. The name of the interpreter ends at a space or a tab,
+  # as the kernel reads it (round 11 on 31ef0b7, nit: [[:space:]] also stopped at \v, \f and \r).
   [ -r "$r" ] || fail "$1 cannot be read ($r)"
-  i=$(head -c 512 -- "$r" 2>/dev/null | sed -n '1s/^#![[:space:]]*\([^[:space:]]*\).*/\1/p' 2>/dev/null) || i=
+  pr_tab=$(printf '\t')
+  i=$(head -c 512 -- "$r" 2>/dev/null | sed -n "1s/^#![ $pr_tab]*\\([^ $pr_tab]*\\).*/\\1/p" 2>/dev/null) || i=
   case $i in
     '') ;;
-    /*) ri=$(realpath --canonicalize-missing -- "$i") || fail "$1 has an interpreter that cannot be resolved ($i)"
-        if in_lsn_dirs "$i" || in_lsn_dirs "$ri"; then fail "$1 runs $i, in a directory of lsn-socle that the containers of the runs can write"; fi ;;
+    /*) if chain_hits "$i"; then fail "$1 runs $i, in a directory of lsn-socle that the containers of the runs can write (or reached through a link into one)"; fi ;;
     *) fail "$1 has an interpreter that is not an absolute path ($i)" ;;
   esac
 }
 
-# on_run_path <name>: a program of that name is on RUN_PATH (PATH is set for the search and put back)
-on_run_path() { op_path=$PATH; PATH=$RUN_PATH; op=$(command -v "$1") || op=; PATH=$op_path; case $op in /*) return 0 ;; esac; return 1; }
+# on_run_path <name>: a program of that name is on RUN_PATH. PATH is set in a subshell only (round 11 on 31ef0b7, SHOULD-6: set in this shell, a signal
+# in that window ran the EXIT trap, and its rm, from RUN_PATH).
+on_run_path() { op=$(PATH=$RUN_PATH; command -v "$1") || op=; case $op in /*) return 0 ;; esac; return 1; }
 
 # resolve_program <label> <name or path> <tree>: sets PROGRAM to the absolute path of the program that will run (a name is found on RUN_PATH, the PATH
-# of the caller, set for that search and put back: an assignment before a builtin is not kept the same way by every sh; a relative path is taken under
-# <tree>), an executable file judged by program_rules. The caller runs PROGRAM, the path that was judged.
+# of the caller, set in a subshell for that search only (SHOULD-6); a relative path is taken under <tree>), an executable file judged by program_rules,
+# every hop of it. The caller runs PROGRAM, the path that was judged.
 resolve_program() {
   case $2 in
     ''|-*) fail "$1: '$2' is not a program name" ;;
     /*) PROGRAM=$2 ;;
     */*) PROGRAM=$3/$2 ;;
-    *) rp_path=$PATH; PATH=$RUN_PATH; PROGRAM=$(command -v "$2") || PROGRAM=; PATH=$rp_path
+    *) PROGRAM=$(PATH=$RUN_PATH; command -v "$2") || PROGRAM=
        [ -n "$PROGRAM" ] || fail "$1: $2 is not found" ;;
   esac
   case $PROGRAM in /*) ;; *) fail "$1: $2 is not found as a program" ;; esac
@@ -125,7 +171,7 @@ engine_rules() {
   rt=/run/user/$(id -u)
   if [ -d "$rt" ]; then set -- "$@" "XDG_RUNTIME_DIR=$rt"; fi
   if [ -S "$rt/bus" ]; then set -- "$@" "DBUS_SESSION_BUS_ADDRESS=unix:path=$rt/bus"; fi
-  ans=$(timeout 60 env -i "$@" "$eng" info --format '{{.Host.Security.Rootless}}' </dev/null 2>/dev/null) || ans=
+  ans=$(timeout -k 5 60 env -i "$@" "$eng" info --format '{{.Host.Security.Rootless}}' </dev/null 2>/dev/null) || ans=
   [ "$ans" = true ] || fail "podman ($eng) does not say that it runs rootless: run it as your own user, with rootless podman"
 }
 
@@ -157,8 +203,10 @@ own_walk() {
 # controls written in UTF-8 (c2 80 to c2 9f), last, so that nothing replaced before can make one. The terminal of VSCodium (xterm.js) reads the code points
 # 144, 155 and 157 as DCS, CSI and OSC in every state. Other bytes of 0x80 and above stay: the letters, the euro sign and the quotes of UTF-8 are kept.
 # Residual: it assumes a UTF-8 terminal; a lone raw byte 0x9b reaches the terminal as it is (VSCodium shows it as U+FFFD), so a terminal in an 8-bit
-# Latin locale could read it as a control. GNU sed (-u: each line is written as soon as it is read).
-filter_out() { LC_ALL=C sed -u 's/[\x00-\x08\x0b-\x1f\x7f]/?/g; s/\xc2[\x80-\x9f]/?/g'; }
+# Latin locale could read it as a control. GNU sed (-u: each line is written as soon as it is read). A c2 that ends a line becomes a `?` too (round 11 on
+# 31ef0b7, SHOULD-2: two filtered streams printed one after the other, the last line of the first ending in c2 and the next starting with 9b, joined a C1).
+# Residual: sed holds a whole line, so a line without end grows the memory of this process (measured: 6 MiB for a line of 2 MiB).
+filter_out() { LC_ALL=C sed -u 's/[\x00-\x08\x0b-\x1f\x7f]/?/g; s/\xc2[\x80-\x9f]/?/g; s/\xc2$/?/'; }
 
 # run_filtered <status file> <command...>: runs the command with stdin from /dev/null (no playbook asks for input, and a container does not read what you
 # type), and its output, stdout and stderr together, through filter_out: what a container prints cannot move the cursor, write the clipboard (OSC 52),

@@ -44,8 +44,9 @@ skopeo=$PROGRAM
 
 digest=$("$skopeo" inspect --no-tags "docker://$repo:$tag" --format '{{.Digest}}')
 # exactly sha256: and 64 lowercase hexadecimal digits: the digest goes into the pin and into the reference that cosign checks (round 11, nit)
+# The digits are listed one by one: a range [0-9a-f] follows the collation of the locale in some bash builds (round 11 on 31ef0b7, nit).
 case "$digest" in
-  sha256:*[!0-9a-f]*) echo "no digest for $repo:$tag" >&2; exit 1 ;;
+  sha256:*[!0123456789abcdef]*) echo "no digest for $repo:$tag" >&2; exit 1 ;;
   sha256:*) [ "${#digest}" -eq 71 ] || { echo "no digest for $repo:$tag" >&2; exit 1; } ;;
   *) echo "no digest for $repo:$tag" >&2; exit 1 ;;
 esac
@@ -144,6 +145,6 @@ awk -v new="$new" -v src="$source" -v day="$day" '
   { print }
 ' "$file" > "$tmp"
 chmod 644 "$tmp"
-mv -f "$tmp" "$file"
+mv -fT -- "$tmp" "$file"
 git --no-pager diff -- "$file"
 echo "Review the diff, then commit it with lsn-push; this script never commits."

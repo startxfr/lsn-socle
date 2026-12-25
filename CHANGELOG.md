@@ -6,6 +6,25 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 11, the review of lsn-security on 31ef0b7 (not OK, two MUSTs), in one commit:
+  - **The environment no longer beats the Makefile** (MUST-1). The loop of S2 made every variable of the environment `override`, like `make -e`: an
+    exported `BUILD_DIR` was what `make clean` removed, `VERSION` replaced the version of `galaxy.yml`, and `PLAIN_CHARS=`, `plain_rest=` or `_plain=`
+    turned the check of `TOOLS_BIN` off (then `TOOLS_BIN='/x";id;"'` ran). A variable of the environment is now an ordinary plain variable: `:=` of
+    the Makefile wins, `?=` keeps it; only `make -e` keeps `override`. The helpers of the checks and their answers are `override`.
+  - **Every hop of a link is judged** (MUST-2), by `chain_hits` in `scripts/run-rules.sh`: a link inside a directory of lsn-socle belongs to the
+    container, which could point it elsewhere once the end was judged. `PATH` entries, programs and the directories on their way (a `python` of a
+    virtual environment reached through a linked directory read the `.pth` the container wrote), the interpreter of a `#!` line, `ENV` and `TOOLS_BIN`.
+    The Makefile judges `PATH` with the same rules through `scripts/path-check.sh` (run by `/bin/sh`), which splits on `:` only (SHOULD-1: an entry
+    with a space escaped the real-path half).
+  - SHOULDs: a byte c2 that ends a line becomes `?` (SHOULD-2: two filtered streams joined a C1); an empty `RUN_PATH` is refused (SHOULD-3: `ee/pin.sh`
+    took `./skopeo`); the status of the allow-list checker counts (SHOULD-4); `TOOLS_BIN` with a space, a tab or a line break at either end is refused
+    (SHOULD-5); `PATH` is set to `RUN_PATH` in a subshell only (SHOULD-6).
+  - Nits: no `PATH` entry under `/proc` and none with `~` or `%`; the interpreter of a `#!` line ends at a space or a tab only; the digits of a digest
+    listed one by one; `mv -fT`; `timeout -k`; `TOOLS_BIN` not in a directory of lsn-socle; stale lines of the Makefile and the docs; the recipe of
+    `test-make` runs `/bin/sh`.
+  - Tests and mutants: test-make 315 cases; 23 mutants re-anchored, 26 new (MLK1-MLK4, MLP1, MX8, MX9, MT36b, MT42-MT56, MPC1-MPC3); MF1, MF3 and MT36
+    move to the make group.
+
 - Round 11, the review of lsn-security on 0d8efd8 (not OK), all in one head:
   - **The tools of the scripts come from `/usr/bin:/bin` only** (M1). `make-run.sh`, `navigator.sh` and `ee/pin.sh` keep the `PATH` of the caller apart,
     judge it with `/usr/bin/realpath`, and use it only to find the navigator, podman, the AWS CLI, `PYTHON`, skopeo and cosign. A `realpath` planted in a
@@ -22,7 +41,7 @@ it is written by hand until git-cliff is configured, with the first release.
   - Nits: the engine is asked under a bound of 60 seconds; `program_rules` refuses a program that cannot be read and a relative interpreter; `navigator.sh
     versions` resolves no navigator and has no label option; a clear message for a toolbox or distrobox with keep-id; `ee/pin.sh` takes a digest of the
     exact shape, runs under `umask 077` and walks from the checked home; the count of the arguments of make keeps its last line break.
-  - Tests and mutants: MT1 to MT41, MA14b, MZ3b; MA18 and MN8 move to the make group (MA18m, MN8m), where their cases now are.
+  - Tests and mutants: 33 MT mutants (MT1 to MT41, with gaps), MA14b, MZ3b; MA18 and MN8 move to the make group (MA18m, MN8m), where their cases now are.
 
 - Round 11, the mutants of the run-path group (on 34accb9): **the cases of a refused `EE_IMAGE` now name the refusal of the
   shape**. They only looked for the word `EE_IMAGE`, which the refusal of an image that is not the pinned one also holds, so a shape

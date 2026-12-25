@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2031  # scripts/run-rules.sh sets PATH to RUN_PATH inside $(...) only (round 11 on 31ef0b7, SHOULD-6): here PATH stays /usr/bin:/bin
 # The body of `make run`. A person runs it: it is the only step of the Makefile that calls a cloud (ADR-0004).
 #
 # Everything the person gives (PLAYBOOK, ENV, STEP, SHA, EXTRA, KUBECONFIG_FILE, EE_IMAGE) reaches this script as an ENVIRONMENT VARIABLE RUN_* that make exports
@@ -163,9 +164,10 @@ case $RUN_ENV in
   /*) env_abs=$RUN_ENV ;;
   *) env_abs=$TREE_REAL/$RUN_ENV ;;
 esac
-env_real=$(realpath --canonicalize-missing -- "$env_abs") || fail "ENV cannot be resolved"
-if in_lsn_dirs "$env_abs" || in_lsn_dirs "$env_real"; then
-  fail "ENV is $RUN_ENV, in a directory of lsn-socle that the containers of the runs can write: keep the environment file elsewhere"
+# Every hop is judged (chain_hits, round 11 on 31ef0b7, MUST-2): through a link inside such a directory, the container chose which of your files was read.
+if chain_hits "$env_abs"; then
+  fail "ENV is $RUN_ENV, in a directory of lsn-socle that the containers of the runs can write (or reached through a link into one): keep the" \
+    "environment file elsewhere"
 fi
 # own_dir <label> <path>: in scripts/run-rules.sh
 # dedicated <name> <real path>: the only place of each directory of the run, exactly (round 10, A-F2: a deny-list under the home let through ~/go/bin, a
@@ -211,7 +213,7 @@ git_rule() {
   env -i "PATH=$PATH" "HOME=$HOME" /bin/sh roles/tofu/files/refuse-git-path.sh "$2" >/dev/null 2>&1 || fail "$1 is inside a Git work tree"
   [ -d "$2" ] || return 0
   # down four levels; an error of the search, more than 60 seconds, or more than 1000 names found is a no
-  found=$(timeout 60 find "$2" -maxdepth 4 \( -name .git -o -name HEAD \) -print 2>&1) || fail "$1 cannot be searched for Git repositories"
+  found=$(timeout -k 5 60 find "$2" -maxdepth 4 \( -name .git -o -name HEAD \) -print 2>&1) || fail "$1 cannot be searched for Git repositories"
   [ "$(printf '%s\n' "$found" | wc -l)" -le 1000 ] || fail "$1 holds too many names to be searched for Git repositories"
   printf '%s\n' "$found" | while IFS= read -r hit; do
     case $hit in
@@ -261,7 +263,7 @@ EEV_SECRETS=
 # The containers of the runs write in the output root: a program kept there (a bin/, a virtual environment, any executable file) is what a container may
 # have rewritten (lsn-main, 2026-12-21: helper scripts were kept there). The providers that tofu keeps under .terraform/ run in the containers only.
 # Bounded to 60 seconds like the search for repositories; three names at most.
-progs=$( { timeout 60 find "$OUTPUT_ROOT" -path '*/.terraform' -prune -o \( -type d \( -name bin -o -name venv -o -name .venv \) -o -type f -perm /111 \) -print \
+progs=$( { timeout -k 5 60 find "$OUTPUT_ROOT" -path '*/.terraform' -prune -o \( -type d \( -name bin -o -name venv -o -name .venv \) -o -type f -perm /111 \) -print \
   2>/dev/null || true; } | head -n 3)
 # the names were made by containers: printed through filter_out, the filter of run_filtered (L-d, C1)
 [ -z "$progs" ] || printf 'warning: the output root holds programs that the containers of the runs could rewrite, never run them on the host:\n%s\n' "$progs" \

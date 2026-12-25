@@ -133,6 +133,50 @@ for v in 'rel/bin' '/a b' "/a'b" '/a;b'; do
   out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" TOOLS_BIN="$v" make -s --no-print-directory run-image 2>&1)
   check_has "make refuses TOOLS_BIN=$v" "$out" "TOOLS_BIN must be a plain absolute path"
 done
+# the environment never beats an assignment of the Makefile (lsn-security, round 11 on 31ef0b7, MUST-1: with override, an exported BUILD_DIR was what
+# make clean removed, VERSION replaced the one of galaxy.yml, and PLAIN_CHARS=, plain_rest= or _plain= turned the check of TOOLS_BIN off)
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" BUILD_DIR="$D/other-build" make -n -s --no-print-directory clean 2>&1)
+CASES=$((CASES + 1))
+if printf '%s\n' "$out" | grep -qxF 'rm -rf build .ansible' && ! printf '%s\n' "$out" | grep -qF "$D/other-build"; then
+  echo "ok   make clean removes build/, never a BUILD_DIR of the environment"
+else echo "FAIL make clean took BUILD_DIR from the environment:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+gv=$(sed -n 's/^version: *//p' galaxy.yml)
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" VERSION=9.9.9-from-env make -n -s --no-print-directory changelog 2>&1)
+CASES=$((CASES + 1))
+if [ -n "$gv" ] && printf '%s\n' "$out" | grep -qF "\\[$gv\\]" && ! printf '%s\n' "$out" | grep -qF 9.9.9-from-env; then
+  echo "ok   make changelog takes the version of galaxy.yml, never VERSION of the environment"
+else echo "FAIL make changelog took VERSION from the environment:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+for how in env cmd; do
+  if [ "$how" = env ]; then
+    out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" TOOLS_BIN='/a;b' PLAIN_CHARS= plain_rest= _plain= make -s --no-print-directory run-image 2>&1)
+  else out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory run-image TOOLS_BIN='/a;b' PLAIN_CHARS= plain_rest= _plain= 2>&1); fi
+  check_has "make refuses TOOLS_BIN=/a;b with the helpers of its check emptied from the $how" "$out" "TOOLS_BIN must be a plain absolute path"
+done
+# the Makefile stops when scripts/path-check.sh gives no answer at all (here: make run from another directory, where the helper is not found)
+out=$(cd "$D" && env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory -f "$OLDPWD/Makefile" help 2>&1)
+check_has "make stops when scripts/path-check.sh gives no answer" "$out" "scripts/path-check.sh gave no answer"
+# a space, a tab or a line break at either end of TOOLS_BIN (SHOULD-5: $(strip) and $(words) did not see them), and a TOOLS_BIN in a directory of
+# lsn-socle, by its path or through a link (nit): git-cliff is downloaded there and then run on the host
+tools_refused() {
+  out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" TOOLS_BIN="$2" make -s --no-print-directory run-image 2>&1)
+  check_has "make refuses TOOLS_BIN $1" "$out" "${3:-TOOLS_BIN must be a plain absolute path}"
+}
+nl='
+'
+tools_refused "with a space at its start" ' /a/b'
+tools_refused "with a space at its end" '/a/b '
+tools_refused "with a line break at its start" "$nl/a/b"
+tools_refused "with a line break at its end" "/a/b$nl"
+tools_refused "with a tab at its end" "$(printf '/a/b\t')"
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory run-image 'TOOLS_BIN=/a/b ' 2>&1)
+check_has "make refuses TOOLS_BIN with a space at its end on the command line" "$out" "TOOLS_BIN must be a plain absolute path"
+tools_refused "in a directory of lsn-socle" "$D/home/.cache/lsn-socle/tools" "TOOLS_BIN is $D/home/.cache/lsn-socle/tools, in a directory of lsn-socle"
+ln -s "$D/home/.cache/lsn-socle" "$D/tools-link"
+tools_refused "through a link into a directory of lsn-socle" "$D/tools-link/bin" "TOOLS_BIN is $D/tools-link/bin, in a directory of lsn-socle"
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" TOOLS_CHECK=ok TOOLS_BIN="$D/tools-link/bin" make -s --no-print-directory run-image 2>&1)
+check_has "make: TOOLS_CHECK=ok of the environment does not replace the check of TOOLS_BIN" "$out" "TOOLS_BIN is $D/tools-link/bin, in a directory of lsn-socle"
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory run-image TOOLS_CHECK=ok TOOLS_BIN="$D/tools-link/bin" 2>&1)
+check_has "make: TOOLS_CHECK=ok of the command line does not replace the check of TOOLS_BIN" "$out" "TOOLS_BIN is $D/tools-link/bin, in a directory of lsn-socle"
 
 # End to end: make run with a stub navigator. Another image runs only when both words are typed on the command line of make (round 10, C1).
 # the dedicated directories of the run under the home of the test (round 10, A-F2: make run mounts no other directory)
@@ -199,7 +243,7 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   else echo "FAIL make run: the checker got another PATH, or no run:"; cat "$D/py-path" 2>/dev/null | sed 's/^/    /'; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
   # PATH holds no directory of lsn-socle, by its written path or by its real path through a link (lsn-security, round 10, L-c)
   ln -s "$H/.cache/lsn-socle" "$D/cache-link"
-  # make itself refuses first (the Makefile, by the text and by $(realpath), before any program of that PATH runs), and make-run.sh refuses by itself (M1).
+  # make itself refuses first (the Makefile, by scripts/path-check.sh, before any program of that PATH runs), and make-run.sh refuses by itself (M1).
   # A linked entry whose target holds a realpath that lies (it answers /usr/bin) is refused by both: the real path comes from /usr/bin/realpath (C2).
   # The entries exist: a missing one holds no program, and make-run.sh judges it by its real path all the same.
   mkdir -p "$H/.cache/lsn-socle/bin" "$H/.cache/lsn-socle/lie"; ln -s "$H/.cache/lsn-socle/lie" "$D/mybin"
@@ -216,6 +260,67 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
     else echo "FAIL make-run.sh: PATH with $p was not refused, or a tool of it ran:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
   done
   rm -f "$D/tool-ran"
+  # every hop of a link chain (lsn-security, round 11 on 31ef0b7, MUST-2): a link inside a directory of lsn-socle belongs to the container, which can point
+  # it elsewhere once the end was judged. A link to a link into the cache; an entry whose end is a plain directory now, through a link of the cache (the
+  # swap); an entry with a space in its name, which the Makefile split on before (SHOULD-1): refused by the Makefile and by make-run.sh
+  mkdir -p "$H/.cache/lsn-socle/hop" "$D/benign" "$D/sp"
+  ln -s "$D/cache-link/hop" "$D/hop2"
+  ln -s "$D/benign" "$H/.cache/lsn-socle/hop/flip"; ln -s "$H/.cache/lsn-socle/hop/flip" "$D/swap"
+  ln -s "$H/.cache/lsn-socle/hop" "$D/sp/my bin"
+  for p in "$D/hop2" "$D/swap" "$D/sp/my bin"; do
+    rm -f "$D/nav-argv"; out=$(run "PATH=$p:$D/bin:$PATH" --)
+    CASES=$((CASES + 1))
+    if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "*** PATH holds $p, a directory of lsn-socle"; then echo "ok   make: refuses PATH with $p (a link on its way)"
+    else echo "FAIL make: PATH with $p was not refused by the Makefile:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+    out=$(run_direct "PATH=$p:$D/bin:$PATH")
+    CASES=$((CASES + 1))
+    if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "make run: PATH holds $p, a directory of lsn-socle"; then echo "ok   make-run.sh: refuses PATH with $p (a link on its way)"
+    else echo "FAIL make-run.sh: PATH with $p was not refused:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  done
+  # the answer of the check cannot be given from outside: PATH_CHECK=ok of the environment or of the command line
+  for how in env cmd; do
+    rm -f "$D/nav-argv"
+    if [ "$how" = env ]; then out=$(run "PATH_CHECK=ok" "PATH=$D/swap:$D/bin:$PATH" --); else out=$(run "PATH=$D/swap:$D/bin:$PATH" -- PATH_CHECK=ok); fi
+    CASES=$((CASES + 1))
+    if [ ! -f "$D/nav-argv" ] && printf '%s\n' "$out" | grep -qF "*** PATH holds $D/swap, a directory of lsn-socle"; then echo "ok   make: PATH_CHECK=ok of the $how does not replace the check"
+    else echo "FAIL make: PATH_CHECK=ok of the $how replaced the check:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  done
+  # a link to a plain directory is still accepted
+  ln -s "$D/benign" "$D/ok-link"
+  rm -f "$D/nav-argv"; out=$(run "PATH=$D/ok-link:$D/bin:$PATH" --)
+  CASES=$((CASES + 1))
+  if [ -f "$D/nav-argv" ]; then echo "ok   make run: a PATH entry linked to a plain directory is accepted"
+  else echo "FAIL make run: a PATH entry linked to a plain directory was refused:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+  # a loop of links is a no (more than 40 links), and a .. after a plain directory comes back to the swap link, which is judged
+  ln -s "$D/loop-b" "$D/loop-a"; ln -s "$D/loop-a" "$D/loop-b"
+  out=$(run_direct "PATH=$D/loop-a:$D/bin:$PATH")
+  check_has "make-run.sh: refuses PATH with a loop of links" "$out" "make run: PATH holds $D/loop-a, a directory of lsn-socle"
+  out=$(run_direct "PATH=$D/benign/../swap:$D/bin:$PATH")
+  check_has "make-run.sh: refuses PATH with $D/benign/../swap" "$out" "make run: PATH holds $D/benign/../swap, a directory of lsn-socle"
+  # the name of the interpreter of a #! line ends at a space or a tab only, as the kernel reads it: a \v does not end it (nit)
+  printf '#!/usr/bin/env\013%s/.cache/lsn-socle/bin/x\n' "$H" > "$D/nav-vt.sh"; chmod 755 "$D/nav-vt.sh"
+  out=$(run_direct "NAVIGATOR=$D/nav-vt.sh")
+  check_has "make-run.sh: judges the whole interpreter of a #! line with a \\v" "$out" "make run: NAVIGATOR runs /usr/bin/env"
+  # no entry under /proc (/proc/self/cwd is judged at the tree and used from the directory of the run), no ~ or % (nit)
+  for p in /proc/self/cwd "$D/a~b" "$D/a%b"; do
+    out=$(run_direct "PATH=$p:$D/bin:$PATH")
+    check_has "make-run.sh: refuses PATH with $p" "$out" "make run: PATH holds $p"
+  done
+  # a program reached through a linked directory: a python of a virtual environment reads pyvenv.cfg and site-packages from the directory it was started
+  # from, so the directories on its way count, not only the real path of the file (MUST-2, case a); the link goes through another link, so no text of
+  # it names the cache
+  mkdir -p "$H/.cache/lsn-socle/venv/bin"; ln -s "$(command -v python3)" "$H/.cache/lsn-socle/venv/bin/python"; ln -s "$D/cache-link/venv" "$D/venv-link"
+  out=$(run_direct "PYTHON=$D/venv-link/bin/python")
+  check_has "make-run.sh: refuses a PYTHON reached through a linked directory of lsn-socle" "$out" "make run: PYTHON is $D/venv-link/bin/python, in a directory of lsn-socle"
+  # the interpreter of a #! line through the swap link
+  printf '#!%s/swap/sh\n' "$D" > "$D/nav-swap.sh"; chmod 755 "$D/nav-swap.sh"
+  out=$(run_direct "NAVIGATOR=$D/nav-swap.sh")
+  check_has "make-run.sh: refuses a navigator whose interpreter goes through a link of lsn-socle" "$out" "make run: NAVIGATOR runs $D/swap/sh, in a directory of lsn-socle"
+  # ENV through a link of the cache: the container would choose which of your files is read (MUST-2, case c)
+  mkdir -m 700 "$D/mine"; cp "$D/env.yml" "$D/mine/lab.yml"
+  ln -s "$D/mine" "$H/.cache/lsn-socle/hop/envs"; ln -s "$D/cache-link/hop/envs" "$D/envs-link"
+  out=$(run_direct "RUN_ENV=$D/envs-link/lab.yml")
+  check_has "make-run.sh: refuses an ENV reached through a link of lsn-socle" "$out" "make run: ENV is $D/envs-link/lab.yml, in a directory of lsn-socle"
   # the tools of make-run.sh come from /usr/bin:/bin only (lsn-security, round 11, C2): a stub of each, in a directory of lsn-socle (refused by path_rules,
   # which ran after id, awk, stat and realpath of that PATH before) and in a plain directory of PATH (taken), never runs; each one records its name
   mkdir -p "$H/.cache/lsn-socle/bin"; mkdir -m 700 "$D/tools"
@@ -461,6 +566,8 @@ fo_case "NUL, SOH, ESC and CR; the tab stays" '\000\001\033\015\011\101' "3f 3f 
 fo_case "DEL" '\177\101' "3f 41"
 fo_case "the letters, the euro sign and the quotes of UTF-8 stay" '\303\251\342\202\254\342\200\234\342\200\235' "c3 a9 e2 82 ac e2 80 9c e2 80 9d"
 fo_case "the lines stay" 'a\nb\n' "61 0a 62 0a"
+fo_case "a c2 that ends a line, which the next stream could complete into a C1" 'a\302\nb\n' "61 3f 0a 62 0a"
+fo_case "a c2 that ends the stream" 'a\302' "61 3f"
 
 # own_dir: a stat that fails is a no, with its own message (MA19 survived on 34adae4: the owner check refused too, with another message). The function of
 # scripts/run-rules.sh, called directly with a stat that fails: the tools of the scripts come from /usr/bin:/bin, so a stub on PATH never runs (C2).
@@ -512,15 +619,22 @@ else echo "FAIL valid() of make-run.sh or locale_rules does not run grep under L
 # run of release.mk takes its private directory under /tmp, never TMPDIR
 CASES=$((CASES + 1))
 # shellcheck disable=SC2016  # lines of ee/pin.sh and release.mk, matched as text
-if grep -qxF 'tmp=$(mktemp "$file.XXXXXX")' ee/pin.sh && grep -qxF 'mv -f "$tmp" "$file"' ee/pin.sh && ! grep -qE 'mktemp( -d)?\)' ee/pin.sh \
+if grep -qxF 'tmp=$(mktemp "$file.XXXXXX")' ee/pin.sh && grep -qxF 'mv -fT -- "$tmp" "$file"' ee/pin.sh && ! grep -qE 'mktemp( -d)?\)' ee/pin.sh \
   && grep -qF 'd=$$(env -u TMPDIR mktemp -d)' release.mk && ! grep -qF 'd=$$(mktemp -d)' release.mk; then echo "ok   ee/pin.sh and the changelog run make no file under TMPDIR"
 else echo "FAIL ee/pin.sh or the changelog run makes a file under TMPDIR"; FAILED=$((FAILED + 1)); fi
 # every allow-list of match or search in the roles ends with \Z, not $, which also takes a last line break (lsn-security, round 11, S3); the named
 # exceptions: a deny list (a line break there only adds a refusal), and searches of the lines of a file and of DNS records, where none can arrive
 CASES=$((CASES + 1))
-dollar=$(python3 -I tests/make/allowlist_anchors.py)
-if [ -z "$dollar" ]; then echo "ok   every allow-list of match or search in the roles ends with \\Z"
-else echo "FAIL allow-lists of match or search that end with \$: $dollar"; FAILED=$((FAILED + 1)); fi
+# its status counts (lsn-security, round 11 on 31ef0b7, SHOULD-4: a crash printed nothing and passed)
+dollar=$(python3 -I tests/make/allowlist_anchors.py) && al_rc=0 || al_rc=$?
+if [ "$al_rc" -eq 0 ] && [ -z "$dollar" ]; then echo "ok   every allow-list of match or search in the roles ends with \\Z"
+else echo "FAIL allow-lists of match or search that end with \$ (status $al_rc): $dollar"; FAILED=$((FAILED + 1)); fi
+# PATH is set to RUN_PATH in a subshell only (SHOULD-6: set in the shell of the script, a signal in that window ran the EXIT trap from RUN_PATH)
+CASES=$((CASES + 1))
+# shellcheck disable=SC2016  # lines of run-rules.sh, matched as text
+if grep -qF 'PROGRAM=$(PATH=$RUN_PATH; command -v "$2") || PROGRAM=' scripts/run-rules.sh && grep -qF 'op=$(PATH=$RUN_PATH; command -v "$1") || op=' scripts/run-rules.sh \
+  && ! grep -qE '(^|[;[:space:]])PATH=[$]RUN_PATH;' scripts/run-rules.sh; then echo "ok   run-rules.sh sets PATH to RUN_PATH in a subshell only"
+else echo "FAIL run-rules.sh sets PATH to RUN_PATH in its own shell"; FAILED=$((FAILED + 1)); fi
 
 # The walk of dedicated() fails closed (lsn-main on be1d6c4): with the exact check taken out, a path outside the home whose parents do not exist (so no
 # parent is judged on the way) is refused by the check after the walk. No make path reaches it while the exact check holds: the function is called directly.
@@ -647,8 +761,10 @@ if [ "$rc" -ne 0 ] && [ ! -f "$PB/cosign-ran" ] && printf '%s\n' "$out" | grep -
 else echo "FAIL ee/pin.sh looked for cosign elsewhere than on the PATH of the caller (rc $rc): $out"; FAILED=$((FAILED + 1)); fi
 # no skopeo on the PATH of the caller: refused, even with the skopeo of /usr/bin on this host
 pin_refused "a PATH without skopeo" "skopeo is needed" "$PB/home" "$PB/home"
+# relative entries only: RUN_PATH is empty, and bash's command -v with PATH= takes ./skopeo (lsn-security, round 11 on 31ef0b7, SHOULD-3)
+pin_refused "a PATH of relative entries only" "PATH holds no absolute directory" "bin:." "$PB/home"
 # a digest of another shape than sha256: and 64 lowercase hexadecimal digits (MT33)
-for dg in sha256:ABC sha256:0000 "sha256:$(printf '%063dg' 0)"; do
+for dg in sha256:ABC sha256:0000 "sha256:$(printf '%063dg' 0)" "sha256:$(printf '%065d' 0)"; do
   # shellcheck disable=SC2016  # the body of the stub, expanded when it runs
   printf '#!/bin/sh\ncase $1 in inspect) echo %s ;; *) exit 1 ;; esac\n' "$dg" > "$PB/badsk/skopeo"; chmod 755 "$PB/badsk/skopeo"
   pin_refused "the digest $dg" "no digest for" "$PB/badsk:$PB/bin:/usr/bin:/bin" "$PB/home"
