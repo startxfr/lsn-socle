@@ -1953,7 +1953,9 @@
       - >-
         "$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter environment override,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))"
         in test_makefile
-      - '"$(filter environment%," not in test_makefile'
+      # no loop takes the origins by the pattern environment% (that pattern also holds "environment override", which the first loop must leave to the
+      # second); the image gate reads ORIGIN_EE_IMAGE* with that pattern on purpose, so only the form on $(origin ...) is refused
+      - '"$(filter environment%,$(origin" not in test_makefile'
       - test_makefile | regex_findall('(?m)^override export RUN_[A-Z_]+ :=') | length == 8
       # the image (round 10, N3; the behaviour is tested with the real make on the host: make test-make): the origins are read before the loops make every
       # typed value plain text, EE_PUBLISHED is never taken from outside, the confirming word comes from the command line only

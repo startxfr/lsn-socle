@@ -27,6 +27,8 @@ it is written by hand until git-cliff is configured, with the first release.
   - The make group of the mutants runs test-make in a new user and network namespace (`unshare --map-current-user --net`), checked before the
     first mutant, or not at all: MT10 sent the real navigator to the real podman of the host, which pulled the pinned image into the home of the test,
     and MT8 ran the real podman, skopeo and aws. test-make removes its directory on EXIT, INT and TERM, read-only layers included.
+  - The static test of the two loops refuses `$(filter environment%,$(origin`, not every `$(filter environment%,`: the image gate reads
+    `ORIGIN_EE_IMAGE*` with that pattern on purpose, and the wider form failed test-gitops.
 
 - Round 11, the review of lsn-security on 0d8efd8 (not OK), all in one head:
   - **The tools of the scripts come from `/usr/bin:/bin` only** (M1). `make-run.sh`, `navigator.sh` and `ee/pin.sh` keep the `PATH` of the caller apart,
