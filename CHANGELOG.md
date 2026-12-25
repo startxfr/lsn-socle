@@ -6,6 +6,9 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- `examples/environment.yml.example`: the commented `chart_repo_url` shows the default, the repository of the line 21 (`/21`), not `stable`, which
+  keeps only the two latest versions of each chart.
+
 - Round 11, the review of lsn-security on 31ef0b7 (not OK, two MUSTs), in one commit:
   - **The environment no longer beats the Makefile** (MUST-1). The loop of S2 made every variable of the environment `override`, like `make -e`: an
     exported `BUILD_DIR` was what `make clean` removed, `VERSION` replaced the version of `galaxy.yml`, and `PLAIN_CHARS=`, `plain_rest=` or `_plain=`
