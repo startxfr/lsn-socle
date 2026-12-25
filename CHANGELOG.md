@@ -9,6 +9,9 @@ it is written by hand until git-cliff is configured, with the first release.
 - `examples/environment.yml.example`: the commented `chart_repo_url` shows the default, the repository of the line 21 (`/21`), not `stable`, which
   keeps only the two latest versions of each chart.
 
+- The static test of the two loops refuses a loop on the origins by the pattern `environment%` in any spelling (spaces, `%environment%`), by a regular
+  expression, and counts the two uses of `$(filter environment%,` by the image gate, so a third one shows (lsn-main and lsn-security on 9e35fd2).
+
 - Round 11, the review of lsn-security on 31ef0b7 (not OK, two MUSTs), in one commit:
   - **The environment no longer beats the Makefile** (MUST-1). The loop of S2 made every variable of the environment `override`, like `make -e`: an
     exported `BUILD_DIR` was what `make clean` removed, `VERSION` replaced the version of `galaxy.yml`, and `PLAIN_CHARS=`, `plain_rest=` or `_plain=`
