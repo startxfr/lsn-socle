@@ -2,7 +2,7 @@
 
 - Status: draft (target 2027-02-19, two weeks before the lsn-operator `v0.12` gate of 2027-03-05)
 - Owner: lsn-socle (Claude session, coordinated by lsn-main); cloud runs by Christophe Larue
-- Created: 2026-12-10 · Updated: 2026-12-13 (T6: the compact run of `lsnsocle-c3`)
+- Created: 2026-12-10 · Updated: 2026-12-25 (T13 the finalizer guard and T14 the mutation tests without real tools, v0.12 backlog)
 - Design: [ADR-0010](../adr/ADR-0010-compact-cluster-and-okd-on-aws.md) (2026-12-12, accepted by the user on 2026-12-19, the `allinone` measure stays open): sizing, cost, sourcing, and what is not known.
 - Related: [WP-0001](WP-0001-aws-ipi-sno-and-prerequisites.md), [ADR-0005](../adr/ADR-0005-openshift-baseline-from-lsn-startx-context.md),
   [ADR-0007](../adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md),
@@ -159,6 +159,31 @@ the WP-0003 figures of the single node):
       `LC_CTYPE`, `NAVIGATOR` and `PYTHON`, the digest compared, links into `.gnupg`, `:ro` on every read-only mount, `XDG_RUNTIME_DIR` present, the
       Git work tree check); the nits (a bound on the YAML parse of `normalise-run.py`, the pinned image must hold `@sha256:`, `verify_charts.py` echoes
       no helm output, the user-site `.pth` of the real home as a residual). *(lsn-socle)*
+- [ ] T13 (v0.12 backlog, user decisions of 2026-12-23 through lsn-main; lsn-security round 11, point 10) Guard the finalizer of the Suite from the
+      cluster side. A cluster-scoped ValidatingAdmissionPolicy and its binding refuse removing `lasuite.startx.fr/finalizer` from a `Suite`, except for the
+      service account of the operator and an admin group named at install. Threat: whoever can patch a `Suite` and drops the finalizer skips the clean-up
+      of the operator. Design to agree in the plan with lsn-operator, then reviewed by lsn-security:
+      - The two manifests live in lsn-operator, at a release tag; lsn-socle installs them through Argo CD. The hand-over format is agreed with
+        lsn-operator: an Application on a path of the operator repository at that tag, or the La Suite chart `suite` (then with helm-hachley).
+      - The source is pinned: `targetRevision` is the commit SHA of the release tag (the tag as a comment), and the role checks that the tag resolves to
+        that SHA; selfHeal on.
+      - The AppProject: no new glob destination. `clusterResourceWhitelist` matches a group and a kind, not a name, so the preferred form is a dedicated
+        AppProject that whitelists only `ValidatingAdmissionPolicy` and `ValidatingAdmissionPolicyBinding` (group `admissionregistration.k8s.io`), takes
+        only the operator repository at the release SHA as source, and has no namespace destination. Check what the Argo CD of the pinned GitOps operator
+        offers first. Fallback, if it cannot be narrowed: enforcement by review. lsn-security decides between the two.
+      - One inventory variable (name to agree, under `socle_gitops`) holds the admin group and feeds both the binding and the value of the operator; if the
+        operator value is set elsewhere, the role compares the two and fails closed when they differ.
+      - Tests: the rendering offline (the policy, the binding, the AppProject and its whitelist), the refusals (a tag that does not resolve to the SHA, an
+        admin group that differs from the operator's, a whitelist wider than the two kinds); then a lab run by the user where a user outside the group
+        cannot remove the finalizer and the operator still can. *(lsn-socle with lsn-operator; after an lsn-operator release that ships the manifests)*
+- [ ] T14 (v0.12 backlog, lsn-security and lsn-main, round 11, 2026-12-25) Mutation tests that cannot reach the real tools. The make group runs test-make
+      in a network namespace only, which leaves the Unix sockets reached by a path (the D-Bus of the user, the podman pause process) and the files of the
+      host reachable, so MT8 and MT10, whose mutation sends the tests to the real podman, skopeo, aws or ansible-navigator, are left out by name. The
+      notes of lsn-security for the design: an outer `unshare --map-root-user --mount --net`; stubs bind-mounted over `/usr/bin/podman`, `skopeo`, `aws`
+      and `ansible-navigator`; a tmpfs over `/run/user/<uid>` and `/dev/shm`; then `setpriv` to uid 0 with no capabilities and `--no-new-privs`; show that
+      podman as euid 0 fails closed (EACCES); keep the probe (loopback only, no bus, an empty runtime directory) and `RLIMIT_CORE` (0, 0). The `uid_rules`
+      of the run refuse the nested `--map-user` form (uid_map `1000 0 1`, the keep-id case), so the design must pass them or state why a test may bypass
+      them. Then MT8 and MT10 run again. *(lsn-socle; reviewed by lsn-security before any run)*
 - [ ] T8 The compatibility page: the OKD and compact rows, with their dates.
 
 ## Done criteria
