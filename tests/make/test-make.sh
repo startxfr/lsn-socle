@@ -446,9 +446,11 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   # a prefix of 4096 bytes or more is a yes (PATH itself stops at 4000 characters, so chain_hits is asked directly)
   long=$D; while [ "${#long}" -lt 4100 ]; do long=$long/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done
   CASES=$((CASES + 1))
+  # shellcheck disable=SC2016  # the script of sh -c, expanded by that shell
   if env -i PATH=/usr/bin:/bin /bin/sh -c '. ./scripts/run-rules.sh; chain_hits "$1"' sh "$long"; then echo "ok   chain_hits: a path of 4096 bytes or more is a yes"
   else echo "FAIL chain_hits: a path of 4096 bytes or more is a no"; FAILED=$((FAILED + 1)); fi
   CASES=$((CASES + 1))
+  # shellcheck disable=SC2016  # the script of sh -c, expanded by that shell
   if env -i PATH=/usr/bin:/bin /bin/sh -c '. ./scripts/run-rules.sh; chain_hits "$1"' sh "$D/benign"; then echo "FAIL chain_hits: a plain directory is a yes"; FAILED=$((FAILED + 1))
   else echo "ok   chain_hits: a plain directory is a no"; fi
   # S6: a python of a virtual environment whose pyvenv.cfg names a home in the cache, or whose lib/ is a link into it
@@ -471,10 +473,14 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   done
   # S11: KUBECONFIG_FILE in a directory of lsn-socle, written or through a link
   : > "$H/.cache/lsn-socle/kc"; ln -s "$D/cache-link" "$D/kc-link"
-  for k in "$H/.cache/lsn-socle/kc" "$D/kc-link/kc"; do
+  : > "$D/benign/kc"
+  for k in "$H/.cache/lsn-socle/kc" "$D/kc-link/kc" "$D/swap/kc"; do
     out=$(run_direct "RUN_KUBECONFIG_FILE=$k")
     check_has "make-run.sh: refuses KUBECONFIG_FILE=$k" "$out" "make run: KUBECONFIG_FILE is $k, in a directory of lsn-socle"
   done
+  # shellcheck disable=SC2088  # the text ~/ that make-run.sh expands from HOME
+  out=$(run_direct "RUN_KUBECONFIG_FILE=~/.cache/lsn-socle/kc")
+  check_has "make-run.sh: refuses KUBECONFIG_FILE=~/.cache/lsn-socle/kc" "$out" "make run: KUBECONFIG_FILE is ~/.cache/lsn-socle/kc, in a directory of lsn-socle"
   # S12: scripts/no-other-cluster.sh judges its PATH by the same rules (dry run: it prints the calls, runs none)
   out=$(env -i PATH="$H/.cache/lsn-socle/bin:/usr/bin:/bin" HOME="$D" sh scripts/no-other-cluster.sh --dry-run 2>&1)
   check_has "no-other-cluster.sh: refuses a PATH with a directory of lsn-socle" "$out" "no-other-cluster: PATH holds $H/.cache/lsn-socle/bin, a directory of lsn-socle"

@@ -26,9 +26,10 @@ it is written by hand until git-cliff is configured, with the first release.
   - **Nits**: the answers of `scripts/path-check.sh` are compared whole, with its exit status; make runs only from the root of the tree; make -e no
     longer replaces `NAVIGATOR_TEST`, `GIT_CLIFF_KEPT`, `GIT_CLIFF_ARCHIVE` or `COLLECTION_TARBALL`; a working directory with a `:` is named. The texts
     that said an emptied `PLAIN_CHARS` turned the check off are corrected: a widened one did, and MT46 is now killed by that case (S8).
-  - **Tests and mutants**: test-make 354 cases (positive controls for make and make -e; copies of the Makefile whose loops miss a variable stop make;
+  - **Tests and mutants**: test-make 356 cases (positive controls for make and make -e; copies of the Makefile whose loops miss a variable stop make;
     no reference to a variable with another character in its name); the static run-path asserts follow the new lines and refuse a pattern on an origin
-    in any spelling but `command%`, and findstring; 343 mutants: 18 re-anchored, MPC1 now judges the last entry only, 19 new (MLN1 to MLN19). In the
+    in any spelling but `command%`, and findstring; 348 mutants: 18 re-anchored, MPC1 now judges the last entry only, 24 new (MLN1 to MLN24; MLN21 and MLN23 drop the second check, real_hits,
+    and are equivalent in effect: chain_hits walks every link physically). In the
     make group, a mutant that the last check of the environment stops in `make run-image` counts as KILLED.
 
 - `examples/environment.yml.example`: the commented `chart_repo_url` shows the default, the repository of the line 21 (`/21`), not `stable`, which
