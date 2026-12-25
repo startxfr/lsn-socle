@@ -24,6 +24,9 @@ it is written by hand until git-cliff is configured, with the first release.
     `test-make` runs `/bin/sh`.
   - Tests and mutants: test-make 315 cases; 23 mutants re-anchored, 26 new (MLK1-MLK4, MLP1, MX8, MX9, MT36b, MT42-MT56, MPC1-MPC3); MF1, MF3 and MT36
     move to the make group.
+  - The make group of the mutants runs test-make in a new user and network namespace (`unshare --map-current-user --net`), checked before the
+    first mutant, or not at all: MT10 sent the real navigator to the real podman of the host, which pulled the pinned image into the home of the test,
+    and MT8 ran the real podman, skopeo and aws. test-make removes its directory on EXIT, INT and TERM, read-only layers included.
 
 - Round 11, the review of lsn-security on 0d8efd8 (not OK), all in one head:
   - **The tools of the scripts come from `/usr/bin:/bin` only** (M1). `make-run.sh`, `navigator.sh` and `ee/pin.sh` keep the `PATH` of the caller apart,

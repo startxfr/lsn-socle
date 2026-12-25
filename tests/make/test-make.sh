@@ -13,7 +13,12 @@ command -v make >/dev/null 2>&1 || { echo "test-make: make is not found" >&2; ex
 PINNED=$(sed -n 's/^ *image: *//p' ansible-navigator.yml | head -n 1)
 [ -n "$PINNED" ] || { echo "test-make: no pinned image in ansible-navigator.yml" >&2; exit 2; }
 D=$(mktemp -d "${TMPDIR:-/tmp}/lsn-socle-test-make.XXXXXX") || exit 2
-trap 'rm -rf "$D"' EXIT
+# removed on every way out, a read-only directory too (a rootless image store that a mutant made the real podman write there, MT10, had 0555
+# layers): EXIT, and INT or TERM (the harness stops a case with timeout) through exit (lsn-main, 2026-12-25)
+cleanup() { chmod -R u+w "$D" 2>/dev/null; rm -rf "$D"; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 FAILED=0
 CASES=0
 

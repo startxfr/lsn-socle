@@ -11,6 +11,9 @@ environment, and the mutant is
 Before any mutant, each suite it needs runs once on an unmutated copy (the BASELINE) and must end with failed=0: otherwise nothing is judged (exit 2).
 Exit 0 only when at least one mutant ran and every one is KILLED; 1 when one is not; 2 when the baseline fails, no mutant matches, or the harness fails.
 It runs offline, calls no cloud API and touches the tree only through the copies (in $TMPDIR, removed at the end). The image must be built (make ee-build).
+The make suite runs test-make in a new user and network namespace (unshare --map-current-user --net: the same uid, no network but a loopback that is
+down), checked before the first mutant: a mutant that sends the tests to the real podman, skopeo or aws of the host (MT8, MT10) reaches no registry
+and no cloud (lsn-main, 2026-12-25). Without such a namespace the make suite does not run (exit 2).
 
   python3 tests/mutation/run.py --list
   python3 tests/mutation/run.py MK18 MP3              (names, or the first word of a name)
@@ -45,6 +48,14 @@ MAKE = 'tests/make/test-make.sh'
 RECAP = re.compile(r'^localhost\s+: ok=(\d+)\s+changed=\d+\s+unreachable=\d+\s+failed=(\d+)', re.M)
 FATAL = re.compile(r'^fatal: \[localhost\]: FAILED!', re.M)
 TASK = re.compile(r'^TASK \[(.*?)\] \*', re.M)
+NO_NET = ['unshare', '--map-current-user', '--net', '--']
+
+
+def no_network():
+    """True when NO_NET gives a namespace whose only interface is the loopback (read from /proc/self/net/dev inside it)."""
+    done = subprocess.run(NO_NET + ['cat', '/proc/self/net/dev'], capture_output=True, text=True, check=False)
+    names = [line.split(':', 1)[0].strip() for line in done.stdout.splitlines()[2:] if ':' in line]
+    return done.returncode == 0 and names == ['lo']
 
 
 def copy_repo(dst):
@@ -67,10 +78,10 @@ def play(dst, playbook, tags, log, limit):
     """(failed count or None, the first failing test task or '', ok count or None)."""
     if playbook == MAKE:  # on the host: the image has no make
         # a mutant that breaks the Makefile itself proves nothing about the gate: no recap
-        if subprocess.run(['make', '-s', '--no-print-directory', 'run-image'], capture_output=True, cwd=dst, check=False,
+        if subprocess.run(NO_NET + ['make', '-s', '--no-print-directory', 'run-image'], capture_output=True, cwd=dst, check=False,
                           env={'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'HOME': dst}).returncode != 0:
             return None, '', None
-        done = subprocess.run(['timeout', str(limit), 'sh', MAKE], capture_output=True, text=True, cwd=dst, check=False)
+        done = subprocess.run(NO_NET + ['timeout', str(limit), 'sh', MAKE], capture_output=True, text=True, cwd=dst, check=False)
         fails = [line for line in done.stdout.splitlines() if line.startswith('FAIL ')]
         cases = re.search(r'^test-make: (\d+) cases, (\d+) failed$', done.stdout, re.M)
         if not cases or done.returncode not in (0, 1):
@@ -214,6 +225,9 @@ def main():
         return 0
     if not chosen:
         print('no mutant matches', file=sys.stderr)
+        return 2
+    if any(m[5] == 'make' for m in chosen) and not no_network():
+        print('no network namespace (unshare --map-current-user --net): the make suite does not run', file=sys.stderr)
         return 2
     jobs = queue.Queue()
     for mutant in chosen:
