@@ -13,25 +13,47 @@
 # EE_IMAGE of the command line was never seen). `override` here: a command-line ORIGIN_EE_IMAGE=command cannot replace them.
 override ORIGIN_EE_IMAGE := $(origin EE_IMAGE)
 override ORIGIN_EE_IMAGE_OVERRIDE := $(origin LSN_SOCLE_EE_IMAGE_OVERRIDE)
+# Only a name of A-Za-z0-9_ is evaluated by the loops below (lsn-security, round 11, S2): `$(eval <name> := ...)` reads the name as make text, so a name of
+# the environment such as `clean:BUILD_DIR` became a variable of the target clean, and a `$(...)` in a name ran. name_rest gives what is left of a name once
+# those characters are removed; its helpers are `override` here and left out of the loops, so neither the environment nor the command line changes them.
+override NAME_CHARS := a b c d e f g h i j k l m n o p q r s t u v w x y z A B C D E F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9 _
+override name_rest = $(eval override _name := $$(1))$(strip $(foreach c,$(NAME_CHARS),$(eval override _name := $$(subst $(c),,$$(_name)))))$(_name)
+override NAME_HELPERS := NAME_CHARS name_rest _name NAME_HELPERS
 # A typed name in MAKE% or .% is refused, not made plain: the loop below leaves those to make, and a typed MAKE_FOO='$(shell ...)' ran (round 10, C2).
-$(foreach v,$(filter MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(error $(v) cannot be given on the command line of this Makefile)))
-$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
+# So are PATH and SHELL (round 11 on 4e51ca6, S1 and a nit): make runs its $(shell ...) calls, scripts/path-check.sh among them, with the PATH it started
+# with, so a typed PATH (on the command line or through MAKEFLAGS) would reach the recipes without being judged; a typed SHELL would run every recipe.
+# A typed name with another character than A-Za-z0-9_ is refused too.
+$(foreach v,$(filter MAKE% .% PATH SHELL,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(error $(v) cannot be given on the command line of this Makefile)))
+$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(if $(call name_rest,$(v)),$(error a name given on the command line holds a character other than A-Za-z0-9_))))
+$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
 # Every variable of the environment keeps its text (lsn-security, round 11, S2: TOOLS_BIN='...' of the environment ran at parse time, even under make -n),
 # as an ordinary variable of this Makefile, never `override` (round 11 on 31ef0b7, MUST-1: with override, the environment beat every later assignment of
-# this Makefile, like make -e: an exported BUILD_DIR was what make clean removed, and PLAIN_CHARS= turned the check of TOOLS_BIN off). So an assignment
-# below with := wins over the environment, and ?= keeps the value of the environment. Only make -e (origin `environment override`) keeps override, which
-# is what it asks for. The names that make itself uses, MAKE% and .%, are left to it. The names are evaluated as make reads them.
-$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter environment,$(origin $(v))),$(eval $(v) := $$(value $(v)))))
-$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter environment override,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))
+# this Makefile, like make -e: an exported BUILD_DIR was what make clean removed, and a PLAIN_CHARS that adds characters turned the check of TOOLS_BIN off). So an assignment
+# below with := wins over the environment, and ?= keeps the value of the environment. Only make -e keeps override, which is what it asks for. The names
+# that make itself uses, MAKE% and .%, are left to it. The origins are compared whole (round 11 on 9e35fd2, MF3: `$(filter environment override,...)`
+# matched the word `environment` alone): the first loop takes the origin `environment`, the second `environment override` (under make -e a variable of
+# the environment reports `environment` until the first loop tries to assign it, then `environment override`). Then a last check stops make if a
+# variable of the environment with a plain name still has an origin of the environment, either one, whatever the loops missed (a variable whose value make would expand). A name
+# with another character is left as it is: make passes such a variable to the recipes as it came, and this Makefile never reads it (the functions that
+# bash exports, `BASH_FUNC_<name>%%`, are such names).
+$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),$(if $(filter-out environment,$(origin $(v))),,$(if $(call name_rest,$(v)),,$(eval $(v) := $$(value $(v))))))
+$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),$(if $(and $(filter environment,$(firstword $(origin $(v)))),$(filter override,$(word 2,$(origin $(v))))),$(if $(call name_rest,$(v)),,$(eval override $(v) := $$(value $(v))))))
+$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),$(if $(filter environment,$(firstword $(origin $(v)))),$(if $(call name_rest,$(v)),,$(error $(v) of the environment was not made plain))))
 
 # The PATH of the caller holds no directory of lsn-socle, by its written path, by a link on its way or by its real path, no entry under /proc and no ~ or %:
 # make runs sed, git and date below, and the recipes their tools, from that PATH, and a container of a run may have written such a directory (lsn-security,
 # round 11, M1; on 31ef0b7, MUST-2 and SHOULD-1: the check here split the entries on spaces and judged the real path of their end only). Judged by
 # scripts/path-check.sh, the rules of scripts/run-rules.sh, run by /bin/sh by absolute path before the first other program; anything but `ok` stops make
-# (override: a PATH_CHECK=ok of the command line cannot replace the answer).
-# make itself was found on that PATH already.
+# (override: a PATH_CHECK=ok of the command line cannot replace the answer). The answer is compared whole, with the exit status of the helper
+# (round 11 on 4e51ca6, nit: $(filter-out) let `ok ok` through). make itself was found on that PATH already. make runs only from the root of the
+# tree (nit: `make -f <tree>/Makefile` from another directory ran the scripts/ of that directory; lastword: the files of MAKEFILES come first).
+ifneq ($(abspath $(lastword $(MAKEFILE_LIST))),$(CURDIR)/Makefile)
+$(error run make from the root of lsn-socle, where its Makefile is)
+endif
 override PATH_CHECK := $(shell /bin/sh scripts/path-check.sh path)
-$(if $(filter-out ok,$(PATH_CHECK))$(if $(PATH_CHECK),,empty),$(error $(or $(PATH_CHECK),scripts/path-check.sh gave no answer)))
+ifneq ($(.SHELLSTATUS)<$(PATH_CHECK)>,0<ok>)
+$(error $(or $(PATH_CHECK),scripts/path-check.sh gave no answer))
+endif
 
 COLLECTION_NS   := startx
 COLLECTION_NAME := lasuite_socle
@@ -73,7 +95,7 @@ AWS_SSO_CACHE   ?= $(HOME)/.aws/sso/cache
 # before the script judges it (lsn-security, round 10, L-i). EE_IMAGE not given is the pinned image.
 override export NAV_EE_LOCAL := $(value EE_LOCAL)
 override export NAV_EE_IMAGE := $(if $(filter undefined,$(ORIGIN_EE_IMAGE)),$(EE_PUBLISHED),$(value EE_IMAGE))
-NAVIGATOR_TEST   = NAV_IMAGE="$$NAV_EE_LOCAL" /bin/sh scripts/navigator.sh test
+override NAVIGATOR_TEST   = NAV_IMAGE="$$NAV_EE_LOCAL" /bin/sh scripts/navigator.sh test
 # AWS profiles inside the EE, where HOME is /root (ADR-0006): the lab directory at its host path with the files by
 # environment variable, and the SSO token cache at /root/.aws/sso/cache, where the AWS CLI looks for it (no variable).
 AWS_MOUNTS       = $(if $(wildcard $(AWS_DIR)/config),--eev "$(AWS_DIR):$(AWS_DIR):ro" \

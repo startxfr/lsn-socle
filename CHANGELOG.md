@@ -6,6 +6,31 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 12, the should-fix items of lsn-security's OK on 4e51ca6 (S1 to S12), its MF3 ruling on 9e35fd2 and the nits, in one commit:
+  - **The environment loops compare the origins whole, and a last check fails closed** (MF3). The second loop matched the word `environment` alone,
+    which hid a first loop that left a variable out. The first loop takes the origin `environment`, the second `environment override` (lsn-security's
+    forms), and a last check stops make when a variable of the environment with a plain name still has either origin. That check is stricter than the
+    proposed one, which let a miss of the second loop under `make -e` through (accepted in design by lsn-security).
+  - **Names** (S2): only a name of `A-Za-z0-9_` is evaluated; `clean:BUILD_DIR` of the environment no longer becomes a variable of the target clean, and
+    a `$(...)` in a name of the environment no longer runs. Such names of the environment are left as they came (make passes them to the recipes
+    untouched, the Makefile reads none, and a test holds that); typed on the command line they are refused. A `$(...)` in a NAME typed on the command
+    line is expanded by make itself while it reads its arguments, when `SHELL` is set: a residual of make, stated in `docs/environment-file.md`.
+  - **`PATH` and `SHELL` cannot be typed** on the command line or through `MAKEFLAGS` (S1 and a nit): make runs its `$(shell ...)` calls, the `PATH`
+    check among them, with the `PATH` it started with.
+  - **The walk of a path** (`chain_hits`): anything under `/proc` however it is spelled (S3), the written path judged whole and at each link (S4: a
+    linked `~/.cache`), a prefix of 4096 bytes or more or a directory that cannot be searched is a refusal (S5); a second check on the real path
+    (`real_hits`) for `PATH`, programs, interpreters, `ENV` and `KUBECONFIG_FILE`.
+  - **Programs**: a `python` of a virtual environment is refused when its `pyvenv.cfg`, `lib/`, `lib64/` or the `home` of `pyvenv.cfg` is in a
+    directory of lsn-socle (S6); an interpreter that is itself a script is followed, four levels at most, and `env` is taken only with a plain name
+    (S7). `KUBECONFIG_FILE` is judged like `ENV` (S11). `scripts/no-other-cluster.sh` judges its `PATH`, `aws` and `python3` by the same rules (S12).
+  - **Nits**: the answers of `scripts/path-check.sh` are compared whole, with its exit status; make runs only from the root of the tree; make -e no
+    longer replaces `NAVIGATOR_TEST`, `GIT_CLIFF_KEPT`, `GIT_CLIFF_ARCHIVE` or `COLLECTION_TARBALL`; a working directory with a `:` is named. The texts
+    that said an emptied `PLAIN_CHARS` turned the check off are corrected: a widened one did, and MT46 is now killed by that case (S8).
+  - **Tests and mutants**: test-make 354 cases (positive controls for make and make -e; copies of the Makefile whose loops miss a variable stop make;
+    no reference to a variable with another character in its name); the static run-path asserts follow the new lines and refuse a pattern on an origin
+    in any spelling but `command%`, and findstring; 343 mutants: 18 re-anchored, MPC1 now judges the last entry only, 19 new (MLN1 to MLN19). In the
+    make group, a mutant that the last check of the environment stops in `make run-image` counts as KILLED.
+
 - `examples/environment.yml.example`: the commented `chart_repo_url` shows the default, the repository of the line 21 (`/21`), not `stable`, which
   keeps only the two latest versions of each chart.
 
@@ -14,7 +39,7 @@ it is written by hand until git-cliff is configured, with the first release.
 
 - Round 11, the review of lsn-security on 31ef0b7 (not OK, two MUSTs), in one commit:
   - **The environment no longer beats the Makefile** (MUST-1). The loop of S2 made every variable of the environment `override`, like `make -e`: an
-    exported `BUILD_DIR` was what `make clean` removed, `VERSION` replaced the version of `galaxy.yml`, and `PLAIN_CHARS=`, `plain_rest=` or `_plain=`
+    exported `BUILD_DIR` was what `make clean` removed, `VERSION` replaced the version of `galaxy.yml`, and a `PLAIN_CHARS` that adds characters, `plain_rest=` or `_plain=`
     turned the check of `TOOLS_BIN` off (then `TOOLS_BIN='/x";id;"'` ran). A variable of the environment is now an ordinary plain variable: `:=` of
     the Makefile wins, `?=` keeps it; only `make -e` keeps `override`. The helpers of the checks and their answers are `override`.
   - **Every hop of a link is judged** (MUST-2), by `chain_hits` in `scripts/run-rules.sh`: a link inside a directory of lsn-socle belongs to the

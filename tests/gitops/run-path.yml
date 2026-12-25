@@ -1946,17 +1946,31 @@
     test_script_text: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../scripts/make-run.sh') }}"
   ansible.builtin.assert:
     that:
-      - '"$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))" in test_makefile'
-      # every variable of the environment is plain text, as an ordinary variable: an assignment of the Makefile with := wins over it (lsn-security,
-      # round 11 on 31ef0b7, MUST-1: with override, the environment beat them all, like make -e); only make -e keeps override
-      - '"$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter environment,$(origin $(v))),$(eval $(v) := $$(value $(v)))))" in test_makefile'
       - >-
-        "$(foreach v,$(filter-out MAKE% .%,$(.VARIABLES)),$(if $(filter environment override,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))"
-        in test_makefile
-      # no loop takes the origins by the pattern environment% (that pattern also holds "environment override", which the first loop must leave to the
-      # second); the image gate reads ORIGIN_EE_IMAGE* with that pattern on purpose, so only the form on $(origin ...) is refused, in any spelling
-      # (spaces, %environment%: lsn-main and lsn-security on 9e35fd2), and the gate keeps its two uses, so a third one shows
-      - 'test_makefile | regex_findall("filter\\s+%?environment%\\s*,\\s*\\$\\(origin") | length == 0'
+        ("$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),"
+        ~ "$(if $(filter command%,$(origin $(v))),$(eval override $(v) := $$(value $(v)))))") in test_makefile
+      # only a name of A-Za-z0-9_ is evaluated, and a typed PATH or SHELL is refused (lsn-security, round 11 on 4e51ca6, S1 and S2)
+      - '"$(foreach v,$(filter MAKE% .% PATH SHELL,$(.VARIABLES)),$(if $(filter command%,$(origin $(v))),$(error " in test_makefile'
+      - '"override NAME_HELPERS := NAME_CHARS name_rest _name NAME_HELPERS" in test_makefile'
+      # every variable of the environment is plain text, as an ordinary variable: an assignment of the Makefile with := wins over it (lsn-security,
+      # round 11 on 31ef0b7, MUST-1: with override, the environment beat them all, like make -e); only make -e keeps override. The origins are compared
+      # whole (on 9e35fd2, MF3), and a last check stops make on a variable of the environment that is still not plain text. The behaviour is tested by
+      # test-make (the environment never beats an assignment; the last check stops a copy whose first loop leaves HOME out), which also holds these lines.
+      - >-
+        ("$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),$(if $(filter-out environment,$(origin $(v))),,"
+        ~ "$(if $(call name_rest,$(v)),,$(eval $(v) := $$(value $(v))))))") in test_makefile
+      - >-
+        ("$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),"
+        ~ "$(if $(and $(filter environment,$(firstword $(origin $(v)))),$(filter override,$(word 2,$(origin $(v))))),"
+        ~ "$(if $(call name_rest,$(v)),,$(eval override $(v) := $$(value $(v))))))") in test_makefile
+      - >-
+        ("$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),$(if $(filter environment,$(firstword $(origin $(v)))),"
+        ~ "$(if $(call name_rest,$(v)),,$(error $(v) of the environment was not made plain))))") in test_makefile
+      # no loop takes the origins by a pattern (environment% also holds "environment override", which the first loop must leave to the second), in a
+      # list of patterns or by findstring; the image gate reads ORIGIN_EE_IMAGE* with that pattern on purpose and keeps its two uses, so a third one
+      # shows (lsn-main and lsn-security on 9e35fd2 and 1971093). A tripwire with known gaps: the behaviour is held by test-make.
+      - 'test_makefile | regex_findall("\\$\\(filter\\s+(?!command%,)[^,]*%[^,]*,\\s*\\$\\(origin") | length == 0'
+      - 'test_makefile | regex_findall("\\$\\(findstring\\s+[^,]*,\\s*\\$\\(origin") | length == 0'
       - 'test_makefile | regex_findall("\\$\\(filter environment%,") | length == 2'
       - test_makefile | regex_findall('(?m)^override export RUN_[A-Z_]+ :=') | length == 8
       # the image (round 10, N3; the behaviour is tested with the real make on the host: make test-make): the origins are read before the loops make every

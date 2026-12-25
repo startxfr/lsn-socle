@@ -17,6 +17,8 @@ fail() { printf '%s\n' "$*"; exit 0; }
 case ${1-} in
   path)
     here=$(pwd -P) || fail "scripts/path-check.sh: the working directory cannot be resolved"
+    # a : in it would split an empty or relative entry made from it (nit: the refusal then named a part of a path)
+    case $here in *:*) fail "the working directory $here holds a ':': PATH cannot be judged from it, move the tree" ;; esac
     [ -n "$CALLER_PATH" ] || fail "PATH is empty"
     RUN_PATH=; old_ifs=$IFS; IFS=:; set -f
     # a trailing ':' is an empty entry too, which the splitting of the shell drops: the current directory, judged as here

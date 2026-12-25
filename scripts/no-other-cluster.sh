@@ -46,6 +46,16 @@ for dir in $PATH; do
 done
 IFS=$old_ifs; set +f
 [ -n "$CLEAN_PATH" ] || fail "PATH holds no absolute directory"
+# and those entries follow the rules of make run (round 11 on 4e51ca6, S12): none is, or reaches, a directory of lsn-socle that the containers of the
+# runs write, none is under /proc, none holds a ~ or a % (scripts/run-rules.sh, whose tools come from /usr/bin:/bin). aws and python3 are judged the
+# same way once found.
+RUN_PATH=$CLEAN_PATH
+case $0 in */*) rules_dir=${0%/*} ;; *) rules_dir=. ;; esac
+[ -r "$rules_dir/run-rules.sh" ] || fail "scripts/run-rules.sh is not found next to this script"
+PATH=/usr/bin:/bin
+# shellcheck source=scripts/run-rules.sh
+. "$rules_dir/run-rules.sh"
+path_rules
 PATH=$CLEAN_PATH; export PATH
 # matches <value> <pattern>: the whole value, not empty, on one line, in the C locale (grep judges line by line: a second line would pass; round 10, A1)
 matches() {
@@ -99,6 +109,10 @@ AWS=$(command -v aws) || fail "the aws command is not found"
 PY=$(command -v python3 || command -v python) || fail "python3 is not found (it reads the answers of aws)"
 case "$AWS" in /*) [ -f "$AWS" ] && [ -x "$AWS" ] || fail "the aws command is not a file" ;; *) fail "the aws command is not a file" ;; esac
 case "$PY" in /*) [ -f "$PY" ] && [ -x "$PY" ] || fail "python3 is not a file" ;; *) fail "python3 is not a file" ;; esac
+PATH=/usr/bin:/bin
+program_rules "the aws command" "$AWS"
+program_rules python3 "$PY"
+PATH=$CLEAN_PATH
 ENV_CMD=$(command -v env) || fail "the env command is not found"
 case "$ENV_CMD" in /*) ;; *) fail "the env command is not a file" ;; esac
 # env reads a word with = as an assignment (round 10, A10)

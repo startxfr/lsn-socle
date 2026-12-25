@@ -384,11 +384,20 @@ The plan to apply is `SHA=<sha256 printed by the plan>` of `make run`, never a k
   `SHELLOPTS`, `BASHOPTS` and `PS4` change or run code in `/bin/sh` when it is bash, before any check; and `make` itself is found on your `PATH`, so never put a
   directory of lsn-socle in it (the Makefile refuses such a `PATH` before it runs any program, through `scripts/path-check.sh`, run by `/bin/sh`: every
   entry, split on `:` only, by its written path, every link on its way and its real path, no entry under `/proc`, no `~` or `%`; then the recipes run
-  with `/bin/sh` and find their tools, `awk`, `git`, `date`, `curl`, podman, the navigator, on that judged `PATH`; only `sed` at parse time is called by its
-  absolute path). **A link inside a directory of lsn-socle is the container's:** an entry of `PATH`, a program and every directory on its way (a `python`
-  of a virtual environment reads `pyvenv.cfg` and `site-packages` from the directory it was started from), the interpreter of its `#!` line, `ENV` and
-  `TOOLS_BIN` are refused when any hop of their path is in such a directory, not only their end, since the container can point that link elsewhere
-  after the check. The checker runs under `env -i` too, with `HOME`, `PATH` (`/usr/bin:/bin`) and the `RUN_*` it reads, and `python -E` (and `-P` where Python has it), and never with the user
+  with `/bin/sh`, called by its absolute path too, and find their tools, `awk`, `git`, `date`, `curl`, podman, the navigator, on that judged `PATH`; only
+  `sed` at parse time is called by its absolute path). `PATH` and `SHELL` cannot be typed on the command line of `make` (nor through `MAKEFLAGS`): make
+  runs its own `$(shell ...)` calls, the `PATH` check among them, with the `PATH` it started with. A variable whose name holds another character than
+  `A-Za-z0-9_` is left as it came when it comes from the environment (make passes it to the recipes untouched, and the Makefile reads no such name: the
+  functions that bash exports are such names), and refused when it is typed. **Residual of make itself:** a `$(...)` in the NAME of a variable typed on
+  the command line (`make 'a$(shell ...)=1'`) is expanded by make while it reads its arguments, before the first line of any Makefile, when `SHELL` is set,
+  which is the normal case: no Makefile can stop it, and it is your own command. **A link inside a directory of lsn-socle is the container's:** an entry of
+  `PATH`, a program and every directory on its way (a `python` of a virtual environment reads `pyvenv.cfg`, `lib/`, `lib64/` and the `home` that
+  `pyvenv.cfg` names, from the directory it was started from, so those are judged too), the interpreter of its `#!` line (followed when it is itself a
+  script, four levels at most; `env` only with the plain name of a program, found on that judged `PATH`), `ENV`, `KUBECONFIG_FILE` and `TOOLS_BIN` are
+  refused when any hop of their path is in such a directory, not only their end, since the container can point that link elsewhere after the check. The
+  written path counts as a whole too (a `~/.cache` that is a link still holds `.cache/lsn-socle`), anything under `/proc` is refused however it is
+  written, and a directory on the way that cannot be searched, or a path of 4096 bytes or more, is a refusal, not a missing part.
+  `scripts/no-other-cluster.sh` applies the same rules to the entries of its `PATH`, to `aws` and to `python3`. The checker runs under `env -i` too, with `HOME`, `PATH` (`/usr/bin:/bin`) and the `RUN_*` it reads, and `python -E` (and `-P` where Python has it), and never with the user
   site of `HOME`: `-s` where PyYAML is still found with it, otherwise an empty user base of the run (the Python of Fedora and RHEL also drops
   `/usr/local/lib/python3.X/site-packages` under `-s`); so **PyYAML must come from the system** (`dnf install python3-pyyaml`, `apt install python3-yaml`) or from the interpreter you give in
   `PYTHON` (a virtual environment); a PyYAML installed with `pip install --user` is not seen, and the run stops with "PyYAML is missing". `HOME` must be a

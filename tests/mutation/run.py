@@ -9,6 +9,8 @@ environment, and the mutant is
   SKIP      the old text is no longer in the file as many times as expected: the mutant is out of date, update it;
   ERROR     the harness itself failed on this mutant.
 Before any mutant, each suite it needs runs once on an unmutated copy (the BASELINE) and must end with failed=0: otherwise nothing is judged (exit 2).
+In the make group, make run-image must work on the copy before test-make runs (a broken Makefile proves nothing: UNKNOWN), except when the last check of
+the environment is what stops it: that is the protection failing closed, and the mutant is KILLED.
 Exit 0 only when at least one mutant ran and every one is KILLED; 1 when one is not; 2 when the baseline fails, no mutant matches, or the harness fails.
 It runs offline, calls no cloud API and touches the tree only through the copies (in $TMPDIR, removed at the end). The image must be built (make ee-build).
 The make suite runs test-make in a new user and network namespace (unshare --map-current-user --net: the same uid, no network but a loopback that is
@@ -81,8 +83,13 @@ def play(dst, playbook, tags, log, limit):
     """(failed count or None, the first failing test task or '', ok count or None)."""
     if playbook == MAKE:  # on the host: the image has no make
         # a mutant that breaks the Makefile itself proves nothing about the gate: no recap
-        if subprocess.run(NO_NET + ['make', '-s', '--no-print-directory', 'run-image'], capture_output=True, cwd=dst, check=False,
-                          env={'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'HOME': dst}).returncode != 0:
+        # except when what stops it is the last check of the environment (round 12): then the mutant left a variable of the environment recursive and the
+        # check that fails closed caught it, which is the protection at work
+        pre = subprocess.run(NO_NET + ['make', '-s', '--no-print-directory', 'run-image'], capture_output=True, text=True, cwd=dst, check=False,
+                             env={'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'HOME': dst})
+        if pre.returncode != 0:
+            if re.search(r'^Makefile:\d+: \*\*\* [A-Za-z0-9_]+ of the environment was not made plain\.  Stop\.$', pre.stderr, re.M):
+                return 1, 'the last check of the environment stopped make (make run-image)', 0
             return None, '', None
         done = subprocess.run(NO_NET + ['timeout', str(limit), 'sh', MAKE], capture_output=True, text=True, cwd=dst, check=False)
         fails = [line for line in done.stdout.splitlines() if line.startswith('FAIL ')]

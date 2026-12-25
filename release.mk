@@ -9,9 +9,10 @@ VERSION          := $(shell /usr/bin/sed -n 's/^version: *//p' galaxy.yml)
 TOOLS_BIN        ?= $(HOME)/.local/share/lsn-socle-tools/bin
 # a plain absolute path: what is left of it once the allowed characters are taken out must be empty (round 11, S2). A value of the environment or of the
 # command line is already plain text (the loops of the Makefile), so expanding it gives its text; the default expands HOME, itself plain. The helpers are
-# override: neither the environment nor the command line can replace them (round 11 on 31ef0b7, MUST-1: PLAIN_CHARS=, plain_rest= or _plain= of the
+# override: neither the environment nor the command line can replace them (round 11 on 31ef0b7, MUST-1: a PLAIN_CHARS that adds characters, plain_rest= or _plain= of the
 # environment turned the check off). What is left is compared between two marks, never stripped (SHOULD-5: $(strip) and $(words) did not see a space or a
-# line break at either end, and GIT_CLIFF_KEPT was then split). Then TOOLS_BIN is not in a directory of lsn-socle, by any hop (scripts/path-check.sh, nit).
+# line break at either end; a leading blank of a value typed on the command line is stripped by make itself, so that end comes from the environment;
+# and GIT_CLIFF_KEPT was then split). Then TOOLS_BIN is not in a directory of lsn-socle, by any hop (scripts/path-check.sh, nit).
 override PLAIN_CHARS := a b c d e f g h i j k l m n o p q r s t u v w x y z A B C D E F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9 . _ / -
 override plain_rest = $(eval override _plain := $$($(1)))$(strip $(foreach c,$(PLAIN_CHARS),$(eval override _plain := $$(subst $(c),,$$(_plain)))))$(_plain)
 ifneq (<$(call plain_rest,TOOLS_BIN)>,<>)
@@ -19,15 +20,17 @@ $(error TOOLS_BIN must be a plain absolute path (A-Za-z0-9._/-))
 endif
 $(if $(filter /%,$(TOOLS_BIN)),,$(error TOOLS_BIN must be a plain absolute path (A-Za-z0-9._/-)))
 override TOOLS_CHECK := $(shell /bin/sh scripts/path-check.sh tools '$(TOOLS_BIN)')
-$(if $(filter-out ok,$(TOOLS_CHECK))$(if $(TOOLS_CHECK),,empty),$(error $(or $(TOOLS_CHECK),scripts/path-check.sh gave no answer)))
+ifneq ($(.SHELLSTATUS)<$(TOOLS_CHECK)>,0<ok>)
+$(error $(or $(TOOLS_CHECK),scripts/path-check.sh gave no answer))
+endif
 # The pin cannot be replaced from the environment or the command line (lsn-security, L-j): override and :=.
 override GIT_CLIFF_VERSION := 2.14.2
-GIT_CLIFF_KEPT    = $(TOOLS_BIN)/$(GIT_CLIFF_ARCHIVE)
-GIT_CLIFF_ARCHIVE = git-cliff-$(GIT_CLIFF_VERSION)-x86_64-unknown-linux-gnu.tar.gz
+override GIT_CLIFF_KEPT    = $(TOOLS_BIN)/$(GIT_CLIFF_ARCHIVE)
+override GIT_CLIFF_ARCHIVE = git-cliff-$(GIT_CLIFF_VERSION)-x86_64-unknown-linux-gnu.tar.gz
 # SHA-512 of that archive for 2.14.2, kept here: a checksum file downloaded from the same release protects the transport only.
 # Taken from the .sha512 file of the release on 2026-12-12; change both lines together.
 override GIT_CLIFF_SHA512 := 26d1f7c8ea2400f2ccb0b2e7f321635f600b583bf4cd1f7afaa5e8c24068ad1088a2504e0a4d9f4333d4bb20a80329327d9462634343ee3af91e1a7fbdc6f18a
-COLLECTION_TARBALL = $(BUILD_DIR)/startx-lasuite_socle-$(VERSION).tar.gz
+override COLLECTION_TARBALL = $(BUILD_DIR)/startx-lasuite_socle-$(VERSION).tar.gz
 
 .PHONY: git-cliff
 git-cliff: $(GIT_CLIFF_KEPT) ## Download git-cliff (linux x86_64) outside the repository and every mounted directory, checking its pinned SHA-512

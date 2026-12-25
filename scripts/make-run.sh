@@ -155,8 +155,8 @@ env -i "PATH=$PATH" "HOME=$HOME" /bin/sh roles/tofu/files/refuse-git-path.sh "$O
 home_rules
 path_rules
 TREE_REAL=$(realpath --canonicalize-existing -- "$(pwd)") || fail "the working tree cannot be resolved"
-# The environment file is not in a directory of lsn-socle, by its written path or by its real path (lsn-security, round 11, S6): a container of a run could
-# rewrite it for the next run. Made absolute as the checker does (~ and ~/ from HOME, a relative path from here), which judges its characters.
+# The environment file is not in a directory of lsn-socle, by any hop of its path (chain_hits: the written path, each link on its way) nor by its real
+# path (real_hits) (lsn-security, round 11, S6; on 31ef0b7, MUST-2; on 4e51ca6, S3 and S10): a container of a run could rewrite it for the next run. Made absolute as the checker does (~ and ~/ from HOME, a relative path from here), which judges its characters.
 # shellcheck disable=SC2088  # the text ~ and ~/ that the checker expands, matched as text
 case $RUN_ENV in
   '~') env_abs=$HOME ;;
@@ -165,9 +165,24 @@ case $RUN_ENV in
   *) env_abs=$TREE_REAL/$RUN_ENV ;;
 esac
 # Every hop is judged (chain_hits, round 11 on 31ef0b7, MUST-2): through a link inside such a directory, the container chose which of your files was read.
-if chain_hits "$env_abs"; then
+if chain_hits "$env_abs" || real_hits "$env_abs"; then
   fail "ENV is $RUN_ENV, in a directory of lsn-socle that the containers of the runs can write (or reached through a link into one): keep the" \
     "environment file elsewhere"
+fi
+# The same for KUBECONFIG_FILE (round 11 on 4e51ca6, S11): it is mounted and read as the admin credentials of the cluster. A cluster that aws_ipi
+# installed needs no KUBECONFIG_FILE (the role takes the kubeconfig of its output directory itself).
+if [ -n "${RUN_KUBECONFIG_FILE:-}" ]; then
+  # shellcheck disable=SC2088  # the text ~ and ~/ that the checker expands, matched as text
+  case $RUN_KUBECONFIG_FILE in
+    '~') kc_abs=$HOME ;;
+    '~/'*) kc_abs=$HOME/${RUN_KUBECONFIG_FILE#\~/} ;;
+    /*) kc_abs=$RUN_KUBECONFIG_FILE ;;
+    *) kc_abs=$TREE_REAL/$RUN_KUBECONFIG_FILE ;;
+  esac
+  if chain_hits "$kc_abs" || real_hits "$kc_abs"; then
+    fail "KUBECONFIG_FILE is $RUN_KUBECONFIG_FILE, in a directory of lsn-socle that the containers of the runs can write (or reached through a link" \
+      "into one): keep the kubeconfig elsewhere; a cluster that aws_ipi installed needs no KUBECONFIG_FILE"
+  fi
 fi
 # own_dir <label> <path>: in scripts/run-rules.sh
 # dedicated <name> <real path>: the only place of each directory of the run, exactly (round 10, A-F2: a deny-list under the home let through ~/go/bin, a

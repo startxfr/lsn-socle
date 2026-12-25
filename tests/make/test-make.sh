@@ -139,7 +139,8 @@ for v in 'rel/bin' '/a b' "/a'b" '/a;b'; do
   check_has "make refuses TOOLS_BIN=$v" "$out" "TOOLS_BIN must be a plain absolute path"
 done
 # the environment never beats an assignment of the Makefile (lsn-security, round 11 on 31ef0b7, MUST-1: with override, an exported BUILD_DIR was what
-# make clean removed, VERSION replaced the one of galaxy.yml, and PLAIN_CHARS=, plain_rest= or _plain= turned the check of TOOLS_BIN off)
+# make clean removed, VERSION replaced the one of galaxy.yml, and a PLAIN_CHARS that adds characters, plain_rest= or _plain= turned the check of TOOLS_BIN off;
+# an emptied PLAIN_CHARS only makes the check refuse more, so the case widens it: round 11 on 4e51ca6, S8, MT46)
 out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" BUILD_DIR="$D/other-build" make -n -s --no-print-directory clean 2>&1)
 CASES=$((CASES + 1))
 if printf '%s\n' "$out" | grep -qxF 'rm -rf build .ansible' && ! printf '%s\n' "$out" | grep -qF "$D/other-build"; then
@@ -156,11 +157,113 @@ for how in env cmd; do
     out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" TOOLS_BIN='/a;b' PLAIN_CHARS= plain_rest= _plain= make -s --no-print-directory run-image 2>&1)
   else out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory run-image TOOLS_BIN='/a;b' PLAIN_CHARS= plain_rest= _plain= 2>&1); fi
   check_has "make refuses TOOLS_BIN=/a;b with the helpers of its check emptied from the $how" "$out" "TOOLS_BIN must be a plain absolute path"
+  if [ "$how" = env ]; then
+    out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" TOOLS_BIN='/a;b' 'PLAIN_CHARS=; / a b' make -s --no-print-directory run-image 2>&1)
+  else out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory run-image TOOLS_BIN='/a;b' 'PLAIN_CHARS=; / a b' 2>&1); fi
+  check_has "make refuses TOOLS_BIN=/a;b with PLAIN_CHARS widened from the $how" "$out" "TOOLS_BIN must be a plain absolute path"
 done
-# the Makefile stops when scripts/path-check.sh gives no answer at all (here: make run from another directory, where the helper is not found)
-out=$(cd "$D" && env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory -f "$OLDPWD/Makefile" help 2>&1)
-check_has "make stops when scripts/path-check.sh gives no answer" "$out" "scripts/path-check.sh gave no answer"
-# a space, a tab or a line break at either end of TOOLS_BIN (SHOULD-5: $(strip) and $(words) did not see them), and a TOOLS_BIN in a directory of
+# make runs only from the root of the tree: from another directory, with -f, it would run the scripts/ of that directory (round 11 on 4e51ca6, nit)
+mkdir -p "$D/elsewhere/scripts"; printf 'echo ok\n' > "$D/elsewhere/scripts/path-check.sh"
+out=$(cd "$D/elsewhere" && env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory -f "$OLDPWD/Makefile" help 2>&1)
+check_has "make stops when it is run from another directory" "$out" "run make from the root of lsn-socle, where its Makefile is"
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory -C "$(pwd)" -f Makefile run-image 2>&1)
+check "make -C <tree> -f Makefile runs" "$out" "RUN_EE_IMAGE=$PINNED"
+# a tree whose path holds a ':' is named as such by the PATH check (nit: the refusal named a part of the path of an empty entry)
+mkdir -p "$D/co:lon"
+cp -R Makefile release.mk scripts ansible-navigator.yml galaxy.yml "$D/co:lon/"
+out=$(cd "$D/co:lon" && env -i PATH="$PATH:" SHELL=/bin/sh HOME="$D" make -s --no-print-directory run-image 2>&1)
+check_has "make names a working directory with a ':'" "$out" "holds a ':': PATH cannot be judged from it, move the tree"
+# make -e does not replace a name the Makefile sets with override (nit): the test targets keep their navigator
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" NAVIGATOR_TEST='echo replaced' make -e -n -s --no-print-directory test-check 2>&1)
+CASES=$((CASES + 1))
+if printf '%s\n' "$out" | grep -qF 'scripts/navigator.sh test' && ! printf '%s\n' "$out" | grep -qF 'echo replaced'; then
+  echo "ok   make -e keeps NAVIGATOR_TEST of the Makefile"
+else echo "FAIL make -e replaced NAVIGATOR_TEST:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+# only a name of A-Za-z0-9_ is evaluated (lsn-security, round 11 on 4e51ca6, S2): a `clean:BUILD_DIR` of the environment is not a variable of the target
+# clean, a command substitution in a name does not run, and a function that bash exports (BASH_FUNC_<name>%%) neither runs nor stops make
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" "clean:BUILD_DIR=$D/other-build" make -n -s --no-print-directory clean 2>&1)
+CASES=$((CASES + 1))
+if printf '%s\n' "$out" | grep -qxF 'rm -rf build .ansible' && ! printf '%s\n' "$out" | grep -qF "$D/other-build"; then
+  echo "ok   a clean:BUILD_DIR of the environment is not a variable of the target clean"
+else echo "FAIL a clean:BUILD_DIR of the environment reached make clean:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+m="$D/marker-env-name"
+env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" "a\$(shell touch $m)=1" make -s --no-print-directory run-image >/dev/null 2>&1
+CASES=$((CASES + 1))
+if [ -e "$m" ]; then echo "FAIL a command substitution in a name of the environment ran"; FAILED=$((FAILED + 1)); else echo "ok   a command substitution in a name of the environment does not run"; fi
+m="$D/marker-bash-func"
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" "BASH_FUNC_lsn%%=() { echo \$(shell touch $m); }" make -s --no-print-directory run-image 2>&1)
+CASES=$((CASES + 1))
+if [ ! -e "$m" ] && printf '%s\n' "$out" | grep -qxF "RUN_EE_IMAGE=$PINNED"; then echo "ok   a function exported by bash neither runs nor stops make"
+else echo "FAIL a function exported by bash ran or stopped make:"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+# the skip is safe only while nothing reads such a name (lsn-security, round 12 conditions): no line of the Makefile or of release.mk outside comments
+# refers to a variable whose name holds another character than A-Za-z0-9_, but for .VARIABLES and .SHELLSTATUS of make itself
+# shellcheck disable=SC2016  # a pattern of make references, searched literally
+odd=$(grep -hv '^[[:space:]]*#' Makefile release.mk | grep -oE '\$[({][^ ,:(){}$]*[^A-Za-z0-9_ ,:(){}$][^ ,:(){}$]*[)}]' | grep -vxF -e '$(.VARIABLES)' -e '$(.SHELLSTATUS)' | sort -u)
+CASES=$((CASES + 1))
+if [ -z "$odd" ]; then echo "ok   the Makefile reads no variable whose name holds another character"
+else echo "FAIL the Makefile reads variables whose names hold another character:"; printf '%s\n' "$odd" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+# positive controls: make and make -e pass with the usual variables of a login and with names of other characters (FOO-BAR, a function of bash)
+for e in '' -e; do
+  out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" LANG=C.UTF-8 TERM=xterm-256color LOGNAME=someone USER=someone FOO-BAR=1 \
+        "BASH_FUNC_lsn%%=() { echo hi; }" make $e -s --no-print-directory run-image 2>&1)
+  check "make ${e:-without -e} passes with the usual environment and names of other characters" "$out" "RUN_EE_IMAGE=$PINNED"
+done
+# Not tested, a residual of make itself (docs/environment-file.md): a command substitution in a NAME typed on the command line is expanded by make when
+# it reads its arguments, before the first line of any Makefile (on make 4.3 it runs when SHELL is set, also with a Makefile of one empty rule, and
+# fails with "-c: No such file or directory" without SHELL). The person types their own command.
+# a typed name with another character, and a typed PATH or SHELL, on the command line or through MAKEFLAGS, are refused (S1 and a nit): make runs its
+# $(shell ...) calls, scripts/path-check.sh among them, with the PATH it started with
+for a in 'a.b=1' 'a%b=1' 'a-b=1'; do
+  out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory run-image "$a" 2>&1)
+  check_has "make refuses a typed name ${a%%=*}" "$out" "a name given on the command line holds a character other than A-Za-z0-9_"
+done
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory run-image "PATH=$PATH" 2>&1)
+check_has "make refuses PATH on its command line" "$out" "PATH cannot be given on the command line of this Makefile"
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" MAKEFLAGS="PATH=$PATH" make -s --no-print-directory run-image 2>&1)
+check_has "make refuses PATH through MAKEFLAGS" "$out" "PATH cannot be given on the command line of this Makefile"
+out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory run-image SHELL=/bin/sh 2>&1)
+check_has "make refuses SHELL on its command line" "$out" "SHELL cannot be given on the command line of this Makefile"
+# the three lines of the environment, exactly (round 11 on 9e35fd2, MF3: the second loop matched the word `environment` alone and hid a first loop that
+# left HOME out; here in test-make too, so that a mutant moved to another group is still killed), and the last check working: a copy of the Makefile
+# whose first loop leaves HOME out stops before anything is expanded
+# shellcheck disable=SC2016  # the text of the Makefile, searched literally
+for line in \
+  '$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),$(if $(filter-out environment,$(origin $(v))),,$(if $(call name_rest,$(v)),,$(eval $(v) := $$(value $(v))))))' \
+  '$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),$(if $(and $(filter environment,$(firstword $(origin $(v)))),$(filter override,$(word 2,$(origin $(v))))),$(if $(call name_rest,$(v)),,$(eval override $(v) := $$(value $(v))))))' \
+  '$(foreach v,$(filter-out MAKE% .% $(NAME_HELPERS),$(.VARIABLES)),$(if $(filter environment,$(firstword $(origin $(v)))),$(if $(call name_rest,$(v)),,$(error $(v) of the environment was not made plain))))'; do
+  CASES=$((CASES + 1))
+  if [ "$(grep -cxF -- "$line" Makefile)" = 1 ]; then echo "ok   the Makefile holds once: ${line#*\$(.VARIABLES)),}"
+  else echo "FAIL the Makefile does not hold exactly once: $line"; FAILED=$((FAILED + 1)); fi
+done
+mkdir -p "$D/mf3"
+cp -R Makefile release.mk scripts ansible-navigator.yml galaxy.yml "$D/mf3/"
+# shellcheck disable=SC2016  # the text of the first loop, searched literally
+n=$(grep -nF '$(eval $(v) := $$(value $(v))))))' "$D/mf3/Makefile" | cut -d: -f1)
+sed -i "${n:-0}s/(NAME_HELPERS),/(NAME_HELPERS) HOME,/" "$D/mf3/Makefile"
+m="$D/marker-mf3"
+out=$(cd "$D/mf3" && env -i PATH="$PATH" SHELL=/bin/sh HOME="\$(shell touch $m)" make -s --no-print-directory run-image 2>&1)
+CASES=$((CASES + 1))
+if [ -n "$n" ] && [ ! -e "$m" ] && printf '%s\n' "$out" | grep -qF 'HOME of the environment was not made plain'; then
+  echo "ok   the last check stops make when the first loop leaves a variable of the environment out"
+else echo "FAIL the last check did not stop make (line ${n:-none}):"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+# and under make -e, a copy whose second loop takes nothing: the variables keep the origin `environment override`, which the last check sees too
+# (the first it meets may be another one than HOME, MFLAGS for one)
+mkdir -p "$D/mf1"
+cp -R Makefile release.mk scripts ansible-navigator.yml galaxy.yml "$D/mf1/"
+# shellcheck disable=SC2016  # the text of the second loop, searched literally
+n=$(grep -nF '$(if $(and $(filter environment,$(firstword $(origin $(v)))),$(filter override,$(word 2,$(origin $(v))))),' "$D/mf1/Makefile" | cut -d: -f1)
+sed -i "${n:-0}s/\$(if \$(and \$(filter environment,\$(firstword \$(origin \$(v)))),\$(filter override,\$(word 2,\$(origin \$(v))))),/\$(if \$(filter nothing,\$(origin \$(v))),/" \
+  "$D/mf1/Makefile"
+m="$D/marker-mf1"
+out=$(cd "$D/mf1" && env -i PATH="$PATH" SHELL=/bin/sh HOME="\$(shell touch $m)" make -e -s --no-print-directory run-image 2>&1)
+CASES=$((CASES + 1))
+# shellcheck disable=SC2016  # the text of the copy, searched literally
+if [ -n "$n" ] && grep -qF '$(if $(filter nothing,$(origin $(v))),' "$D/mf1/Makefile" && [ ! -e "$m" ] \
+   && printf '%s\n' "$out" | grep -qF ' of the environment was not made plain'; then
+  echo "ok   the last check stops make -e when the second loop leaves a variable of the environment out"
+else echo "FAIL the last check did not stop make -e (line ${n:-none}):"; printf '%s\n' "$out" | sed 's/^/    /'; FAILED=$((FAILED + 1)); fi
+# a space, a tab or a line break at either end of TOOLS_BIN (SHOULD-5: $(strip) and $(words) did not see them; from the environment: make itself strips
+# a leading blank of a value typed on its command line, TOOLS_BIN=' /a' arrives as /a, round 11 on 4e51ca6, S10), and a TOOLS_BIN in a directory of
 # lsn-socle, by its path or through a link (nit): git-cliff is downloaded there and then run on the host
 tools_refused() {
   out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" TOOLS_BIN="$2" make -s --no-print-directory run-image 2>&1)
@@ -326,6 +429,57 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   ln -s "$D/mine" "$H/.cache/lsn-socle/hop/envs"; ln -s "$D/cache-link/hop/envs" "$D/envs-link"
   out=$(run_direct "RUN_ENV=$D/envs-link/lab.yml")
   check_has "make-run.sh: refuses an ENV reached through a link of lsn-socle" "$out" "make run: ENV is $D/envs-link/lab.yml, in a directory of lsn-socle"
+  # round 11 on 4e51ca6. S3: /proc however it is spelled; S4: a linked ~/.cache still shows .cache/lsn-socle; S5: a directory that cannot be searched,
+  # a prefix of 4096 bytes or more
+  ln -s /proc/self/cwd "$D/proc-link"
+  mkdir -p "$D/lh" "$D/realcache/lsn-socle/bin"; ln -s "$D/realcache" "$D/lh/.cache"
+  mkdir -p "$D/nosearch/sub"; chmod 600 "$D/nosearch"
+  for p in //proc/self/cwd /usr/../proc/self/cwd "$D/proc-link" "$D/lh/.cache/lsn-socle/bin" "$D/nosearch/sub"; do
+    out=$(run_direct "PATH=$p:$D/bin:$PATH")
+    check_has "make-run.sh: refuses PATH with $p" "$out" "make run: PATH holds $p"
+  done
+  chmod 700 "$D/nosearch"
+  # two relative links in a row, the second into the cache: each target is taken from the directory of its link (round 11 on 4e51ca6, S9)
+  ln -s rel2 "$D/rel1"; ln -s cache-link/hop "$D/rel2"
+  out=$(run_direct "PATH=$D/rel1:$D/bin:$PATH")
+  check_has "make-run.sh: refuses PATH with two relative links into the cache" "$out" "make run: PATH holds $D/rel1, a directory of lsn-socle"
+  # a prefix of 4096 bytes or more is a yes (PATH itself stops at 4000 characters, so chain_hits is asked directly)
+  long=$D; while [ "${#long}" -lt 4100 ]; do long=$long/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done
+  CASES=$((CASES + 1))
+  if env -i PATH=/usr/bin:/bin /bin/sh -c '. ./scripts/run-rules.sh; chain_hits "$1"' sh "$long"; then echo "ok   chain_hits: a path of 4096 bytes or more is a yes"
+  else echo "FAIL chain_hits: a path of 4096 bytes or more is a no"; FAILED=$((FAILED + 1)); fi
+  CASES=$((CASES + 1))
+  if env -i PATH=/usr/bin:/bin /bin/sh -c '. ./scripts/run-rules.sh; chain_hits "$1"' sh "$D/benign"; then echo "FAIL chain_hits: a plain directory is a yes"; FAILED=$((FAILED + 1))
+  else echo "ok   chain_hits: a plain directory is a no"; fi
+  # S6: a python of a virtual environment whose pyvenv.cfg names a home in the cache, or whose lib/ is a link into it
+  mkdir -p "$D/venv2/bin" "$D/venv3/bin" "$H/.cache/lsn-socle/lib"
+  ln -s "$(command -v python3)" "$D/venv2/bin/python"; printf 'home = %s/.cache/lsn-socle/bin\n' "$H" > "$D/venv2/pyvenv.cfg"
+  ln -s "$(command -v python3)" "$D/venv3/bin/python"; printf 'home = /usr/bin\n' > "$D/venv3/pyvenv.cfg"; ln -s "$H/.cache/lsn-socle/lib" "$D/venv3/lib"
+  out=$(run_direct "PYTHON=$D/venv2/bin/python")
+  check_has "make-run.sh: refuses a PYTHON whose pyvenv.cfg names a home in a directory of lsn-socle" "$out" "make run: PYTHON is in a virtual environment whose home is"
+  out=$(run_direct "PYTHON=$D/venv3/bin/python")
+  check_has "make-run.sh: refuses a PYTHON whose lib/ is a link into a directory of lsn-socle" "$out" "make run: PYTHON is in a virtual environment that reads"
+  # S7: an interpreter that is itself a script is followed; env only with a plain name
+  printf '#!%s/.cache/lsn-socle/bin/sh2\n' "$H" > "$D/interp-a"; chmod 755 "$D/interp-a"
+  printf '#!%s/interp-a\n' "$D" > "$D/nav-nest.sh"; chmod 755 "$D/nav-nest.sh"
+  out=$(run_direct "NAVIGATOR=$D/nav-nest.sh")
+  check_has "make-run.sh: follows an interpreter that is a script" "$out" "make run: NAVIGATOR runs $H/.cache/lsn-socle/bin/sh2, in a directory of lsn-socle"
+  printf '#!/usr/bin/env -S sh -e\n' > "$D/nav-envs.sh"; printf '#!/usr/bin/env /bin/sh\n' > "$D/nav-enva.sh"; chmod 755 "$D/nav-envs.sh" "$D/nav-enva.sh"
+  for f in nav-envs.sh nav-enva.sh; do
+    out=$(run_direct "NAVIGATOR=$D/$f")
+    check_has "make-run.sh: refuses $f (env with an option or a path)" "$out" "runs env with an option or a path"
+  done
+  # S11: KUBECONFIG_FILE in a directory of lsn-socle, written or through a link
+  : > "$H/.cache/lsn-socle/kc"; ln -s "$D/cache-link" "$D/kc-link"
+  for k in "$H/.cache/lsn-socle/kc" "$D/kc-link/kc"; do
+    out=$(run_direct "RUN_KUBECONFIG_FILE=$k")
+    check_has "make-run.sh: refuses KUBECONFIG_FILE=$k" "$out" "make run: KUBECONFIG_FILE is $k, in a directory of lsn-socle"
+  done
+  # S12: scripts/no-other-cluster.sh judges its PATH by the same rules (dry run: it prints the calls, runs none)
+  out=$(env -i PATH="$H/.cache/lsn-socle/bin:/usr/bin:/bin" HOME="$D" sh scripts/no-other-cluster.sh --dry-run 2>&1)
+  check_has "no-other-cluster.sh: refuses a PATH with a directory of lsn-socle" "$out" "no-other-cluster: PATH holds $H/.cache/lsn-socle/bin, a directory of lsn-socle"
+  out=$(env -i PATH="/usr/bin:/bin" HOME="$D" sh scripts/no-other-cluster.sh --dry-run 2>&1)
+  check_has "no-other-cluster.sh: a plain PATH passes to the dry run" "$out" "aws --profile <profile> --region eu-north-1 --output json"
   # the tools of make-run.sh come from /usr/bin:/bin only (lsn-security, round 11, C2): a stub of each, in a directory of lsn-socle (refused by path_rules,
   # which ran after id, awk, stat and realpath of that PATH before) and in a plain directory of PATH (taken), never runs; each one records its name
   mkdir -p "$H/.cache/lsn-socle/bin"; mkdir -m 700 "$D/tools"

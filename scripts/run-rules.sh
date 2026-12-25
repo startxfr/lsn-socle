@@ -18,9 +18,13 @@ in_lsn_dirs() {
 # from /: every prefix reached is judged, and a link is read one hop at a time (readlink without -f) and its target, made absolute, is walked in its turn,
 # so the written path, each link target and the end are judged as the prefixes they are (in_lsn_dirs matches a directory of lsn-socle anywhere in a path).
 # 40 links at most; a link that cannot be read, too many links or a path that is not absolute is a yes (fails closed). A component that does not exist
-# is taken as written, like realpath --canonicalize-missing.
+# is taken as written, like realpath --canonicalize-missing. Round 11 on 4e51ca6: anything under /proc is a yes, however it is spelled (//proc,
+# /usr/../proc, /dev/fd/.. through its link: S3); the written form is judged whole, at the start and at each link with what follows it, so a linked
+# ~/.cache still shows .cache/lsn-socle (S4); a prefix of 4096 bytes or more, or a directory that cannot be searched, is a yes, not a component taken as
+# missing (S5: the test for a link then failed and the walk went on as if nothing were there).
 chain_hits() {
   case $1 in /*) ;; *) return 0 ;; esac
+  in_lsn_dirs "$1" && return 0
   ch_rest=$1; ch_cur=; ch_hops=0
   while [ -n "$ch_rest" ]; do
     case $ch_rest in /*) ch_rest=${ch_rest#/}; continue ;; esac
@@ -31,8 +35,12 @@ chain_hits() {
       ..) ch_cur=${ch_cur%/*}; continue ;;
     esac
     ch_next=$ch_cur/$ch_comp
+    case $ch_next in /proc|/proc/*) return 0 ;; esac
+    [ "${#ch_next}" -lt 4096 ] || return 0
     in_lsn_dirs "$ch_next" && return 0
+    if [ -n "$ch_cur" ] && [ -d "$ch_cur" ] && [ ! -x "$ch_cur" ]; then return 0; fi
     if [ -L "$ch_next" ]; then
+      in_lsn_dirs "$ch_next$ch_rest" && return 0
       ch_hops=$((ch_hops + 1))
       [ "$ch_hops" -le 40 ] || return 0
       ch_t=$(readlink -- "$ch_next" && echo .) || return 0
@@ -41,11 +49,20 @@ chain_hits() {
       [ -n "$ch_t" ] || return 0
       case $ch_t in /*) ;; *) ch_t=$ch_cur/$ch_t ;; esac
       ch_rest=$ch_t$ch_rest; ch_cur=
+      in_lsn_dirs "$ch_rest" && return 0
     else
       ch_cur=$ch_next
     fi
   done
   return 1
+}
+
+# real_hits <path>: the second check of the same rule on the real path that realpath gives (round 11 on 4e51ca6, S3): inside a directory of lsn-socle or
+# under /proc; a path that realpath cannot give is a yes.
+real_hits() {
+  rh=$(realpath --canonicalize-missing -- "$1" 2>/dev/null) || return 0
+  case $rh in /proc|/proc/*) return 0 ;; esac
+  in_lsn_dirs "$rh"
 }
 
 # home_rules: HOME is read by the checker, by podman (containers.conf under XDG_CONFIG_HOME) and by everything the navigator locates (round 9, N2; L-a). It must
@@ -90,7 +107,7 @@ path_rules() {
       /proc|/proc/*) fail "PATH holds $dir, under /proc: take it out of PATH" ;;
       *'~'*|*%*) fail "PATH holds $dir, with a ~ or a %: take it out of PATH" ;;
     esac
-    if chain_hits "$dir"; then
+    if chain_hits "$dir" || real_hits "$dir"; then
       fail "PATH holds $dir, a directory of lsn-socle that the containers of the runs can write (or a link into one): take it out of PATH"
     fi
     IFS=:
@@ -105,20 +122,51 @@ path_rules() {
 program_rules() {
   case $2 in /*) ;; *) fail "$1 does not resolve to an absolute path ($2)" ;; esac
   r=$(realpath --canonicalize-existing -- "$2") || fail "$1 cannot be resolved ($2)"
-  if chain_hits "$2"; then
+  if chain_hits "$2" || real_hits "$r"; then
     fail "$1 is $2, in a directory of lsn-socle that the containers of the runs can write (or reached through a link into one): never run it"
   fi
+  # a python of a virtual environment reads pyvenv.cfg, lib/ and lib64/ next to the directory it is run from, and the home= of pyvenv.cfg, also under -I
+  # (round 11 on 4e51ca6, S6): beside the written path and beside the real one, each is judged like the program; a pyvenv.cfg that cannot be read is a no
+  for pr_d in "${2%/*}" "${r%/*}"; do
+    for pr_x in "$pr_d/../pyvenv.cfg" "$pr_d/../lib" "$pr_d/../lib64"; do
+      [ -e "$pr_x" ] || [ -L "$pr_x" ] || continue
+      if chain_hits "$pr_x" || real_hits "$pr_x"; then fail "$1 is in a virtual environment that reads $pr_x, in a directory of lsn-socle: never run it"; fi
+    done
+    [ -e "$pr_d/../pyvenv.cfg" ] || continue
+    pr_home=$(sed -n 's/^[ \t]*home[ \t]*=[ \t]*//p' "$pr_d/../pyvenv.cfg") || fail "$1: $pr_d/../pyvenv.cfg cannot be read"
+    if [ -n "$pr_home" ] && { chain_hits "$pr_home" || real_hits "$pr_home"; }; then
+      fail "$1 is in a virtual environment whose home is $pr_home, in a directory of lsn-socle (or not an absolute path): never run it"
+    fi
+  done
   # fails closed (round 11, nit): a program that cannot be read is a no, and so is an interpreter that is not an absolute path (it would be found from
   # the working directory); a program without a #! line (a binary) has no interpreter to judge. The name of the interpreter ends at a space or a tab,
-  # as the kernel reads it (round 11 on 31ef0b7, nit: [[:space:]] also stopped at \v, \f and \r).
+  # as the kernel reads it (round 11 on 31ef0b7, nit: [[:space:]] also stopped at \v, \f and \r). An interpreter that is itself a script is followed, four
+  # levels at most, as the kernel does (round 11 on 4e51ca6, S7); env is taken with a plain name only, found on the PATH that was judged: env with an
+  # option or an absolute path is a no.
   [ -r "$r" ] || fail "$1 cannot be read ($r)"
   pr_tab=$(printf '\t')
-  i=$(head -c 512 -- "$r" 2>/dev/null | sed -n "1s/^#![ $pr_tab]*\\([^ $pr_tab]*\\).*/\\1/p" 2>/dev/null) || i=
-  case $i in
-    '') ;;
-    /*) if chain_hits "$i"; then fail "$1 runs $i, in a directory of lsn-socle that the containers of the runs can write (or reached through a link into one)"; fi ;;
-    *) fail "$1 has an interpreter that is not an absolute path ($i)" ;;
-  esac
+  pr_f=$r; pr_level=0
+  while :; do
+    pr_line=$(head -c 512 -- "$pr_f" 2>/dev/null | sed -n "1s/^#![ $pr_tab]*//p" 2>/dev/null) || pr_line=
+    i=${pr_line%%[ "$pr_tab"]*}
+    case $i in
+      '') return 0 ;;
+      /*) ;;
+      *) fail "$1 has an interpreter that is not an absolute path ($i)" ;;
+    esac
+    if chain_hits "$i" || real_hits "$i"; then fail "$1 runs $i, in a directory of lsn-socle that the containers of the runs can write (or reached through a link into one)"; fi
+    if [ "${i##*/}" = env ]; then
+      pr_arg=${pr_line#"$i"}; pr_arg=${pr_arg#"${pr_arg%%[! "$pr_tab"]*}"}; pr_arg=${pr_arg%%[ "$pr_tab"]*}
+      case $pr_arg in
+        ''|-*|*/*) fail "$1 runs env with an option or a path ($pr_arg): name the interpreter, or give its absolute path on the #! line" ;;
+      esac
+      return 0
+    fi
+    pr_level=$((pr_level + 1))
+    [ "$pr_level" -lt 4 ] || fail "$1 has more than four levels of interpreters"
+    pr_f=$(realpath --canonicalize-existing -- "$i") || fail "$1: its interpreter $i cannot be resolved"
+    [ -r "$pr_f" ] || fail "$1: its interpreter $pr_f cannot be read"
+  done
 }
 
 # on_run_path <name>: a program of that name is on RUN_PATH. PATH is set in a subshell only (round 11 on 31ef0b7, SHOULD-6: set in this shell, a signal
