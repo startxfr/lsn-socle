@@ -12,8 +12,11 @@ Before any mutant, each suite it needs runs once on an unmutated copy (the BASEL
 Exit 0 only when at least one mutant ran and every one is KILLED; 1 when one is not; 2 when the baseline fails, no mutant matches, or the harness fails.
 It runs offline, calls no cloud API and touches the tree only through the copies (in $TMPDIR, removed at the end). The image must be built (make ee-build).
 The make suite runs test-make in a new user and network namespace (unshare --map-current-user --net: the same uid, no network but a loopback that is
-down), checked before the first mutant: a mutant that sends the tests to the real podman, skopeo or aws of the host (MT8, MT10) reaches no registry
-and no cloud (lsn-main, 2026-12-25). Without such a namespace the make suite does not run (exit 2).
+down), checked before the first mutant; without such a namespace the make suite does not run (exit 2). It cuts the network only: the Unix sockets
+reached by a path (the D-Bus of the user, the podman pause process through $XDG_RUNTIME_DIR) and the files of the host stay reachable, and without a
+mount namespace the stubs of test-make cannot stand in place of /usr/bin/podman, skopeo, aws or ansible-navigator. So MT8 and MT10, whose mutation
+sends the tests to those real tools, are not run (lsn-main, 2026-12-25: leave them out by name); a design where the real tools cannot be reached is in
+the backlog of v0.12.
 
   python3 tests/mutation/run.py --list
   python3 tests/mutation/run.py MK18 MP3              (names, or the first word of a name)

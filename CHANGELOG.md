@@ -29,7 +29,10 @@ it is written by hand until git-cliff is configured, with the first release.
     move to the make group.
   - The make group of the mutants runs test-make in a new user and network namespace (`unshare --map-current-user --net`), checked before the
     first mutant, or not at all: MT10 sent the real navigator to the real podman of the host, which pulled the pinned image into the home of the test,
-    and MT8 ran the real podman, skopeo and aws. test-make removes its directory on EXIT, INT and TERM, read-only layers included.
+    and MT8 ran the real podman, skopeo and aws. That namespace cuts the network only: the Unix sockets reached by a path (the D-Bus of the user, the
+    podman pause process) and the files of the host stay reachable, and the stubs cannot stand in place of the real tools without a mount namespace, so
+    MT8 and MT10 are left out by name (lsn-main, 2026-12-25); a design where the real tools cannot be reached is in the backlog of v0.12. test-make
+    removes its directory on EXIT, INT and TERM, read-only layers included.
   - The static test of the two loops refuses `$(filter environment%,$(origin`, not every `$(filter environment%,`: the image gate reads
     `ORIGIN_EE_IMAGE*` with that pattern on purpose, and the wider form failed test-gitops.
 
