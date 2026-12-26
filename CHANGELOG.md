@@ -26,7 +26,7 @@ it is written by hand until git-cliff is configured, with the first release.
   - **Nits**: the answers of `scripts/path-check.sh` are compared whole, with its exit status; make runs only from the root of the tree; make -e no
     longer replaces `NAVIGATOR_TEST`, `GIT_CLIFF_KEPT`, `GIT_CLIFF_ARCHIVE` or `COLLECTION_TARBALL`; a working directory with a `:` is named. The texts
     that said an emptied `PLAIN_CHARS` turned the check off are corrected: a widened one did, and MT46 is now killed by that case (S8).
-  - **Tests and mutants**: test-make 362 cases (TOOLS_BIN and PATH written with `./`, `//` or `x/..`; the `/proc` refusal pinned on its own message;
+  - **Tests and mutants**: test-make 363 cases (TOOLS_BIN and PATH written with `./`, `//` or `x/..`; the `/proc` refusal pinned on its own message;
     positive controls for make and make -e; copies of the Makefile whose loops miss a variable stop make;
     no reference to a variable with another character in its name); the static run-path asserts follow the new lines and refuse a % pattern on an
     origin but `command%`, and findstring (a tripwire with known gaps); the read-only check of `scripts/no-other-cluster.sh` lets the file name

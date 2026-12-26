@@ -493,6 +493,12 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   # shellcheck disable=SC2088  # the text ~/ that make-run.sh expands from HOME
   out=$(run_direct "RUN_KUBECONFIG_FILE=~/.cache/lsn-socle/kc")
   check_has "make-run.sh: refuses KUBECONFIG_FILE=~/.cache/lsn-socle/kc" "$out" "make run: KUBECONFIG_FILE is ~/.cache/lsn-socle/kc, in a directory of lsn-socle"
+  # and one whose text names no directory of lsn-socle: only ~/ taken from HOME reaches the link of the home into the cache (f35: MLN22 survived the
+  # case above, whose text matches from / too)
+  ln -s "$H/.cache/lsn-socle" "$H/kc-home-link"
+  # shellcheck disable=SC2088  # the text ~/ that make-run.sh expands from HOME
+  out=$(run_direct "RUN_KUBECONFIG_FILE=~/kc-home-link/kc")
+  check_has "make-run.sh: refuses KUBECONFIG_FILE=~/kc-home-link/kc" "$out" "make run: KUBECONFIG_FILE is ~/kc-home-link/kc, in a directory of lsn-socle"
   # S12: scripts/no-other-cluster.sh judges its PATH by the same rules (dry run: it prints the calls, runs none)
   out=$(env -i PATH="$H/.cache/lsn-socle/bin:/usr/bin:/bin" HOME="$D" sh scripts/no-other-cluster.sh --dry-run 2>&1)
   check_has "no-other-cluster.sh: refuses a PATH with a directory of lsn-socle" "$out" "no-other-cluster: PATH holds $H/.cache/lsn-socle/bin, a directory of lsn-socle"
