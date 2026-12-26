@@ -279,6 +279,11 @@ tools_refused "with a tab at its end" "$(printf '/a/b\t')"
 out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" make -s --no-print-directory run-image 'TOOLS_BIN=/a/b ' 2>&1)
 check_has "make refuses TOOLS_BIN with a space at its end on the command line" "$out" "TOOLS_BIN must be a plain absolute path"
 tools_refused "in a directory of lsn-socle" "$D/home/.cache/lsn-socle/tools" "TOOLS_BIN is $D/home/.cache/lsn-socle/tools, in a directory of lsn-socle"
+# the same directory written with ./, // or x/..: only the walk of chain_hits sees it (path-check.sh tools has no second check on the real path;
+# lsn-security on e4f16b9, MLK1)
+for t in "$D/home/.cache/./lsn-socle/tools" "$D/home/.cache//lsn-socle/tools" "$D/home/.cache/x/../lsn-socle/tools"; do
+  tools_refused "written $t" "$t" "TOOLS_BIN is $t, in a directory of lsn-socle"
+done
 ln -s "$D/home/.cache/lsn-socle" "$D/tools-link"
 tools_refused "through a link into a directory of lsn-socle" "$D/tools-link/bin" "TOOLS_BIN is $D/tools-link/bin, in a directory of lsn-socle"
 out=$(env -i PATH="$PATH" SHELL=/bin/sh HOME="$D" TOOLS_CHECK=ok TOOLS_BIN="$D/tools-link/bin" make -s --no-print-directory run-image 2>&1)
@@ -410,9 +415,16 @@ if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import yaml' 2>/dev/null
   out=$(run_direct "NAVIGATOR=$D/nav-vt.sh")
   check_has "make-run.sh: judges the whole interpreter of a #! line with a \\v" "$out" "make run: NAVIGATOR runs /usr/bin/env"
   # no entry under /proc (/proc/self/cwd is judged at the tree and used from the directory of the run), no ~ or % (nit)
-  for p in /proc/self/cwd "$D/a~b" "$D/a%b"; do
+  out=$(run_direct "PATH=/proc/self/cwd:$D/bin:$PATH")
+  check_has "make-run.sh: refuses PATH with /proc/self/cwd, as under /proc" "$out" "make run: PATH holds /proc/self/cwd, under /proc: take it out of PATH"
+  for p in "$D/a~b" "$D/a%b"; do
     out=$(run_direct "PATH=$p:$D/bin:$PATH")
     check_has "make-run.sh: refuses PATH with $p" "$out" "make run: PATH holds $p"
+  done
+  # a directory of lsn-socle written with ./, // or x/.. as an entry of PATH (lsn-security on e4f16b9: the behaviour, held by both checks)
+  for p in "$H/.cache/./lsn-socle/bin" "$H/.cache//lsn-socle/bin" "$H/.cache/x/../lsn-socle/bin"; do
+    out=$(run_direct "PATH=$p:$D/bin:$PATH")
+    check_has "make-run.sh: refuses PATH with $p" "$out" "make run: PATH holds $p, a directory of lsn-socle"
   done
   # a program reached through a linked directory: a python of a virtual environment reads pyvenv.cfg and site-packages from the directory it was started
   # from, so the directories on its way count, not only the real path of the file (MUST-2, case a); the link goes through another link, so no text of
