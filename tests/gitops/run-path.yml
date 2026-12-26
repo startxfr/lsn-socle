@@ -1113,7 +1113,14 @@
       - test_pre_script is search('(?m)^exec "[$]@" "[$]PY" -I -c ')
       # the calls the dry run lists are the calls made (round 10, C4)
       - test_pre_decl[0].split("'")[1].split('|') | sort == test_pre_called | map('join', ' ') | sort
-      - test_pre_script is not search('(create|delete|modify|release|terminate|run|put)-[a-z]')
+      # no verb that changes anything; the file name scripts/run-rules.sh, which the script sources for its PATH (round 12, S12), is not a verb, and
+      # it is the only text that looks like one (every verb counted); the pattern is pinned on a verb and on the file name
+      - test_pre_script is not search('(create|delete|modify|release|terminate|run|put)-(?!rules[.]sh)[a-z]')
+      - >-
+        test_pre_script | regex_findall('(?:create|delete|modify|release|terminate|run|put)-[a-z]') | length
+        == test_pre_script | regex_findall('run-rules[.]sh') | length
+      - "'aws ec2 run-instances' is search('(create|delete|modify|release|terminate|run|put)-(?!rules[.]sh)[a-z]')"
+      - "'. ./scripts/run-rules.sh' is not search('(create|delete|modify|release|terminate|run|put)-(?!rules[.]sh)[a-z]')"
     fail_msg: "{{ test_pre_called | to_json }}"
     quiet: true
 
