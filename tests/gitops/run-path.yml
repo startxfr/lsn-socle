@@ -781,6 +781,40 @@
       called: true
       says: "tags that are not a list of keys"
       raw: {ec2-describe-addresses: '{"Addresses": [{"Tags": "x"}]}'}
+    # Answers of a wrong shape (round 13, C4): each fails closed with rc 2, and no value of the answer comes out (a canary in each, never printed)
+    - name: "tags that are a string judge nothing, and their value is not printed (round 13, C4)"
+      rc: 2
+      called: true
+      says: "tags that are not a list of keys"
+      says_not: ["c4canary", "Traceback", "PASS"]
+      raw: {ec2-describe-instances: '{"Reservations": [{"Instances": [{"State": {"Name": "running"}, "Tags": "c4canary-str-k9"}]}]}'}
+    - name: "tags that are a list of strings judge nothing, and their value is not printed (round 13, C4)"
+      rc: 2
+      called: true
+      says: "tags that are not a list of keys"
+      says_not: ["c4canary", "Traceback", "PASS"]
+      raw: {ec2-describe-instances: '{"Reservations": [{"Instances": [{"State": {"Name": "running"}, "Tags": ["c4canary-list-k9"]}]}]}'}
+    - name: "an instance with no Tags key has no tags (absent means none, as tags_of says), and none of its values is printed (round 13, C4)"
+      rc: 0
+      called: true
+      says: "PASS"
+      says_not: ["c4canary"]
+      raw: {ec2-describe-instances: '{"Reservations": [{"Instances": [{"State": {"Name": "running"}, "InstanceId": "c4canary-id-k9"}]}]}'}
+    # the one shape that the named checks let through to the last guard: a state code that is not a string (state() looks it up in a set: a TypeError)
+    - name: "a state code of an unforeseen type is caught by the last guard: rc 2, its own message, no traceback and no value (round 13, C4, MP20)"
+      rc: 2
+      called: true
+      says: "an answer had a shape that the check does not know"
+      says_not: ["c4canary", "Traceback", "PASS", "111111111111"]
+      raw:
+        elbv2-describe-load-balancers: >-
+          {"LoadBalancers": [{"LoadBalancerArn": "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/net/x/y",
+          "State": {"Code": {"c4canary-code-k9": 1}}}]}
+      json:
+        elbv2-describe-tags:
+          TagDescriptions:
+            - ResourceArn: "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/net/x/y"
+              Tags: [{Key: "kubernetes.io/cluster/x-abcde", Value: o}]
     - name: "an endpoint in the shell is refused (round 10)"
       rc: 2
       env: ["AWS_ENDPOINT_URL=http://other.example.invalid"]

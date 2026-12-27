@@ -6,6 +6,11 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 13, C4 (lsn-security's ruling on MP20): `scripts/no-other-cluster.sh` is tested with `aws` answers of a wrong shape, each with a canary value
+  that must not come out. Tags that are a string, or a list of strings, are refused (rc 2); an instance with no `Tags` key has no tags, as `tags_of`
+  says, and passes. A state code of a load balancer that is not a string is the one shape that reaches the last guard: rc 2, its own message, no
+  traceback. MP20 is now killed.
+
 - Round 12, the should-fix items of lsn-security's OK on 4e51ca6 (S1 to S12), its MF3 ruling on 9e35fd2 and the nits, in one commit:
   - **The environment loops compare the origins whole, and a last check fails closed** (MF3). The second loop matched the word `environment` alone,
     which hid a first loop that left a variable out. The first loop takes the origin `environment`, the second `environment override` (lsn-security's
