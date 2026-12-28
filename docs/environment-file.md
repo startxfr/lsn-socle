@@ -204,12 +204,15 @@ mode `0600`, outside any Git tree, and deleted at the end.
 2. Check that no operation is in flight: `kubectl -n <Argo CD namespace> get application <parent> -o jsonpath='{.status.operationState.phase} {.operation}'`
    shows neither `Running` nor an operation. Otherwise run `argocd app terminate-op <parent>` first and read again: a running automatic sync goes on
    after the next command. Then `argocd app set <parent> --sync-policy none`, and `argocd app get <parent>`: automated is gone. Read
-   `metadata.resourceVersion` and `spec.syncPolicy` now, for step 3.
+   `spec.syncPolicy` now, for step 3.
 3. Write a JSON patch to a file, not a merge patch: a merge patch keeps every key that it does not name, so the old `valuesObject.application` (or
    `values`, `parameters`) would stay next to `root.vars`. The file holds, in this order:
-   - `test` operations on `/metadata/resourceVersion` and `/spec/syncPolicy` (the values read at step 2: automated is still off at the write), and on
+   - `test` operations on `/metadata/resourceVersion`, on `/spec/syncPolicy` (the value read at step 2: automated is still off at the write), and on
      `/spec/source/chart` and `/spec/source/targetRevision` (the values read at step 1): the write fails if the parent changed since (a managing
-     source, another edit);
+     source, another edit). Argo CD writes the status of the parent often, and each write moves `metadata.resourceVersion`: read it
+     (`kubectl -n <Argo CD namespace> get application <parent> -o jsonpath='{.metadata.resourceVersion}'`) right before the dry run and the write
+     below, not at step 2. A failed `test` means read again: go back to step 2 (no operation in flight, automated still off), then read the
+     resourceVersion again and write the file again. Never drop the `test` to make the write pass;
    - one `replace` of the whole `/spec/source`, set to exactly `{"repoURL": <as read at step 1>, "chart": "suite", "targetRevision": "21.3.509",
      "helm": {"valueFiles": ["values-aoa-lasuite.yaml"], "valuesObject": {"root": {"vars": {...}}}}}` with the ten variables. Nothing of the old
      source stays.
