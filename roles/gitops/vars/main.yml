@@ -63,3 +63,11 @@ gitops_suites_not_ready: >-
   {%- endfor -%}{{ ns.l }}
 gitops_apps_pending: >-
   {{ gitops_app_list | map(attribute='metadata.name') | list | difference(gitops_apps_synced + gitops_apps_drift) }}
+# The gate of the root chart (apply.yml: before any write, and again before the shape of the live root is judged). Argo CD uses spec.sources when it is
+# set, whatever spec.source says, so a live root with spec.sources (any length), without spec.source, or whose spec.source.chart is not the root chart
+# is never replaced by this role (lsn-security, R11 on bfbd2b7, B-S3). gitops_gate_root is the root read, {} when there is none.
+gitops_root_gate_refused: >-
+  {%- set spec = gitops_gate_root.spec | default({}) -%}
+  {%- set src = spec.get('source') if spec is mapping else none -%}
+  {{ gitops_gate_root | length > 0
+     and (spec is not mapping or 'sources' in spec or src is not mapping or src.get('chart') != gitops_root_chart) }}

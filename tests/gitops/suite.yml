@@ -23,6 +23,19 @@
     socle_gitops: "{{ test_socle_gitops }}"
     test_verify: "{{ playbook_dir }}/../../roles/gitops/files/verify_charts.py"
     test_pull_cases: [good, decoy, extra, badhash, otherversion, traversal, retry1, retry2, down]
+    test_precondition: 'refused: the root Application must have one source, no helm parameters, and a valuesObject of root.vars only (strings)'
+    test_verify_cases:
+      - {name: tombstone, msg: 'refused: the root chart must be suite: the La Suite root left cluster-argocd, whose values-aoa-lasuite.yaml is a tombstone'}
+      - {name: application, msg: "{{ test_precondition }}"}
+      - {name: rootextra, msg: "{{ test_precondition }}"}
+      - {name: sources, msg: "{{ test_precondition }}"}
+      - {name: parameters, msg: "{{ test_precondition }}"}
+      - {name: values, msg: "{{ test_precondition }}"}
+      - {name: intvar, msg: "{{ test_precondition }}"}
+      - {name: projectkey, msg: "{{ test_precondition }}"}
+      - {name: volist, msg: "{{ test_precondition }}"}
+      - {name: valuefile, msg: 'refused: the valueFiles of the root are plain names of files of the chart'}
+      - {name: argocdns, msg: 'refused: root.vars.argocdNamespace must be the namespace of the root Application'}
     test_health_suite:
       - {group: lasuite.startx.fr, kind: Suite, check: "hs = {status = 'Healthy'}\nreturn hs\n"}
       - {group: lasuite.startx.fr, kind: SuitePlatform, check: "hs = {status = 'Healthy'}\nreturn hs\n"}
@@ -99,6 +112,15 @@
             {{ {'metadata': test_root.metadata, 'spec': test_root.spec | combine({'source': test_root.spec.source | combine({'helm':
                {'valueFiles': ['values-aoa-lasuite.yaml'], 'valuesObject': {'application': {'vars': {'domain': 'x.example.invalid'}}}}})})} }}
         - {name: rootextra, root: "{{ test_root | combine({'spec': {'source': {'helm': {'valuesObject': {'root': {'enabled': false}}}}}}, recursive=true) }}"}
+        - {name: sources, root: "{{ test_root | combine({'spec': {'sources': [test_root.spec.source]}}, recursive=true) }}"}
+        - {name: parameters, root: "{{ test_root | combine({'spec': {'source': {'helm': {'parameters': [{'name': 'a', 'value': 'b'}]}}}}, recursive=true) }}"}
+        - {name: values, root: "{{ test_root | combine({'spec': {'source': {'helm': {'values': 'a: b'}}}}, recursive=true) }}"}
+        - {name: intvar, root: "{{ test_root | combine({'spec': {'source': {'helm': {'valuesObject': {'root': {'vars': {'domain': 5}}}}}}}, recursive=true) }}"}
+        - {name: projectkey, root: "{{ test_root | combine({'spec': {'source': {'helm': {'valuesObject': {'project': {}}}}}}, recursive=true) }}"}
+        - {name: volist, root: "{{ test_root | combine({'spec': {'source': {'helm': {'valuesObject': []}}}}, recursive=true) }}"}
+        - {name: valuefile, root: "{{ test_root | combine({'spec': {'source': {'helm': {'valueFiles': ['../values.yaml']}}}}, recursive=true) }}"}
+        - name: argocdns
+          root: "{{ test_root | combine({'spec': {'source': {'helm': {'valuesObject': {'root': {'vars': {'argocdNamespace': 'other'}}}}}}}, recursive=true) }}"
       loop_control:
         label: "{{ item.name }}"
 
@@ -111,18 +133,18 @@
           - FAC998719FEFFB2E03E119EE0F36B25015D3A34D # gitleaks:allow (a public key fingerprint)
           - "{{ test_out }}/root-{{ item }}.yaml"
           - "{{ test_out }}/verify-{{ item }}"
-      loop: [tombstone, application, rootextra]
+      loop: "{{ test_verify_cases | map(attribute='name') | list }}"
       register: test_verify_refused
       changed_when: false
       failed_when: false
 
-    - name: Each root was refused, for its reason
+    - name: Each root was refused, for its reason, before any pull
       ansible.builtin.assert:
         that:
-          - test_verify_refused.results | map(attribute='rc') | list == [1, 1, 1]
-          - test_verify_refused.results[0].stderr is search('the root chart must be suite')
-          - test_verify_refused.results[1].stderr is search('a valuesObject of root.vars only')
-          - test_verify_refused.results[2].stderr is search('a valuesObject of root.vars only')
+          - test_verify_refused.results | map(attribute='rc') | unique | list == [1]
+          - >-
+            test_verify_refused.results | map(attribute='stderr') | map('regex_search', '^refused: .*') | list
+            == test_verify_cases | map(attribute='msg') | list
         fail_msg: "{{ test_verify_refused.results | map(attribute='stderr') | list }}"
         quiet: true
 
@@ -389,6 +411,43 @@
       ansible.builtin.include_vars:
         file: "{{ playbook_dir }}/../../roles/gitops/vars/main.yml"
 
+    # B-S3 of lsn-security's R11 on bfbd2b7: Argo CD uses spec.sources when it is set, so the gate of apply.yml refuses a live root with spec.sources,
+    # without spec.source, or of another chart; none means no root.
+    - name: Judge each live root with the gate of the root chart
+      ansible.builtin.set_fact:
+        test_gates: "{{ test_gates | default([]) + [gitops_root_gate_refused | bool] }}"
+      vars:
+        gitops_root_chart: suite
+        gitops_gate_root: "{{ item }}"
+      loop:
+        - {}
+        - {spec: {source: {chart: suite}}}
+        - {spec: {source: {chart: cluster-argocd}}}
+        - {spec: {sources: [{chart: cluster-argocd}], source: {chart: suite}}}
+        - {spec: {sources: [], source: {chart: suite}}}
+        - {spec: {project: lsn-socle-root}}
+
+    - name: Only no root and a root of chart suite with one source pass the gate
+      ansible.builtin.assert:
+        that: test_gates == [false, false, true, true, true, true]
+        fail_msg: "{{ test_gates | to_json }}"
+        quiet: true
+
+    - name: A live root of chart suite that also carries application (root_shape)
+      ansible.builtin.include_tasks: root-shape-case.yml
+      vars:
+        test_case:
+          name: root and application
+          live:
+            metadata: {name: lsn-socle-root}
+            spec:
+              source:
+                chart: suite
+                helm:
+                  valueFiles: [values-aoa-lasuite.yaml]
+                  valuesObject: {root: {vars: {domain: FAKEVALUE.example.invalid}}, application: {vars: {domain: FAKEVALUE.example.invalid}}}
+          problems: [valuesObject.application]
+
     - name: Nothing read yet
       ansible.builtin.set_fact:
         gitops_suiteplatform_name: dev
@@ -466,9 +525,20 @@
             test_apply | regex_findall('^          [{][{] [(]gitops_platform_not_ready if .* else gitops_suites_not_ready[)] [|] join', multiline=True)
             | length == 1
           - "test_apply | regex_findall('^  when: gitops_suiteplatform_name', multiline=True) | length == 0"
-          - "test_apply | regex_findall('[.]chart [|] default[(].{2}[)][)] == gitops_root_chart$', multiline=True) | length == 2"
-          - "test_apply | regex_findall('^      or [(]{4}gitops_root_first[.]resources [|] first[)][.]spec ', multiline=True) | length == 1"
-          - "test_apply | regex_findall('^      or [(]{4}gitops_root_before[.]resources [|] first[)][.]spec ', multiline=True) | length == 1"
+          - "test_apply | regex_findall('^    that: not [(]gitops_root_gate_refused [|] bool[)]$', multiline=True) | length == 2"
+          - >-
+            test_apply | regex_findall('^    gitops_gate_root: .[{][{] [(]gitops_root_first[.]resources [|] default[(][[][]][)] [+] ',
+                                       multiline=True) | length == 1
+          - >-
+            test_apply | regex_findall('^    gitops_gate_root: .[{][{] [(]gitops_root_before[.]resources [|] default[(][[][]][)] [+] ',
+                                       multiline=True) | length == 1
+          - >-
+            test_apply | regex_findall('^        kind: SuitePlatform\\n        name: .[{][{] gitops_suiteplatform_name [}][}].$', multiline=True)
+            | length == 1
+          - >-
+            test_apply | regex_findall('^      - gitops_suiteplatform_name [|] length > 0\\n      - gitops_suiteplatform_name == gitops_platform_name$',
+                                       multiline=True) | length == 1
+          - test_names.index('The SuitePlatform waited for is the one of the root') + 1 == test_names.index('Wait for the SuitePlatform and the Suites')
           - test_names.index('Refuse to replace a root of another chart') < test_names.index('Judge its shape')
           - test_names.index('Read the root Application of the cluster, if there is one') < test_names.index('Refuse to replace a root of another chart')
           - test_names.index('Read the root Application of the cluster before anything is written') == test_names.index('Fail without a kubeconfig') + 1

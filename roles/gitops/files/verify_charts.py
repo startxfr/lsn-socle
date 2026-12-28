@@ -279,15 +279,27 @@ def main(key_file, fingerprint, root_file, work, *extra):
     with open(root_file, encoding='utf-8') as handle:
         root = yaml.load(handle, Loader=StrictLoader)
     # The precondition of the chart (lsn-security, helm E1 v7): the root Application has one source, and its helm block holds
-    # valueFiles and a valuesObject of root.vars only, no parameters. Anything else could rewrite the AppProject.
-    spec = root['spec']
-    helm_block = (spec.get('source') or {}).get('helm') or {}
-    values_object = helm_block.get('valuesObject') or {}
-    root_values = values_object.get('root')
-    if ('sources' in spec or set(helm_block) - {'valueFiles', 'valuesObject'} or list(values_object) != ['root']
-            or not isinstance(root_values, dict) or list(root_values) != ['vars'] or not isinstance(root_values['vars'], dict)
+    # valueFiles and a valuesObject of root.vars only, no parameters. Anything else could rewrite the AppProject. Each level is a mapping, or the root
+    # is refused (no traceback; lsn-security, R11 on bfbd2b7, B-N4).
+    spec = root.get('spec') if isinstance(root, dict) else None
+    source = spec.get('source') if isinstance(spec, dict) else None
+    helm_block = source.get('helm') if isinstance(source, dict) else None
+    values_object = helm_block.get('valuesObject') if isinstance(helm_block, dict) else None
+    root_values = values_object.get('root') if isinstance(values_object, dict) else None
+    if (not isinstance(root_values, dict)
+            or 'sources' in spec
+            or set(helm_block) - {'valueFiles', 'valuesObject'}
+            or list(values_object) != ['root']
+            or list(root_values) != ['vars']
+            or not isinstance(root_values['vars'], dict)
             or not all(isinstance(key, str) and isinstance(value, str) for key, value in root_values['vars'].items())):
         raise Refused('the root Application must have one source, no helm parameters, and a valuesObject of root.vars only (strings)')
+    value_files = helm_block.get('valueFiles', [])
+    if not isinstance(value_files, list) or not all(isinstance(name, str) and SAFE_ELEMENT.match(name) for name in value_files):
+        raise Refused('the valueFiles of the root are plain names of files of the chart')
+    destination = spec.get('destination')
+    if not isinstance(destination, dict) or root_values['vars'].get('argocdNamespace') != destination.get('namespace'):
+        raise Refused('root.vars.argocdNamespace must be the namespace of the root Application')
     src = spec['source']
     if src.get('chart') != ROOT_CHART:
         raise Refused(f"the root chart must be {ROOT_CHART}: the La Suite root left cluster-argocd, whose values-aoa-lasuite.yaml is a tombstone")

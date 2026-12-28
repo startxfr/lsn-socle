@@ -26,13 +26,14 @@
 
 - name: Refuse a root of another chart before anything is written
   ansible.builtin.assert:
-    that: >-
-      gitops_root_first.resources | default([]) | length == 0
-      or ((((gitops_root_first.resources | first).spec | default({})).source | default({})).chart | default('')) == gitops_root_chart
+    that: not (gitops_root_gate_refused | bool)
     fail_msg: >-
-      The root Application {{ gitops_root_name }} of the cluster runs another chart than {{ gitops_root_chart }}: this step does not move it. Move it by
-      hand (docs/environment-file.md, "Moving a root to chart suite"), then run this step again. Nothing was written.
+      The root Application {{ gitops_root_name }} of the cluster runs another chart than {{ gitops_root_chart }}, or has spec.sources or no spec.source:
+      this step does not move it. Move it by hand (docs/environment-file.md, "Moving a root to chart suite"), then run this step again. Nothing was
+      written.
     quiet: true
+  vars:
+    gitops_gate_root: "{{ (gitops_root_first.resources | default([]) + [{}]) | first }}"
 
 # Read-only, before anything is written: a namespace that a self-provisioner made first must not be adopted by Argo CD.
 - name: Check the namespaces before anything is written
@@ -298,13 +299,13 @@
 # root; docs/environment-file.md). Only the chart name is read.
 - name: Refuse to replace a root of another chart
   ansible.builtin.assert:
-    that: >-
-      gitops_root_before.resources | default([]) | length == 0
-      or ((((gitops_root_before.resources | first).spec | default({})).source | default({})).chart | default('')) == gitops_root_chart
+    that: not (gitops_root_gate_refused | bool)
     fail_msg: >-
-      The root Application {{ gitops_root_name }} of the cluster runs another chart than {{ gitops_root_chart }}: this step does not move it. Move it by
-      hand (docs/environment-file.md, "Moving a root to chart suite"), then run this step again.
+      The root Application {{ gitops_root_name }} of the cluster runs another chart than {{ gitops_root_chart }}, or has spec.sources or no spec.source:
+      this step does not move it. Move it by hand (docs/environment-file.md, "Moving a root to chart suite"), then run this step again.
     quiet: true
+  vars:
+    gitops_gate_root: "{{ (gitops_root_before.resources | default([]) + [{}]) | first }}"
 
 - name: Judge its shape
   ansible.builtin.include_tasks: root_shape.yml
@@ -380,6 +381,16 @@
 # Argo CD computes, which a missing or older health check makes Healthy too early. A SuitePlatform and a Suite hold the S3 endpoint, the region, the
 # buckets and the domain, and Ansible prints what a failed task registered: both waits run under no_log, and only the names not ready are reported
 # (lsn-security, R11 on bfbd2b7).
+- name: The SuitePlatform waited for is the one of the root
+  ansible.builtin.assert:
+    that:
+      - gitops_suiteplatform_name | length > 0
+      - gitops_suiteplatform_name == gitops_platform_name
+    fail_msg: >-
+      The final wait reads the SuitePlatform {{ gitops_platform_name }} of root.vars.platformName: gitops_suiteplatform_name must be that name (an empty
+      one would list every SuitePlatform).
+    quiet: true
+
 - name: Wait for the SuitePlatform and the Suites
   block:
     - name: Wait for the SuitePlatform Available, not Degraded
