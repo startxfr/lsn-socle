@@ -498,6 +498,31 @@
             that: ansible_failed_result.msg is search('the minimum Keycloak CSV')
             quiet: true
 
+    # the shape ends with \Z, not $: in Python $ also matches before a last line break (lsn-security, round 11, S3), and the shape is a variable, which
+    # the static check of test-make (tests/make/allowlist_anchors.py) does not read
+    - name: A minimum that ends with a line break is refused before anything is read
+      vars:
+        test_min_newline: |
+          rhbk-operator.v26.6.10-opr.1
+      block:
+        - name: The minimum of this case ends with one line break
+          ansible.builtin.assert:
+            that: test_min_newline[-1:] == '\n' and test_min_newline[:-1] is match('^[^\n]+\Z')
+            quiet: true
+        - name: Run the role with that minimum
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.check
+          vars:
+            check_keycloak_min_csv: "{{ test_min_newline }}"
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: the role accepted a minimum that ends with a line break
+      rescue:
+        - name: The refusal is the one of the inputs
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('the minimum Keycloak CSV')
+            quiet: true
+
     - name: Judge an OKD cluster, which has the community catalog only
       ansible.builtin.include_role:
         name: startx.lasuite_socle.check

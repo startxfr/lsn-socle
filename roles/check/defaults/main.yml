@@ -37,7 +37,7 @@ check_scc: lsn-opensearch # lsn-startx-context ADR-0020
 check_keycloak_package: "{{ 'keycloak-operator' if (socle_openshift.distribution | default('ocp')) == 'okd' else 'rhbk-operator' }}"
 check_keycloak_min_csv: "{{ 'keycloak-operator.v26.8.3' if (socle_openshift.distribution | default('ocp')) == 'okd' else 'rhbk-operator.v26.6.10-opr.1' }}"
 # The name of a CSV of the package: <package>.v<x>.<y>.<z>, with -opr.<n> for RHBK; a name of another shape is never a good CSV.
-check_keycloak_csv_re: "^{{ check_keycloak_package | regex_escape }}[.]v([0-9]+)[.]([0-9]+)[.]([0-9]+)(?:-opr[.]([0-9]+))?$"
+check_keycloak_csv_re: "^{{ check_keycloak_package | regex_escape }}[.]v([0-9]+)[.]([0-9]+)[.]([0-9]+)(?:-opr[.]([0-9]+))?\\Z"
 # The labels the Keycloak operator puts on the pods of a Keycloak server (read on the lab, 2026-12-21: the realm imports are app=keycloak-realm-import).
 check_keycloak_pod_labels: [app=keycloak, app.kubernetes.io/managed-by=keycloak-operator]
 check_argocd_namespace: openshift-gitops
