@@ -23,6 +23,12 @@
     socle_gitops: "{{ test_socle_gitops }}"
     test_verify: "{{ playbook_dir }}/../../roles/gitops/files/verify_charts.py"
     test_pull_cases: [good, decoy, extra, badhash, otherversion, traversal]
+    test_health_suite:
+      - {group: lasuite.startx.fr, kind: Suite, check: "hs = {status = 'Healthy'}\nreturn hs\n"}
+      - {group: lasuite.startx.fr, kind: SuitePlatform, check: "hs = {status = 'Healthy'}\nreturn hs\n"}
+    test_health_env: {group: lasuite.startx.fr, kind: Suite, check: "hs = {status = 'Healthy'}\nreturn hs -- from the environment\n"}
+    test_health_other: {group: argoproj.io, kind: Application, check: "hs = {}\nreturn hs\n"}
+    test_health_nogroup: {kind: ConfigMap, check: "hs = {}\nreturn hs\n"}
   tasks:
     - name: Render
       ansible.builtin.include_role:
@@ -66,6 +72,11 @@
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'suiteplatform': {'name': ''}}) }}"
           msg: "needs its ten variables, each one not empty. Empty or missing: \\['platformName'\\]"
+        - name: a local name in capitals (S3 of lsn-main's review of bfbd2b7)
+          vars:
+            socle_suite_s3: {}
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://minio.lasuite.SVC', 'bucket_prefix': 'example-onprem'}) }}"
+          msg: no local or cluster name
         - name: no bucket prefix for a store that is not provisioned here
           vars:
             socle_suite_s3: {}
@@ -279,6 +290,81 @@
         fail_msg: "{{ test_health.results | map(attribute='stderr') | list }}"
         quiet: true
 
+    # health.yml puts the two checks of the verified archive into pass 2: a lasuite.startx.fr check that pass 2 already holds (from argocd_values or
+    # the values file) is dropped, every other one is kept, and a suite-health.json without one of the two kinds stops the step. gitops_helm_pass2 is
+    # a fact here, as in the role: a role parameter would hide the fact that health.yml sets.
+    - name: Directories of the health cases
+      ansible.builtin.file:
+        path: "{{ test_out }}/{{ item }}/gitops/verified"
+        state: directory
+        mode: "0700"
+      loop: [health-full, health-short]
+
+    - name: Files of the health cases, the verified checks and the values file of the passes
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/{{ item.path }}"
+        mode: "0600"
+        content: "{{ item.content }}"
+      loop:
+        - {path: health-full/gitops/verified/suite-health.json, content: "{{ test_health_suite | to_json }}"}
+        - {path: health-short/gitops/verified/suite-health.json, content: "{{ test_health_suite[1:] | to_json }}"}
+        - path: health-values.yaml
+          content: "{{ {'argocd': {'resourceHealthChecks': [test_health_other, test_health_env]}} | to_nice_yaml }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Pass 2 with checks of its own, one of them for the Suite
+      ansible.builtin.set_fact:
+        gitops_helm_pass2: {argocd: {resourceHealthChecks: ["{{ test_health_env }}", "{{ test_health_other }}", "{{ test_health_nogroup }}"]}}
+        gitops_values_file_stat: {stat: {path: "{{ test_out }}/health-values.yaml"}}
+
+    - name: Put the health checks of the archive into pass 2
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: health.yml
+      vars:
+        gitops_output_path: "{{ test_out }}/health-full"
+
+    - name: The check of pass 2 for the Suite is replaced, the others are kept
+      ansible.builtin.assert:
+        that: gitops_helm_pass2.argocd.resourceHealthChecks == [test_health_nogroup, test_health_other] + test_health_suite
+        fail_msg: "{{ gitops_helm_pass2.argocd.resourceHealthChecks | map(attribute='kind') | list }}"
+        quiet: true
+
+    - name: Pass 2 without checks of its own takes the ones of the values file
+      ansible.builtin.set_fact:
+        gitops_helm_pass2: {}
+
+    - name: Put the health checks of the archive into pass 2, again
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: health.yml
+      vars:
+        gitops_output_path: "{{ test_out }}/health-full"
+
+    - name: The check of the values file for the Suite is replaced, the other is kept
+      ansible.builtin.assert:
+        that: gitops_helm_pass2.argocd.resourceHealthChecks == [test_health_other] + test_health_suite
+        fail_msg: "{{ gitops_helm_pass2.argocd.resourceHealthChecks | map(attribute='kind') | list }}"
+        quiet: true
+
+    - name: A verified file without the check of the Suite stops the step
+      block:
+        - name: Put the short list into pass 2
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.gitops
+            tasks_from: health.yml
+          vars:
+            gitops_output_path: "{{ test_out }}/health-short"
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: pass 2 took a list without the check of the Suite
+      rescue:
+        - name: The refusal names what pass 2 carries
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('Pass 2 must carry the health checks of Suite and SuitePlatform')
+            quiet: true
+
     # The final wait reads the SuitePlatform and the Suites themselves (vars/main.yml), with the rules of the health checks of chart suite: it does not
     # trust the health that Argo CD computes. Not ready: missing, no Available=True, a Suite without AppsReady=True, Degraded=True, or conditions of an
     # older generation only (lsn-main, 2026-12-28).
@@ -352,8 +438,15 @@
           - "test_apply | regex_findall('^  register: gitops_suites\\n  until: gitops_suites_not_ready [|] length == 0$', multiline=True) | length == 1"
           - "test_apply | regex_findall('^    kind: Suite\\n    namespace: .[{][{] gitops_suite_namespace [}][}].$', multiline=True) | length == 1"
           - "test_apply | regex_findall('^  when: gitops_suiteplatform_name', multiline=True) | length == 0"
-          - "test_apply | regex_findall('[.]chart [|] default[(].{2}[)][)] == gitops_root_chart$', multiline=True) | length == 1"
-          - test_names.index('Refuse to replace a root of another chart') < test_names.index('Replace the root Application')
+          - "test_apply | regex_findall('[.]chart [|] default[(].{2}[)][)] == gitops_root_chart$', multiline=True) | length == 2"
+          - "test_apply | regex_findall('^      or [(]{4}gitops_root_first[.]resources [|] first[)][.]spec ', multiline=True) | length == 1"
+          - "test_apply | regex_findall('^      or [(]{4}gitops_root_before[.]resources [|] first[)][.]spec ', multiline=True) | length == 1"
+          - test_names.index('Refuse to replace a root of another chart') < test_names.index('Judge its shape')
+          - test_names.index('Read the root Application of the cluster, if there is one') < test_names.index('Refuse to replace a root of another chart')
+          - test_names.index('Read the root Application of the cluster before anything is written') == test_names.index('Fail without a kubeconfig') + 1
+          - >-
+            test_names.index('Refuse a root of another chart before anything is written')
+            < test_names.index('Check the namespaces before anything is written')
           - >-
             test_names.index('Add the health checks of the Suite and the SuitePlatform to pass 2, from the verified suite archive')
             < test_names.index('Pass 2, the Argo CD instance (takes over the default openshift-gitops one)')

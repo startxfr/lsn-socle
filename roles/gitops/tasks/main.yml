@@ -37,7 +37,7 @@
         gitops_s3_endpoint | length == 0
         or (gitops_s3_endpoint | length <= 253 and gitops_s3_endpoint == (gitops_s3_endpoint | trim)
             and gitops_s3_endpoint is match(gitops_s3_endpoint_pattern)
-            and gitops_s3_endpoint is not search(gitops_s3_endpoint_local_names)
+            and gitops_s3_endpoint is not search(gitops_s3_endpoint_local_names, ignorecase=True)
             and ((gitops_s3_endpoint | regex_findall(':([0-9]+)$') | first | default('1')) | int) <= 65535)
     fail_msg: >-
       socle_gitops.s3_endpoint must be https://<DNS name of at least three labels>[:<port>] (no http, no IP address or hex host, no user, no path,

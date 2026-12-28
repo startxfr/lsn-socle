@@ -10,6 +10,30 @@
     fail_msg: "No kubeconfig at {{ gitops_kubeconfig_path }}: install the cluster first, or set socle_kubeconfig."
     quiet: true
 
+# Before anything is written (lsn-main's review of bfbd2b7, S4): a root of another chart stops the step here, not after the namespaces, the two passes
+# and the AppProject were changed under it. Before pass 1 the kind Application may not be served yet: k8s_info answers api_found false and no
+# resource, and there is no root to keep. Any other error (Forbidden, a timeout) fails this task and stops the run. The same check runs again before
+# the shape of the live root is judged. Only the chart name is read.
+- name: Read the root Application of the cluster before anything is written
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: argoproj.io/v1alpha1
+    kind: Application
+    name: "{{ gitops_root_name }}"
+    namespace: "{{ gitops_argocd_namespace }}"
+  register: gitops_root_first
+  no_log: true
+
+- name: Refuse a root of another chart before anything is written
+  ansible.builtin.assert:
+    that: >-
+      gitops_root_first.resources | default([]) | length == 0
+      or ((((gitops_root_first.resources | first).spec | default({})).source | default({})).chart | default('')) == gitops_root_chart
+    fail_msg: >-
+      The root Application {{ gitops_root_name }} of the cluster runs another chart than {{ gitops_root_chart }}: this step does not move it. Move it by
+      hand (docs/environment-file.md, "Moving a root to chart suite"), then run this step again. Nothing was written.
+    quiet: true
+
 # Read-only, before anything is written: a namespace that a self-provisioner made first must not be adopted by Argo CD.
 - name: Check the namespaces before anything is written
   ansible.builtin.include_tasks: namespace_check.yml
@@ -269,14 +293,6 @@
   register: gitops_root_before
   no_log: true
 
-- name: Judge its shape
-  ansible.builtin.include_tasks: root_shape.yml
-  vars:
-    gitops_live_root: "{{ (gitops_root_before.resources | default([]) + [{}]) | first }}"
-
-- name: Refuse to replace a root that carries other values while it prunes
-  ansible.builtin.include_tasks: root_prune_guard.yml
-
 # A root of chart cluster-argocd (the La Suite root before 2026-12-28) is never replaced by this step, prune or not: the move to chart suite changes the
 # chart of five children and the RHBK operator, and is done by hand with the automated sync off, a diff, and a sync by hand (the suite README, La Suite
 # root; docs/environment-file.md). Only the chart name is read.
@@ -289,6 +305,14 @@
       The root Application {{ gitops_root_name }} of the cluster runs another chart than {{ gitops_root_chart }}: this step does not move it. Move it by
       hand (docs/environment-file.md, "Moving a root to chart suite"), then run this step again.
     quiet: true
+
+- name: Judge its shape
+  ansible.builtin.include_tasks: root_shape.yml
+  vars:
+    gitops_live_root: "{{ (gitops_root_before.resources | default([]) + [{}]) | first }}"
+
+- name: Refuse to replace a root that carries other values while it prunes
+  ansible.builtin.include_tasks: root_prune_guard.yml
 
 - name: Replace the root Application
   kubernetes.core.k8s:
