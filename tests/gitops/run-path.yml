@@ -910,6 +910,70 @@
               IsDefault: true
               State: available
               Tags: [{Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/capa-one", Value: owned}]
+    - name: "the kept cluster of an installer of OpenShift 4.16 or later, marked by Cluster API, is spared (round 13)"
+      rc: 0
+      called: true
+      says: "PASS [(]region eu-north-1, profile lab, kept: cluster labsno[)]"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - InstanceId: "i-00000000000000000"
+                  State: {Name: running}
+                  Tags:
+                    - {Key: "kubernetes.io/cluster/labsno-abcde", Value: owned}
+                    - {Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/labsno-abcde", Value: owned}
+        ec2-describe-addresses:
+          Addresses:
+            - PublicIp: "203.0.113.9"
+              AssociationId: "eipassoc-0"
+              Tags: [{Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/labsno-abcde", Value: owned}]
+        ec2-describe-vpcs:
+          Vpcs: [{VpcId: "vpc-00000000000000001", IsDefault: false, State: available,
+                  Tags: [{Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/labsno-abcde", Value: owned}]}]
+        ec2-describe-nat-gateways:
+          NatGateways: [{NatGatewayId: "nat-0", State: available, Tags: [{Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/labsno-abcde", Value: owned}]}]
+        elbv2-describe-load-balancers:
+          LoadBalancers: [{LoadBalancerArn: "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/net/x/y", State: {Code: active}}]
+        elbv2-describe-tags:
+          TagDescriptions:
+            - ResourceArn: "arn:aws:elasticloadbalancing:eu-north-1:111111111111:loadbalancer/net/x/y"
+              Tags: [{Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/labsno-abcde", Value: owned}]
+    - name: "a Cluster API key of another id counts beside the kept cluster (round 13)"
+      rc: 1
+      called: true
+      says: "REFUSED [(]region eu-north-1, profile lab, kept: cluster labsno[)]: 1 resource[(]s[)] of another cluster"
+      says_not: ["other-fghij"]
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - InstanceId: "i-00000000000000000"
+                  State: {Name: running}
+                  Tags: [{Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/labsno-abcde", Value: owned}]
+                - InstanceId: "i-00000000000000001"
+                  State: {Name: running}
+                  Tags: [{Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/other-fghij", Value: owned}]
+    - name: "Cluster API keys that only look like the kept id count: the name alone, a longer id, a shorter id, capitals (round 13)"
+      rc: 1
+      called: true
+      says: "REFUSED [(]region eu-north-1, profile lab, kept: cluster labsno[)]: 4 resource[(]s[)] of another cluster"
+      json:
+        ec2-describe-instances:
+          Reservations:
+            - Instances:
+                - InstanceId: "i-00000000000000000"
+                  State: {Name: running}
+                  Tags: [{Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/labsno", Value: owned}]
+                - InstanceId: "i-00000000000000001"
+                  State: {Name: running}
+                  Tags: [{Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/labsno-abcde-fghij", Value: owned}]
+                - InstanceId: "i-00000000000000002"
+                  State: {Name: running}
+                  Tags: [{Key: "sigs.k8s.io/cluster-api-provider-aws/cluster/labsno-abcd", Value: owned}]
+                - InstanceId: "i-00000000000000003"
+                  State: {Name: running}
+                  Tags: [{Key: "Sigs.k8s.io/Cluster-API-Provider-AWS/cluster/labsno-abcde", Value: owned}]
     - name: "a line break in AWS_CONFIG_FILE runs nothing and is refused (round 10, A1a)"
       rc: 2
       env: ["AWS_CONFIG_FILE={{ test_out }}/pre/answers\n{{ test_out }}/pre/bin/aws"]

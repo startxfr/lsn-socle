@@ -6,6 +6,13 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 13: **`scripts/no-other-cluster.sh` spares a kept cluster made by the installer of OpenShift 4.16 or later.** The installer creates its
+  instances, VPC, NAT gateway, Elastic IP and API load balancers through Cluster API, which tags them
+  `sigs.k8s.io/cluster-api-provider-aws/cluster/<infrastructure id>`; the check read that suffix as a cluster name, so `--keep-cluster <name>` never
+  matched it and the lab cluster was refused even when kept (it failed closed). The suffix is now an id, judged like `kubernetes.io/cluster/<id>`:
+  the key written in lowercase and `<name>-<5 characters>`. Precheck cases with made-up ids: a kept 4.16+ set passes; another id counts; the name
+  alone, a longer id, a shorter id and a key with capitals count. MP34, MP35 and MP50 re-anchored; MLC1 brings the old reading back.
+
 - Round 13, B5: **`scripts/no-other-cluster.sh` runs `env` from `/usr/bin` or `/bin`, never from `PATH`.** `env` runs the check and its exit status
   is the verdict: an `env` planted in a directory of `PATH` that passes the rules printed a PASS of its own and exited 0. A precheck case plants one
   first on `PATH` and asserts it never runs (the stub `aws` of the tests reads its environment with `/usr/bin/env` for the same reason); two static

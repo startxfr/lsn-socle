@@ -5,11 +5,13 @@
 #
 # What counts as another cluster (exit 1): any instance, Elastic IP, NAT gateway, VPC or load balancer that carries a mark of a cluster: a tag key
 # kubernetes.io/cluster/<id> (OpenShift, Kubernetes), eks:cluster-name, alpha.eksctl.io/cluster-name, KubernetesCluster,
-# sigs.k8s.io/cluster-api-provider-aws/cluster/<name>, red-hat-clustertype or api.openshift.com/name (ROSA), the tag key lsn-socle (what this repository
-# creates), or a Name that starts with lsnsocle-; and any VPC that is not the default VPC of the region. Tag keys are compared without case and blanks.
+# sigs.k8s.io/cluster-api-provider-aws/cluster/<id> (Cluster API, which the installer uses since OpenShift 4.16), red-hat-clustertype or
+# api.openshift.com/name (ROSA), the tag key lsn-socle (what this repository creates), or a Name that starts with lsnsocle-; and any VPC that is not the
+# default VPC of the region. Tag keys are compared without case and blanks.
 # A resource that is being destroyed still counts (an instance shutting down, a NAT gateway deleting or failed): only terminated and deleted ones are gone.
 # The only exception is the cluster named by --keep-cluster, which takes the NAME of the cluster (socle_cluster_name), not its infrastructure id: the ids
-# <name>-<5 characters> of the installer, and the marks whose value is exactly <name>.
+# <name>-<5 characters> of the installer (in the keys kubernetes.io/cluster/<id> and sigs.k8s.io/cluster-api-provider-aws/cluster/<id>), and the marks
+# whose value is exactly <name>.
 # The installer maps every character outside [A-Za-z0-9-] to a dash and collapses dashes: a cluster made by hand (without the lsn-socle tag) whose name
 # differs from <name> only by a '.' or a double dash in place of a dash gets the same id and is spared (residual); the clusters of this repository carry
 # lsn-socle=<name>, and one of another value beside a kept id makes it count. When the kept cluster exists too, such a foreign one is refused as a second
@@ -207,7 +209,7 @@ def kept_id(cluster_id):
 
 def judge(tags, vpc_default=None):
     """None when the resource is not another cluster, else a label made of fixed words."""
-    names = [v.strip().lower() for k, v, _o in tags if k in NAME_KEYS] + [k[len(CAPA):] for k, _v, _o in tags if k.startswith(CAPA)]
+    names = [v.strip().lower() for k, v, _o in tags if k in NAME_KEYS]
     rosa = any(k == "red-hat-clustertype" for k, _v, _o in tags)
     owners = [v.strip().lower() for k, v, _o in tags if k == "lsn-socle"]
     named = [v.strip().lower() for k, v, _o in tags if k == "name"]
@@ -215,7 +217,10 @@ def judge(tags, vpc_default=None):
     # uppercase key was spared; so was a cluster of this repository whose name differs from <name> only by a dot or a double dash in place of a dash,
     # which the installer maps to the same id: its lsn-socle tag tells it apart)
     owners_ok = all(keep and o == keep for o in owners)
-    ids = [(k[len(KUBE):], o == k and owners_ok) for k, _v, o in tags if k.startswith(KUBE)]
+    # the keys of the installer name the infrastructure id, not the cluster name: kubernetes.io/cluster/<id>, and since OpenShift 4.16 (Cluster API)
+    # sigs.k8s.io/cluster-api-provider-aws/cluster/<id> on what it creates: instances, VPC, NAT gateway, its Elastic IP, the load balancers of the API
+    # (round 13: a kept cluster made by the installer was refused, its Cluster API key read as a name)
+    ids = [(k[len(p):], o == k and owners_ok) for k, _v, o in tags for p in (KUBE, CAPA) if k.startswith(p)]
     kept_here = [i for i, exact in ids if exact and kept_id(i)]
     kept_ids.update(kept_here)
     mine = bool(kept_here) or any(keep and n == keep for n in names + owners)
