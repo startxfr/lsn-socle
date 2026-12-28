@@ -141,7 +141,8 @@ the WP-0003 figures of the single node):
       Suite. Until then the control is on the caller side: the `gitops` role renders only `application.vars` and its test fails on any
       other key, and the chart README states it as a precondition (accepted by helm-security for E1 v7). *(lsn-socle design, the policy
       after lsn-security's review; also the sibling check of the survival test on the next cluster)*
-- [ ] T11 (v0.12 backlog, lsn-security round 8, 2026-12-18) Drop the residual of the destination pattern `lasuite-*`. The AppProject `lasuite` of `cluster-argocd`
+- [x] T11 (done 2026-12-28 on feat/root-chart-suite: chart `suite` 21.3.509 has exact destinations, the role refuses every pattern;
+      v0.12 backlog, lsn-security round 8, 2026-12-18) Drop the residual of the destination pattern `lasuite-*`. The AppProject `lasuite` of `cluster-argocd`
       21.3.477 and 21.3.502 allows `lasuite-*`, which covers every namespace `lasuite-<x>`, also the ones that this role did not create or check (accepted for v0.11,
       user decision of 2026-12-17, ADR-0007). User decision of 2026-12-20 (confirmed to lsn-main): E1d is frozen and there will be no `cluster-argocd`
       release for La Suite; the La Suite root (the AppProject `lasuite`, its Applications and the guard, today `values-aoa-lasuite.yaml` of `cluster-argocd`)

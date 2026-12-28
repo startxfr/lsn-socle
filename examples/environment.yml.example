@@ -49,5 +49,5 @@ socle_gitops:                           # day 2 on OpenShift through Argo CD (AD
     - name: lasuite-s3
       namespace: lasuite-dev
       env_file: ~/.config/lsn/secrets/lsnsocle-t1-s3.env
-  suiteplatform:                        # waited for at the end (cluster-scoped); empty name: no wait
+  suiteplatform:                        # waited for at the end (cluster-scoped); required (root.vars.platformName)
     name: dev
