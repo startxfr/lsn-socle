@@ -9,6 +9,7 @@ usage: coverage.py <root render (multi-document YAML)> <work dir> <rights JSON>
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -48,6 +49,36 @@ def helm(*args):
     return subprocess.run(['helm', *args], check=True, capture_output=True, text=True).stdout
 
 
+def refuse(message):
+    print(json.dumps({'error': message}))
+    sys.exit(2)
+
+
+def shape_refused(app, name):
+    """The one source of a child Application, as Argo CD gives its values to helm: chart suite (21.3.509) writes helm.valuesObject
+    (a mapping), older roots helm.values (a string), never both and no other helm key. Any other shape stops the test (exit 2) before
+    any pull, so a child is never rendered with values the test did not read."""
+    spec = app.get('spec')
+    if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9]([a-z0-9-]*[a-z0-9])?', name) or not isinstance(spec, dict):
+        refuse(f'a child Application without a name or a spec: {name!r}')
+    if 'sources' in spec or not isinstance(spec.get('source'), dict):
+        refuse(f'the child {name} must have one spec.source and no spec.sources')
+    source_helm = spec['source'].get('helm')
+    if source_helm is None:
+        return spec['source']
+    if not isinstance(source_helm, dict):
+        refuse(f'helm of the child {name} is not a mapping')
+    if not set(source_helm) <= {'values', 'valuesObject'}:
+        refuse(f'helm of the child {name} carries other keys: {sorted(set(source_helm) - {"values", "valuesObject"})}')
+    if 'values' in source_helm and 'valuesObject' in source_helm:
+        refuse(f'both values and valuesObject in the child {name}')
+    if 'valuesObject' in source_helm and not isinstance(source_helm['valuesObject'], dict):
+        refuse(f'valuesObject of the child {name} is not a mapping')
+    if 'values' in source_helm and not isinstance(source_helm['values'], str):
+        refuse(f'values of the child {name} is not a string')
+    return spec['source']
+
+
 def main(root_file, work, rights_file):
     with open(rights_file, encoding='utf-8') as handle:
         rights = json.load(handle)
@@ -57,20 +88,28 @@ def main(root_file, work, rights_file):
 
     objects = []  # {group, kind, namespace (None: cluster-scoped), doc}
     destinations = set()  # the namespace of every child Application and of every namespaced object it renders
+    per_child = {}  # the number of objects each child Application renders
     with open(root_file, encoding='utf-8') as handle:
         root_docs = list(yaml.safe_load_all(handle))
     for app in root_docs:
         if not app or app.get('kind') != 'Application':
             continue
-        src, dest = app['spec']['source'], app['spec']['destination']['namespace']
+        name = app.get('metadata', {}).get('name')
+        src = shape_refused(app, name)
+        if name in per_child:
+            refuse(f'two child Applications named {name}')
+        per_child[name] = 0
+        dest = app['spec']['destination']['namespace']
         destinations.add(dest)
+        source_helm = src.get('helm') or {}
+        values_text = yaml.safe_dump(source_helm['valuesObject']) if 'valuesObject' in source_helm else source_helm.get('values', '')
         tgz = os.path.join(work, f"{src['chart']}-{src['targetRevision']}.tgz")
         if not os.path.exists(tgz):
             helm('pull', src['chart'], '--version', src['targetRevision'], '--repo', src['repoURL'], '-d', work)
-        values = os.path.join(work, app['metadata']['name'] + '.values.yaml')
+        values = os.path.join(work, name + '.values.yaml')
         with open(values, 'w') as f:
-            f.write((src.get('helm') or {}).get('values') or '')
-        for doc in yaml.safe_load_all(helm('template', app['metadata']['name'], tgz, '-n', dest, '-f', values)):
+            f.write(values_text)
+        for doc in yaml.safe_load_all(helm('template', name, tgz, '-n', dest, '-f', values)):
             if not doc:
                 continue
             group = doc['apiVersion'].rpartition('/')[0]
@@ -78,14 +117,17 @@ def main(root_file, work, rights_file):
             kind = doc['kind']
             if ns is None and kind not in CLUSTER_KINDS:
                 if kind not in NAMESPACED_KINDS:
-                    print(json.dumps({'error': f'unknown scope of {group}/{kind} in {app["metadata"]["name"]}'}))
-                    sys.exit(2)
+                    refuse(f'unknown scope of {group}/{kind} in {name}')
                 ns = dest
             if kind in CLUSTER_KINDS:
                 ns = None
             if ns is not None:
                 destinations.add(ns)
             objects.append({'group': group, 'kind': kind, 'namespace': ns, 'doc': doc})
+            per_child[name] += 1
+        # A child that renders nothing (values the test did not give, a chart that ignores them) judges nothing: stop.
+        if per_child[name] == 0:
+            refuse(f'the child {name} renders no object')
 
     managed = sorted({o['doc']['metadata']['name'] for o in objects if o['kind'] == 'Namespace'
                       and (o['doc']['metadata'].get('labels') or {}).get('argocd.argoproj.io/managed-by') == argocd_ns})
@@ -106,8 +148,8 @@ def main(root_file, work, rights_file):
     scc = {o['doc']['metadata']['name']: {'volumes_sorted': o['doc'].get('volumes') == sorted(o['doc'].get('volumes') or []),
                                           'userNamespaceLevel': o['doc'].get('userNamespaceLevel')}
            for o in objects if o['kind'] == 'SecurityContextConstraints'}
-    print(json.dumps({'objects': len(objects), 'managed_by': managed, 'uncovered': sorted(uncovered), 'scc': scc,
-                      'destinations': sorted(destinations)}))
+    print(json.dumps({'objects': len(objects), 'per_child': per_child, 'managed_by': managed, 'uncovered': sorted(uncovered),
+                      'scc': scc, 'destinations': sorted(destinations)}))
 
 
 if __name__ == '__main__':
