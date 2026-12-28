@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 import yaml
 
@@ -88,21 +89,49 @@ SAFE_ELEMENT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+-]*\Z')
 HASH_LINE = re.compile(r'^Chart Hash Verified: sha256:([0-9a-f]{64})$', re.MULTILINE)
 
 
+# helm pull meets transport errors in short bursts ("connection reset by peer" on the index or on the archive, measured from the lab host on
+# 2026-12-28). A failed helm command (its exit status, whatever it says) is tried again, PULL_ATTEMPTS times at most in all, after PULL_BACKOFF
+# seconds. Each attempt starts from a new empty directory and is judged on its own, so nothing of an attempt counts for another; a refusal of the
+# checks below is never tried again.
+PULL_ATTEMPTS = 3
+PULL_BACKOFF = (2, 5)
+
+
+class PullFailed(Exception):
+    """The helm command of one attempt failed: the pull may be tried again."""
+
+
 def pull_verified(chart, version, repo, keyring, fingerprint, work):
+    """Pull one chart, trying a failed helm command again (PULL_ATTEMPTS), and return its verified archive in work."""
+    if not SAFE_ELEMENT.match(chart) or not SAFE_ELEMENT.match(version):
+        raise Refused(f'{chart[:60]!r} {version[:60]!r}: a chart and a version are names of safe characters')
+    last = None
+    for attempt in range(PULL_ATTEMPTS):
+        if attempt:
+            time.sleep(PULL_BACKOFF[attempt - 1])
+        try:
+            return pull_attempt(chart, version, repo, keyring, fingerprint, work)
+        except PullFailed as error:
+            last = error
+    raise Refused(f'{chart} {version}: helm pull failed {PULL_ATTEMPTS} times, the last time: {last}')
+
+
+def pull_attempt(chart, version, repo, keyring, fingerprint, work):
     """Pull one chart with --verify into a new directory of its own, and return its archive in work.
 
     helm saves the archive under the basename of the URL that the (unsigned) index gives, and keeps a file whose verification failed, so a file
     already in work proves nothing (lsn-main's review of bfbd2b7, M1): the pull goes to a new directory, which must then hold exactly
     <chart>-<version>.tgz and its .prov, the sha256 of that archive must be the hash that helm verified, and its Chart.yaml must name that chart and
-    version. Only then do the two files move to work. The new directory, and only it, is removed at the end.
+    version. Only then do the two files move to work. The new directory, and only it, is removed at the end. A failed helm command raises
+    PullFailed (pull_verified may try again); every other failure is a Refused.
     """
-    if not SAFE_ELEMENT.match(chart) or not SAFE_ELEMENT.match(version):
-        raise Refused(f'{chart[:60]!r} {version[:60]!r}: a chart and a version are names of safe characters')
     name = f'{chart}-{version}.tgz'
     fresh = tempfile.mkdtemp(prefix='pull-', dir=work)
     try:
         out = run('helm', 'pull', chart, '--repo', repo, '--version', version, '--verify', '--keyring', keyring,
-                  '--destination', fresh)
+                  '--destination', fresh, check=False)
+        if out.returncode != 0:
+            raise PullFailed(f'helm pull {chart} failed: {(out.stderr or out.stdout).strip()[:400]}')
         said = out.stdout + out.stderr
         hashes = set(HASH_LINE.findall(said))
         if f'Using Key With Fingerprint: {fingerprint}' not in said or len(hashes) != 1:

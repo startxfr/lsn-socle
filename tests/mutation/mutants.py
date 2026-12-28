@@ -296,7 +296,7 @@ MUTANTS = [
      'gsuite'),
     # M1 of lsn-main's review of bfbd2b7: the pull goes to a new directory, exactly two files, the hash that helm verified (tests/gitops/suite.yml)
     ('MSU18 the pull goes to the work directory again',
-     V, "                  '--destination', fresh)\n", "                  '--destination', work)\n", 1, 'gsuite'),
+     V, "                  '--destination', fresh, check=False)\n", "                  '--destination', work, check=False)\n", 1, 'gsuite'),
     ('MSU19 any file that helm saved is taken',
      V, "        if saved != [name, name + '.prov']:\n", "        if False:\n", 1, 'gsuite'),
     ('MSU20 the hash of the archive is not compared',
@@ -321,6 +321,12 @@ MUTANTS = [
      "      - true\n", 1, 'gsuite'),
     ('MSU29 pass 2 is not checked for the kinds',
      G + 'health.yml', "      - gitops_health_lasuite | map(attribute='kind') | sort == gitops_suite_health_kinds | sort\n", "      - true\n", 1, 'gsuite'),
+    # item E: a failed helm command is tried again (three attempts, each from a new directory); a refusal of the checks is not
+    ('MSU30 a refusal of the checks is tried again',
+     V, "        except PullFailed as error:\n", "        except (PullFailed, Refused) as error:\n", 1, 'gsuite'),
+    ('MSU31 one attempt more', V, "    for attempt in range(PULL_ATTEMPTS):\n", "    for attempt in range(PULL_ATTEMPTS + 1):\n", 1, 'gsuite'),
+    ('MSU32 an attempt whose helm failed is judged', V, "        if out.returncode != 0:\n", "        if False:\n", 1, 'gsuite'),
+    ('MSU33 no attempt again', V, "    for attempt in range(PULL_ATTEMPTS):\n", "    for attempt in range(1):\n", 1, 'gsuite'),
     ('MSU26 the two files are only required to exist',
      V, "        if saved != [name, name + '.prov']:\n", "        if name not in saved or name + '.prov' not in saved:\n", 1, 'gsuite'),
     ('MSU25 the Chart.yaml of the archive is not compared',
