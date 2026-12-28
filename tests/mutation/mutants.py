@@ -327,6 +327,13 @@ MUTANTS = [
     ('MSU31 one attempt more', V, "    for attempt in range(PULL_ATTEMPTS):\n", "    for attempt in range(PULL_ATTEMPTS + 1):\n", 1, 'gsuite'),
     ('MSU32 an attempt whose helm failed is judged', V, "        if out.returncode != 0:\n", "        if False:\n", 1, 'gsuite'),
     ('MSU33 no attempt again', V, "    for attempt in range(PULL_ATTEMPTS):\n", "    for attempt in range(1):\n", 1, 'gsuite'),
+    # the final waits run under no_log (lsn-security, R11 on bfbd2b7, MUST)
+    ('MSU34 the wait of the SuitePlatform prints what it read',
+     G + 'apply.yml', "      until: gitops_platform_not_ready | length == 0\n      no_log: true\n", "      until: gitops_platform_not_ready | length == 0\n", 1,
+     'gsuite'),
+    ('MSU35 the wait of the Suites prints what it read',
+     G + 'apply.yml', "      until: gitops_suites_not_ready | length == 0\n      no_log: true\n", "      until: gitops_suites_not_ready | length == 0\n", 1,
+     'gsuite'),
     ('MSU26 the two files are only required to exist',
      V, "        if saved != [name, name + '.prov']:\n", "        if name not in saved or name + '.prov' not in saved:\n", 1, 'gsuite'),
     ('MSU25 the Chart.yaml of the archive is not compared',

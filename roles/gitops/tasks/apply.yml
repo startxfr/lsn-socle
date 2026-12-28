@@ -377,28 +377,42 @@
             its syncOptions (troubleshooting, Day 2), then run the step again."
 
 # The wait reads the La Suite objects themselves, with the rules of the health checks of chart suite (vars/main.yml): it does not rely on the health that
-# Argo CD computes, which a missing or older health check makes Healthy too early. Names and condition types only are reported.
-- name: Wait for the SuitePlatform Available, not Degraded
-  kubernetes.core.k8s_info:
-    kubeconfig: "{{ gitops_kubeconfig_path }}"
-    api_version: lasuite.startx.fr/v1alpha1
-    kind: SuitePlatform
-    name: "{{ gitops_suiteplatform_name }}"
-  register: gitops_platform
-  until: gitops_platform_not_ready | length == 0
-  retries: "{{ gitops_wait_retries }}"
-  delay: "{{ gitops_wait_delay }}"
+# Argo CD computes, which a missing or older health check makes Healthy too early. A SuitePlatform and a Suite hold the S3 endpoint, the region, the
+# buckets and the domain, and Ansible prints what a failed task registered: both waits run under no_log, and only the names not ready are reported
+# (lsn-security, R11 on bfbd2b7).
+- name: Wait for the SuitePlatform and the Suites
+  block:
+    - name: Wait for the SuitePlatform Available, not Degraded
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ gitops_kubeconfig_path }}"
+        api_version: lasuite.startx.fr/v1alpha1
+        kind: SuitePlatform
+        name: "{{ gitops_suiteplatform_name }}"
+      register: gitops_platform
+      until: gitops_platform_not_ready | length == 0
+      no_log: true
+      retries: "{{ gitops_wait_retries }}"
+      delay: "{{ gitops_wait_delay }}"
 
-- name: Wait for every Suite of the Suite namespace Available and AppsReady, not Degraded
-  kubernetes.core.k8s_info:
-    kubeconfig: "{{ gitops_kubeconfig_path }}"
-    api_version: lasuite.startx.fr/v1alpha1
-    kind: Suite
-    namespace: "{{ gitops_suite_namespace }}"
-  register: gitops_suites
-  until: gitops_suites_not_ready | length == 0
-  retries: "{{ gitops_wait_retries }}"
-  delay: "{{ gitops_wait_delay }}"
+    - name: Wait for every Suite of the Suite namespace Available and AppsReady, not Degraded
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ gitops_kubeconfig_path }}"
+        api_version: lasuite.startx.fr/v1alpha1
+        kind: Suite
+        namespace: "{{ gitops_suite_namespace }}"
+      register: gitops_suites
+      until: gitops_suites_not_ready | length == 0
+      no_log: true
+      retries: "{{ gitops_wait_retries }}"
+      delay: "{{ gitops_wait_delay }}"
+  rescue:
+    # Names only (vars/main.yml). A read that failed (rights, API) leaves nothing read: the object is then reported missing.
+    - name: Fail with the names that are not ready
+      ansible.builtin.fail:
+        msg: >-
+          {{ ansible_failed_task.name | default('The final wait') }}: not ready after the wait:
+          {{ (gitops_platform_not_ready if 'SuitePlatform' in (ansible_failed_task.name | default('')) else gitops_suites_not_ready) | join(', ') }}.
+          Their conditions are in the objects; a missing one can also be a read that failed (the rights of this user on lasuite.startx.fr).
 
 - name: Report
   ansible.builtin.debug:

@@ -449,11 +449,22 @@
       vars:
         test_apply: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/apply.yml') }}"
         test_names: "{{ test_apply | from_yaml | map(attribute='name') | list }}"
+        test_waits: "{{ test_apply | from_yaml | selectattr('name', 'equalto', 'Wait for the SuitePlatform and the Suites') | first }}"
       ansible.builtin.assert:
         that:
-          - "test_apply | regex_findall('^  register: gitops_platform\\n  until: gitops_platform_not_ready [|] length == 0$', multiline=True) | length == 1"
-          - "test_apply | regex_findall('^  register: gitops_suites\\n  until: gitops_suites_not_ready [|] length == 0$', multiline=True) | length == 1"
-          - "test_apply | regex_findall('^    kind: Suite\\n    namespace: .[{][{] gitops_suite_namespace [}][}].$', multiline=True) | length == 1"
+          - >-
+            test_apply | regex_findall('^      register: gitops_platform\\n      until: gitops_platform_not_ready [|] length == 0$', multiline=True)
+            | length == 1
+          - "test_apply | regex_findall('^      register: gitops_suites\\n      until: gitops_suites_not_ready [|] length == 0$', multiline=True) | length == 1"
+          - "test_apply | regex_findall('^        kind: Suite\\n        namespace: .[{][{] gitops_suite_namespace [}][}].$', multiline=True) | length == 1"
+          # the waits hold the La Suite objects (S3 endpoint, region, buckets, domain): no_log, and the rescue names only what is not ready
+          - test_waits.block | map(attribute='no_log', default=false) | list == [true, true]
+          - test_waits.rescue | length == 1
+          - "test_apply | regex_findall('^      until: gitops_platform_not_ready [|] length == 0\\n      no_log: true$', multiline=True) | length == 1"
+          - "test_apply | regex_findall('^      until: gitops_suites_not_ready [|] length == 0\\n      no_log: true$', multiline=True) | length == 1"
+          - >-
+            test_apply | regex_findall('^          [{][{] [(]gitops_platform_not_ready if .* else gitops_suites_not_ready[)] [|] join', multiline=True)
+            | length == 1
           - "test_apply | regex_findall('^  when: gitops_suiteplatform_name', multiline=True) | length == 0"
           - "test_apply | regex_findall('[.]chart [|] default[(].{2}[)][)] == gitops_root_chart$', multiline=True) | length == 2"
           - "test_apply | regex_findall('^      or [(]{4}gitops_root_first[.]resources [|] first[)][.]spec ', multiline=True) | length == 1"
