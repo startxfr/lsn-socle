@@ -1,9 +1,9 @@
 ---
-# Test of the role gitops against the published chart (make test-gitops-chart): pulls the pinned
-# cluster-argocd from the helm-repository (network, read-only) and renders the two passes and the root
+# Test of the role gitops against the published charts (make test-gitops-chart): pulls the pinned
+# cluster-argocd (the two passes) and suite (the root) from the helm-repository (network, read-only) and renders the two passes and the root
 # with helm template, as the role computes them, then every child chart of the root, to check that Argo CD may
 # write each object they render (ADR-0009). No cluster.
-- name: Render the pinned cluster-argocd as the role installs it
+- name: Render the pinned cluster-argocd and suite as the role installs them
   hosts: localhost
   connection: local
   gather_facts: false
@@ -54,16 +54,36 @@
 
     - name: The chart of the two passes was unpacked from the verified archive, with the values file of both passes
       ansible.builtin.stat:
-        path: "{{ test_out }}/cluster/gitops/charts/{{ gitops_argocd_chart_version }}/{{ gitops_argocd_chart }}/values-lasuite-gitops.yaml"
-      register: test_unpacked
-      failed_when: not test_unpacked.stat.exists
+        path: "{{ test_out }}/cluster/gitops/charts/{{ gitops_argocd_chart_version }}/{{ gitops_argocd_chart }}/{{ gitops_argocd_values_file }}"
+      register: gitops_values_file_stat
+      failed_when: not gitops_values_file_stat.stat.exists
+
+    # cluster-argocd 21.3.513: values-gitops.yaml has no health check of the Suite or the SuitePlatform; pass 2 takes them from the verified suite archive.
+    - name: Add the health checks of chart suite to pass 2, as the role does
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+        tasks_from: health.yml
+      vars:
+        gitops_output_path: "{{ test_out }}/cluster"
+
+    - name: Pass 2 carries the two health checks of the verified suite archive, and values-gitops.yaml carries none
+      vars:
+        test_health: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/gitops/verified/suite-health.json') | from_json }}"
+        test_file_values: "{{ lookup('ansible.builtin.file', gitops_values_file_stat.stat.path) | from_yaml }}"
+      ansible.builtin.assert:
+        that:
+          - test_health | map(attribute='kind') | list == ['Suite', 'SuitePlatform']
+          - test_file_values.argocd.resourceHealthChecks | selectattr('group', 'equalto', 'lasuite.startx.fr') | list == []
+          - gitops_helm_pass2.argocd.resourceHealthChecks | selectattr('group', 'equalto', 'lasuite.startx.fr') | list == test_health
+        quiet: true
 
     - name: The root and its five child charts are verified, with the pinned key
       vars:
         test_charts: "{{ gitops_verified.stdout | from_json | map(attribute='chart') | sort | list }}"
       ansible.builtin.assert:
         that:
-          - test_charts == ['cluster-argocd', 'cluster-certmanager', 'cluster-cloudnativedb', 'cluster-lasuite', 'cluster-opensearch', 'cluster-rhbk']
+          - test_charts == ['cluster-argocd', 'cluster-certmanager', 'cluster-cloudnativedb', 'cluster-opensearch', 'cluster-rhbk', 'suite']
+          - gitops_verified.stdout | from_json | selectattr('chart', 'equalto', 'suite') | map(attribute='version') | list == ['21.3.509']
           - gitops_chart_key_fingerprint == 'FAC998719FEFFB2E03E119EE0F36B25015D3A34D'  # gitleaks:allow (a public key fingerprint)
         fail_msg: "{{ gitops_verified.stdout }}"
 
@@ -81,13 +101,10 @@
           - test_child_destinations | length > 0
           - "['lasuite-operator', 'opensearch-operator', 'default-cloudnativedb', 'rhcertmanager-operator'] | difference(test_child_destinations) | list == []"
           - test_project_destinations | length > 0
-          - >-
-            test_project_destinations | selectattr('namespace', 'defined') | map(attribute='namespace')
-            | reject('equalto', 'lasuite-*') | select('search', '[*?]') | list == []
+          # chart suite: the AppProject lasuite has exact destinations only (the pattern lasuite-* of cluster-argocd is gone)
+          - test_project_destinations | selectattr('namespace', 'defined') | map(attribute='namespace') | select('search', '[*?]') | list == []
           - test_project_destinations | rejectattr('server', 'defined') | rejectattr('name', 'defined') | list == []
-          - >-
-            test_project_destinations | selectattr('namespace', 'defined') | selectattr('namespace', 'equalto', 'lasuite-*')
-            | rejectattr('project', 'equalto', 'lasuite') | list == []
+          - "['lasuite-dev', 'lasuite-dev-allinone', 'lasuite-operator'] | difference(test_project_destinations | map(attribute='namespace') | list) == []"
         fail_msg: "child destinations {{ test_child_destinations }}, project destinations {{ test_project_destinations }}"
 
     - name: The verifier refuses another fingerprint, and a key file that is not the pinned one
@@ -120,10 +137,10 @@
           - test_refused.results | map(attribute='stderr') | select('search', '^refused:') | list | length == 3
         fail_msg: "{{ test_refused.results | map(attribute='stderr') | list }}"
 
-    - name: Set the chart under test, the one unpacked from the verified archive (no other download)
+    - name: Set the charts under test, the ones unpacked from the verified archives (no other download)
       ansible.builtin.set_fact:
-        test_version: "{{ test_root.spec.source.targetRevision }}"
-        test_chart: "{{ test_out }}/cluster/gitops/charts/{{ test_root.spec.source.targetRevision }}/{{ test_root.spec.source.chart }}"
+        test_chart: "{{ test_out }}/cluster/gitops/charts/{{ gitops_argocd_chart_version }}/{{ gitops_argocd_chart }}"
+        test_root_chart: "{{ test_out }}/cluster/gitops/verified/root-chart/{{ test_root.spec.source.chart }}"
 
     - name: Write the values the role passes
       ansible.builtin.copy:
@@ -139,14 +156,15 @@
 
     - name: Render the two passes and the root
       ansible.builtin.command:
-        argv: "{{ ['helm', 'template', item.release, test_chart, '--namespace', 'openshift-gitops']
+        argv: "{{ ['helm', 'template', item.release, item.chart, '--namespace', 'openshift-gitops']
                   + (item.files | map('regex_replace', '^', '--values=') | list) }}"
       loop:
-        - {name: pass1, release: lsn-socle-argocd, files: ["{{ test_chart }}/values-lasuite-gitops.yaml", "{{ test_out }}/pass1.yaml"]}
-        - {name: pass2, release: lsn-socle-argocd, files: ["{{ test_chart }}/values-lasuite-gitops.yaml", "{{ test_out }}/pass2.yaml"]}
+        - {name: pass1, release: lsn-socle-argocd, chart: "{{ test_chart }}", files: ["{{ gitops_values_file_stat.stat.path }}", "{{ test_out }}/pass1.yaml"]}
+        - {name: pass2, release: lsn-socle-argocd, chart: "{{ test_chart }}", files: ["{{ gitops_values_file_stat.stat.path }}", "{{ test_out }}/pass2.yaml"]}
         - name: root
           release: lsn-socle-root
-          files: "{{ test_root.spec.source.helm.valueFiles | map('regex_replace', '^', test_chart ~ '/') | list + [test_out ~ '/root.yaml'] }}"
+          chart: "{{ test_root_chart }}"
+          files: "{{ test_root.spec.source.helm.valueFiles | map('regex_replace', '^', test_root_chart ~ '/') | list + [test_out ~ '/root.yaml'] }}"
       loop_control:
         label: "{{ item.name }}"
       register: test_render

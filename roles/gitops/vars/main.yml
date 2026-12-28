@@ -25,5 +25,41 @@ gitops_drift_objects: >-
      | zip(gitops_drift_pairs | map('last') | map(attribute='kind') | list
            | zip(gitops_drift_pairs | map('last') | map(attribute='name') | list) | map('join', '/') | list)
      | map('join', ': ') | list }}
+# The La Suite objects of the final wait, judged like the health checks of chart suite (examples/argocd-health.yaml): a condition written for an
+# older generation (observedGeneration behind metadata.generation) does not count; Degraded=True is never ready. The SuitePlatform needs Available=True,
+# a Suite needs Available=True and AppsReady=True, and there is at least one Suite. The lists hold names only.
+gitops_platform_not_ready: >-
+  {%- set ns = namespace(l=[]) -%}
+  {%- set objs = gitops_platform.resources | default([]) -%}
+  {%- if objs | length == 0 -%}{%- set ns.l = ns.l + [gitops_suiteplatform_name ~ ': missing'] -%}{%- endif -%}
+  {%- for o in objs -%}
+  {%- set gen = (o.metadata | default({})).generation | default(none) -%}
+  {%- set cur = namespace(l=[]) -%}
+  {%- for c in (o.status | default({}, true)).conditions | default([], true) if c is mapping
+        and (c.observedGeneration is not defined or gen is none or (c.observedGeneration | int) >= (gen | int)) -%}
+  {%- set cur.l = cur.l + [c] -%}
+  {%- endfor -%}
+  {%- if cur.l | selectattr('type', 'equalto', 'Degraded') | selectattr('status', 'equalto', 'True') | list | length > 0
+        or cur.l | selectattr('type', 'equalto', 'Available') | selectattr('status', 'equalto', 'True') | list | length == 0 -%}
+  {%- set ns.l = ns.l + [(o.metadata | default({})).name | default('?')] -%}
+  {%- endif -%}
+  {%- endfor -%}{{ ns.l }}
+gitops_suites_not_ready: >-
+  {%- set ns = namespace(l=[]) -%}
+  {%- set objs = gitops_suites.resources | default([]) -%}
+  {%- if objs | length == 0 -%}{%- set ns.l = ns.l + ['no Suite in ' ~ gitops_suite_namespace] -%}{%- endif -%}
+  {%- for o in objs -%}
+  {%- set gen = (o.metadata | default({})).generation | default(none) -%}
+  {%- set cur = namespace(l=[]) -%}
+  {%- for c in (o.status | default({}, true)).conditions | default([], true) if c is mapping
+        and (c.observedGeneration is not defined or gen is none or (c.observedGeneration | int) >= (gen | int)) -%}
+  {%- set cur.l = cur.l + [c] -%}
+  {%- endfor -%}
+  {%- if cur.l | selectattr('type', 'equalto', 'Degraded') | selectattr('status', 'equalto', 'True') | list | length > 0
+        or cur.l | selectattr('type', 'equalto', 'Available') | selectattr('status', 'equalto', 'True') | list | length == 0
+        or cur.l | selectattr('type', 'equalto', 'AppsReady') | selectattr('status', 'equalto', 'True') | list | length == 0 -%}
+  {%- set ns.l = ns.l + [(o.metadata | default({})).name | default('?')] -%}
+  {%- endif -%}
+  {%- endfor -%}{{ ns.l }}
 gitops_apps_pending: >-
   {{ gitops_app_list | map(attribute='metadata.name') | list | difference(gitops_apps_synced + gitops_apps_drift) }}

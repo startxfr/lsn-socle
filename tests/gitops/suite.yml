@@ -1,0 +1,271 @@
+---
+# Offline test of what the move of the La Suite root to chart suite added to the role gitops (2026-12-28), in minutes (make test-gitops runs it after
+# test.yml; the mutants of these lines run it, suite gsuite of tests/mutation/run.py):
+# - the final wait reads the SuitePlatform and the Suites themselves (vars/main.yml), and apply.yml waits on those judgements;
+# - the verifier takes the root from chart suite only, with root.vars only, and reads the health checks of pass 2 from the verified suite archive;
+# - the role refuses a root chart other than suite and an empty variable of the ten.
+# No cluster, no network.
+- name: Test the role gitops on chart suite
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    test_out: "{{ lookup('env', 'LSN_SOCLE_TEST_OUT') | default('/tmp/lsn-socle-test-gitops-suite', true) }}"
+    socle_cluster_name: lsnsocle-test
+    socle_output_dir: "{{ test_out }}/cluster"
+    socle_dns: {base_domain: socle.example.invalid}
+    socle_aws: {region: eu-north-1}
+    socle_suite_s3: {sets: {suite: {bucket_prefix: example-lsnsocle-test}}}
+    test_suite_s3: {sets: {suite: {bucket_prefix: example-lsnsocle-test}}}
+    test_socle_gitops:
+      argocd_chart_version: 0.0.0-test
+      suiteplatform: {name: dev}
+    socle_gitops: "{{ test_socle_gitops }}"
+    test_verify: "{{ playbook_dir }}/../../roles/gitops/files/verify_charts.py"
+  tasks:
+    - name: Render
+      ansible.builtin.include_role:
+        name: startx.lasuite_socle.gitops
+      vars:
+        gitops_action: render
+
+    - name: Parse the root Application
+      ansible.builtin.set_fact:
+        test_root: "{{ lookup('ansible.builtin.file', test_out ~ '/cluster/gitops/root-application.yaml') | from_yaml }}"
+        test_defaults: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/defaults/main.yml') }}"
+
+    - name: The root is chart suite 21.3.509 with the ten variables under root.vars, and the two passes are cluster-argocd 21.3.513
+      ansible.builtin.assert:
+        that:
+          - test_root.spec.source.chart == 'suite'
+          - test_root.spec.source.targetRevision == '21.3.509'
+          - test_root.spec.source.helm.valueFiles == ['values-aoa-lasuite.yaml']
+          - test_root.spec.source.helm.valuesObject.keys() | list == ['root']
+          - test_root.spec.source.helm.valuesObject.root.keys() | list == ['vars']
+          - >-
+            test_root.spec.source.helm.valuesObject.root.vars.keys() | list | sort
+            == ['argocdNamespace', 'bucketPrefix', 'cnpgSource', 'domain', 'platformName', 'platformNamespace', 's3Endpoint', 's3Region',
+                's3SecretName', 'suiteNamespace']
+          - test_root.spec.source.helm.valuesObject.root.vars.values() | select('equalto', '') | list == []
+          - "test_defaults is search('(?m)^gitops_argocd_chart_version: .*default[(].21[.]3[.]513.[)]')"
+          - "test_defaults is search('(?m)^gitops_root_chart_version: .*default[(].21[.]3[.]509.[)]')"
+          - "test_defaults is search('(?m)^gitops_argocd_values_file: .*default[(].values-gitops[.]yaml.[)]')"
+          - "test_defaults is search('(?m)^gitops_root_chart_wanted: suite$')"
+        quiet: true
+
+    # The role refuses, before the render, a root chart other than suite and an empty variable (named, not printed).
+    - name: Refusals
+      ansible.builtin.include_tasks: refused.yml
+      loop:
+        - name: a root of chart cluster-argocd
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'root_chart': 'cluster-argocd'}) }}"
+          msg: The root of La Suite is chart suite
+        - name: no SuitePlatform name
+          vars:
+            socle_gitops: "{{ test_socle_gitops | combine({'suiteplatform': {'name': ''}}) }}"
+          msg: "needs its ten variables, each one not empty. Empty or missing: \\['platformName'\\]"
+        - name: no bucket prefix for a store that is not provisioned here
+          vars:
+            socle_suite_s3: {}
+            socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://minio.example.invalid'}) }}"
+          msg: "needs its ten variables, each one not empty. Empty or missing: \\['bucketPrefix'\\]"
+      loop_control:
+        loop_var: test_case
+        label: "{{ test_case.name }}"
+
+    # The verifier takes the root from chart suite only, with root.vars only. Each refusal comes before any pull.
+    - name: Roots that the verifier refuses
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/root-{{ item.name }}.yaml"
+        mode: "0600"
+        content: "{{ item.root | to_nice_yaml }}"
+      loop:
+        - {name: tombstone, root: "{{ test_root | combine({'spec': {'source': {'chart': 'cluster-argocd'}}}, recursive=true) }}"}
+        - name: application
+          root: >-
+            {{ {'metadata': test_root.metadata, 'spec': test_root.spec | combine({'source': test_root.spec.source | combine({'helm':
+               {'valueFiles': ['values-aoa-lasuite.yaml'], 'valuesObject': {'application': {'vars': {'domain': 'x.example.invalid'}}}}})})} }}
+        - {name: rootextra, root: "{{ test_root | combine({'spec': {'source': {'helm': {'valuesObject': {'root': {'enabled': false}}}}}}, recursive=true) }}"}
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Run the verifier on each of them
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ test_verify }}"
+          - "{{ playbook_dir }}/../../roles/gitops/files/startx-helm-repository.asc"
+          - FAC998719FEFFB2E03E119EE0F36B25015D3A34D # gitleaks:allow (a public key fingerprint)
+          - "{{ test_out }}/root-{{ item }}.yaml"
+          - "{{ test_out }}/verify-{{ item }}"
+      loop: [tombstone, application, rootextra]
+      register: test_verify_refused
+      changed_when: false
+      failed_when: false
+
+    - name: Each root was refused, for its reason
+      ansible.builtin.assert:
+        that:
+          - test_verify_refused.results | map(attribute='rc') | list == [1, 1, 1]
+          - test_verify_refused.results[0].stderr is search('the root chart must be suite')
+          - test_verify_refused.results[1].stderr is search('a valuesObject of root.vars only')
+          - test_verify_refused.results[2].stderr is search('a valuesObject of root.vars only')
+        fail_msg: "{{ test_verify_refused.results | map(attribute='stderr') | list }}"
+        quiet: true
+
+    # The health checks of pass 2: exactly one of Suite and one of SuitePlatform (lasuite.startx.fr), each a group, a kind and a non-empty check.
+    - name: Health files of chart suite, one good and the ones to refuse
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/health-{{ item.name }}.yaml"
+        mode: "0600"
+        content: "{{ {'apiVersion': 'argoproj.io/v1beta1', 'kind': 'ArgoCD', 'spec': {'resourceHealthChecks': item.checks}} | to_nice_yaml }}"
+      loop:
+        - name: good
+          checks:
+            - {group: lasuite.startx.fr, kind: SuitePlatform, check: "hs = {}\nreturn hs\n"}
+            - {group: lasuite.startx.fr, kind: Suite, check: "hs = {}\nreturn hs\n"}
+            - {group: argoproj.io, kind: Application, check: "hs = {}\nreturn hs\n"}
+        - name: nosuite
+          checks: [{group: lasuite.startx.fr, kind: SuitePlatform, check: "hs = {}\n"}]
+        - name: twice
+          checks:
+            - {group: lasuite.startx.fr, kind: SuitePlatform, check: "hs = {}\n"}
+            - {group: lasuite.startx.fr, kind: Suite, check: "hs = {}\n"}
+            - {group: lasuite.startx.fr, kind: Suite, check: "hs = {}\n"}
+        - name: emptycheck
+          checks:
+            - {group: lasuite.startx.fr, kind: SuitePlatform, check: "hs = {}\n"}
+            - {group: lasuite.startx.fr, kind: Suite, check: "  "}
+        - name: extrakey
+          checks:
+            - {group: lasuite.startx.fr, kind: SuitePlatform, check: "hs = {}\n"}
+            - {group: lasuite.startx.fr, kind: Suite, check: "hs = {}\n", useOpenLibs: true}
+        - name: notalist
+          checks: {group: lasuite.startx.fr, kind: Suite, check: "hs = {}\n"}
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Read each health file as pass 2 would
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ test_verify }}", --health, "{{ test_out }}/health-{{ item }}.yaml"]
+      loop: [good, nosuite, twice, emptycheck, extrakey, notalist, missing]
+      register: test_health
+      changed_when: false
+      failed_when: false
+
+    - name: Only the good file gives the two checks, sorted by kind; every other one is refused
+      vars:
+        test_good: "{{ test_health.results[0].stdout | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - test_health.results | map(attribute='rc') | list == [0, 1, 1, 1, 1, 1, 1]
+          - test_good | map(attribute='kind') | list == ['Suite', 'SuitePlatform']
+          - test_good | map(attribute='group') | unique | list == ['lasuite.startx.fr']
+          - test_health.results[1:] | map(attribute='stderr') | select('search', '^refused:') | list | length == 6
+        fail_msg: "{{ test_health.results | map(attribute='stderr') | list }}"
+        quiet: true
+
+    # The final wait reads the SuitePlatform and the Suites themselves (vars/main.yml), with the rules of the health checks of chart suite: it does not
+    # trust the health that Argo CD computes. Not ready: missing, no Available=True, a Suite without AppsReady=True, Degraded=True, or conditions of an
+    # older generation only (lsn-main, 2026-12-28).
+    - name: Load the judgement of the wait
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../../roles/gitops/vars/main.yml"
+
+    - name: Nothing read yet
+      ansible.builtin.set_fact:
+        gitops_suiteplatform_name: dev
+        gitops_suite_namespace: lasuite-dev-allinone
+        test_ok: [{type: Available, status: 'True'}, {type: AppsReady, status: 'True'}, {type: Degraded, status: 'False'}]
+        gitops_platform: {resources: []}
+        gitops_suites: {resources: []}
+
+    - name: Nothing read is not ready
+      ansible.builtin.assert:
+        that:
+          - "gitops_platform_not_ready == ['dev: missing']"
+          - "gitops_suites_not_ready == ['no Suite in lasuite-dev-allinone']"
+        quiet: true
+
+    - name: The states that are not ready, next to a ready one
+      ansible.builtin.set_fact:
+        gitops_platform:
+          resources:
+            - {metadata: {name: ok, generation: 2}, status: {conditions: [{type: Available, status: 'True', observedGeneration: 2}]}}
+            - {metadata: {name: no-status}}
+            - {metadata: {name: unavailable}, status: {conditions: [{type: Available, status: 'False'}]}}
+            - {metadata: {name: degraded}, status: {conditions: [{type: Available, status: 'True'}, {type: Degraded, status: 'True'}]}}
+            - {metadata: {name: older, generation: 3}, status: {conditions: [{type: Available, status: 'True', observedGeneration: 2}]}}
+        gitops_suites:
+          resources:
+            - {metadata: {name: ok}, status: {conditions: "{{ test_ok }}"}}
+            - {metadata: {name: apps-not-ready}, status: {conditions: [{type: Available, status: 'True'}, {type: AppsReady, status: 'False'}]}}
+            - {metadata: {name: no-apps-ready}, status: {conditions: [{type: Available, status: 'True'}]}}
+            - {metadata: {name: unavailable}, status: {conditions: [{type: Available, status: 'False'}, {type: AppsReady, status: 'True'}]}}
+            - metadata: {name: degraded}
+              status: {conditions: [{type: Available, status: 'True'}, {type: AppsReady, status: 'True'}, {type: Degraded, status: 'True'}]}
+            - metadata: {name: older, generation: 5}
+              status: {conditions: [{type: Available, status: 'True', observedGeneration: 4}, {type: AppsReady, status: 'True', observedGeneration: 4}]}
+            - {metadata: {name: null-status}, status: null}
+
+    - name: Each of them is named, and only them
+      ansible.builtin.assert:
+        that:
+          - gitops_platform_not_ready == ['no-status', 'unavailable', 'degraded', 'older']
+          - gitops_suites_not_ready == ['apps-not-ready', 'no-apps-ready', 'unavailable', 'degraded', 'older', 'null-status']
+        fail_msg: "{{ gitops_platform_not_ready }} / {{ gitops_suites_not_ready }}"
+        quiet: true
+
+    - name: Ready ones
+      ansible.builtin.set_fact:
+        gitops_platform: {resources: [{metadata: {name: dev}, status: {conditions: [{type: Available, status: 'True'}]}}]}
+        gitops_suites: {resources: [{metadata: {name: allinone, generation: 1}, status: {conditions: "{{ test_ok }}"}}]}
+
+    - name: Nothing is pending when the SuitePlatform and every Suite are ready
+      ansible.builtin.assert:
+        that: gitops_platform_not_ready == [] and gitops_suites_not_ready == []
+        quiet: true
+
+    # The wait of apply.yml uses those two judgements on what it read, the root of another chart is never replaced, and pass 2 gets the health checks of
+    # chart suite (read as text: the tasks hold {{ }}).
+    - name: The tasks of apply.yml wait on those judgements, refuse a root of another chart, and add the health checks before pass 2
+      vars:
+        test_apply: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../roles/gitops/tasks/apply.yml') }}"
+        test_names: "{{ test_apply | from_yaml | map(attribute='name') | list }}"
+      ansible.builtin.assert:
+        that:
+          - "test_apply | regex_findall('^  register: gitops_platform\\n  until: gitops_platform_not_ready [|] length == 0$', multiline=True) | length == 1"
+          - "test_apply | regex_findall('^  register: gitops_suites\\n  until: gitops_suites_not_ready [|] length == 0$', multiline=True) | length == 1"
+          - "test_apply | regex_findall('^    kind: Suite\\n    namespace: .[{][{] gitops_suite_namespace [}][}].$', multiline=True) | length == 1"
+          - "test_apply | regex_findall('^  when: gitops_suiteplatform_name', multiline=True) | length == 0"
+          - "test_apply | regex_findall('[.]chart [|] default[(].{2}[)][)] == gitops_root_chart$', multiline=True) | length == 1"
+          - test_names.index('Refuse to replace a root of another chart') < test_names.index('Replace the root Application')
+          - >-
+            test_names.index('Add the health checks of the Suite and the SuitePlatform to pass 2, from the verified suite archive')
+            < test_names.index('Pass 2, the Argo CD instance (takes over the default openshift-gitops one)')
+        fail_msg: the waits, the refusal of another root chart or the health checks of apply.yml are not the ones tested
+
+    # Chart suite renders exact destinations: the pattern lasuite-* of the AppProject lasuite (cluster-argocd, the residual of round 7) is refused now.
+    - name: The pattern lasuite-* of the AppProject lasuite
+      block:
+        - name: Judge it
+          ansible.builtin.include_role:
+            name: startx.lasuite_socle.gitops
+            tasks_from: destinations_guard.yml
+          vars:
+            gitops_ns_targets: [lasuite-dev, lasuite-dev-allinone, lasuite-operator]
+            gitops_argocd_namespace: openshift-gitops
+            gitops_child_destinations: [lasuite-dev]
+            gitops_project_destinations:
+              - {server: "https://kubernetes.default.svc", namespace: lasuite-dev, project: lasuite}
+              - {server: "https://kubernetes.default.svc", namespace: "lasuite-*", project: lasuite}
+        - name: Not reached
+          ansible.builtin.fail:
+            msg: the pattern lasuite-* was accepted
+      rescue:
+        - name: It is refused as a pattern
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('reads as a pattern')
+            fail_msg: "{{ ansible_failed_result.msg | default('') }}"
+            quiet: true

@@ -43,24 +43,24 @@
           - test_root.kind == 'Application'
           - test_root.metadata.name == 'lsn-socle-root'
           - test_root.spec.project == 'lsn-socle-root'
-          - test_root.spec.source.helm.valuesObject.application.vars.domain == 'apps.lsnsocle-test.socle.example.invalid'
-          - test_root.spec.source.helm.valuesObject.application.vars.platformNamespace == 'lasuite-dev'
-          - test_root.spec.source.helm.valuesObject.application.vars.platformName == 'dev'
-          - test_root.spec.source.helm.valuesObject.application.vars.s3SecretName == 'lasuite-s3'
-          - test_root.spec.source.helm.valuesObject.application.vars.cnpgSource == 'certified-operators'
-          - test_root.spec.source.helm.valuesObject.application.vars.s3Region == 'eu-north-1'
-          - test_root.spec.source.helm.valuesObject.application.vars.s3Endpoint == 'https://s3.eu-north-1.amazonaws.com'
-          - test_root.spec.source.helm.valuesObject.application.vars.bucketPrefix == 'example-lsnsocle-test'
-          - test_root.spec.source.chart == 'cluster-argocd'
-          - test_root.spec.source.targetRevision == '0.0.0-test'
+          - test_root.spec.source.helm.valuesObject.root.vars.domain == 'apps.lsnsocle-test.socle.example.invalid'
+          - test_root.spec.source.helm.valuesObject.root.vars.platformNamespace == 'lasuite-dev'
+          - test_root.spec.source.helm.valuesObject.root.vars.platformName == 'dev'
+          - test_root.spec.source.helm.valuesObject.root.vars.s3SecretName == 'lasuite-s3'
+          - test_root.spec.source.helm.valuesObject.root.vars.cnpgSource == 'certified-operators'
+          - test_root.spec.source.helm.valuesObject.root.vars.s3Region == 'eu-north-1'
+          - test_root.spec.source.helm.valuesObject.root.vars.s3Endpoint == 'https://s3.eu-north-1.amazonaws.com'
+          - test_root.spec.source.helm.valuesObject.root.vars.bucketPrefix == 'example-lsnsocle-test'
+          - test_root.spec.source.chart == 'suite'
+          - test_root.spec.source.targetRevision == '21.3.509'
           - test_root.spec.source.helm.valueFiles == ['values-aoa-lasuite.yaml']
           - test_root.spec.source.repoURL == 'https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/21'
-          - test_root.spec.source.helm.valuesObject.application.vars.operatorNamespace is not defined
-          - test_root.spec.source.helm.valuesObject.keys() | list == ['application']
-          - test_root.spec.source.helm.valuesObject.application.keys() | list == ['vars']
+          - test_root.spec.source.helm.valuesObject.root.vars.operatorNamespace is not defined
+          - test_root.spec.source.helm.valuesObject.keys() | list == ['root']
+          - test_root.spec.source.helm.valuesObject.root.keys() | list == ['vars']
           - test_root.spec.source.helm.keys() | sort | list == ['valueFiles', 'valuesObject']
           - test_root.spec.syncPolicy.automated.prune is true
-          - test_root.spec.source.helm.valuesObject.application.vars.argocdNamespace == 'openshift-gitops'
+          - test_root.spec.source.helm.valuesObject.root.vars.argocdNamespace == 'openshift-gitops'
         quiet: true
 
     # lsn-security's check of secret-like names (roles/check/files) on the root Application that this role generates: clean as it is,
@@ -84,7 +84,7 @@
     - name: The check names a secret that someone adds to the root, and never prints the value
       vars:
         test_leaky_root: >-
-          {{ test_root | combine({'spec': {'source': {'helm': {'valuesObject': {'application': {'vars':
+          {{ test_root | combine({'spec': {'source': {'helm': {'valuesObject': {'root': {'vars':
              {'registryPassword': 'FAKEPASSWORDVALUE9'}}}}}}}, recursive=true) }}
       block:
         - name: Run it
@@ -365,11 +365,11 @@
             syncPolicy: {automated: {prune: true, selfHeal: true}}
             source:
               repoURL: "https://h.example.invalid/stable"
-              chart: cluster-argocd
+              chart: suite
               targetRevision: 1.2.3
               helm:
                 valueFiles: [values-aoa-lasuite.yaml]
-                valuesObject: {application: {vars: {domain: apps.x.example.invalid}}}
+                valuesObject: {root: {vars: {domain: apps.x.example.invalid}}}
       ansible.builtin.include_tasks: root-shape-case.yml
       loop:
         - {name: there is none, live: {}, problems: []}
@@ -409,8 +409,8 @@
         - name: an automated operation on the same source
           live: >-
             {{ test_rr | combine({'operation': {'initiatedBy': {'automated': true}, 'sync': {'revision': '1.2.3', 'prune': true, 'source': {'repoURL':
-            'https://h.example.invalid/stable', 'chart': 'cluster-argocd', 'targetRevision': '1.2.3', 'helm': {'valueFiles':
-            ['values-aoa-lasuite.yaml'], 'valuesObject': {'application': {'vars': {'domain': 'apps.x.example.invalid'}}}}}}}}, recursive=true) }}
+            'https://h.example.invalid/stable', 'chart': 'suite', 'targetRevision': '1.2.3', 'helm': {'valueFiles':
+            ['values-aoa-lasuite.yaml'], 'valuesObject': {'root': {'vars': {'domain': 'apps.x.example.invalid'}}}}}}}}, recursive=true) }}
           rendered: "{{ test_rr }}"
           problems: []
         - name: an operation with another revision than the chart version
@@ -426,8 +426,8 @@
         - name: an operation whose source is the source of the root plus parameters
           live: >-
             {{ test_rr | combine({'operation': {'sync': {'revision': '1.2.3', 'source': {'repoURL': 'https://h.example.invalid/stable', 'chart':
-            'cluster-argocd', 'targetRevision': '1.2.3', 'helm': {'valueFiles': ['values-aoa-lasuite.yaml'], 'parameters': [{'name': 'x', 'value':
-            'y'}], 'valuesObject': {'application': {'vars': {'domain': 'apps.x.example.invalid'}}}}}}}}, recursive=true) }}
+            'suite', 'targetRevision': '1.2.3', 'helm': {'valueFiles': ['values-aoa-lasuite.yaml'], 'parameters': [{'name': 'x', 'value':
+            'y'}], 'valuesObject': {'root': {'vars': {'domain': 'apps.x.example.invalid'}}}}}}}}, recursive=true) }}
           rendered: "{{ test_rr }}"
           problems: ['differs: operation']
         - name: an operation that syncs selected resources
@@ -602,12 +602,12 @@
         - name: it carries helm parameters
           live: "{{ test_rr | combine({'spec': {'source': {'helm': {'parameters': [{'name': 'a', 'value': 'FAKEVALUE'}]}}}}, recursive=true) }}"
           problems: [helm.parameters]
-        - name: it carries a key of values next to application
+        - name: it carries a key of values next to root
           live: "{{ test_rr | combine({'spec': {'source': {'helm': {'valuesObject': {'suite': {'name': 'FAKEVALUE'}}}}}}, recursive=true) }}"
           problems: [valuesObject.suite]
         - name: it carries a key next to vars
-          live: "{{ test_rr | combine({'spec': {'source': {'helm': {'valuesObject': {'application': {'extra': 'FAKEVALUE'}}}}}}, recursive=true) }}"
-          problems: [valuesObject.application.extra]
+          live: "{{ test_rr | combine({'spec': {'source': {'helm': {'valuesObject': {'root': {'extra': 'FAKEVALUE'}}}}}}, recursive=true) }}"
+          problems: [valuesObject.root.extra]
         - name: it has several sources
           live: "{{ test_rr | combine({'spec': {'sources': [{'repoURL': 'FAKEVALUE'}]}}, recursive=true) }}"
           problems: [spec.sources]
@@ -615,11 +615,11 @@
           live: "{{ test_rr | combine({'spec': {'source': {'helm': {'valuesObject': {'a b:FAKEVALUE': 1}}}}}, recursive=true) }}"
           problems: [valuesObject.<key>]
         - name: it has no vars
-          live: "{{ {'spec': {'source': {'helm': {'valuesObject': {'application': {}}}}}} }}"
-          problems: [valuesObject.application.vars missing]
+          live: "{{ {'spec': {'source': {'helm': {'valuesObject': {'root': {}}}}}} }}"
+          problems: [valuesObject.root.vars missing]
         - name: its vars are not the rendered ones
           live: >-
-            {{ test_rr | combine({'spec': {'source': {'helm': {'valuesObject': {'application': {'vars': {'domain': 'other.example.invalid'}}}}}}},
+            {{ test_rr | combine({'spec': {'source': {'helm': {'valuesObject': {'root': {'vars': {'domain': 'other.example.invalid'}}}}}}},
                recursive=true) }}
           rendered: "{{ test_rr }}"
           problems: ["differs: vars"]
@@ -663,11 +663,11 @@
             syncPolicy: {automated: {prune: true, selfHeal: true}}
             source:
               repoURL: "https://h.example.invalid/stable"
-              chart: cluster-argocd
+              chart: suite
               targetRevision: 1.2.3
               helm:
                 valueFiles: [values-aoa-lasuite.yaml]
-                valuesObject: {application: {vars: {domain: apps.x.example.invalid}}}
+                valuesObject: {root: {vars: {domain: apps.x.example.invalid}}}
         test_targets: [lasuite-dev, lasuite-dev-allinone, lasuite-operator, opensearch-operator]
         test_in: "https://kubernetes.default.svc"
       ansible.builtin.include_tasks: fixture-case.yml
@@ -794,14 +794,17 @@
             - {op: remove, path: /metadata/annotations/lsn-socle.startx.fr~1creating}
             - {op: remove, path: /metadata/labels/lsn-socle.startx.fr~1creating}
             - {op: add, path: /metadata/labels/lasuite.startx.fr~1platform, value: dev}
-        - name: the namespace lasuite-* of an AppProject, as the pinned chart renders it
+        # Chart suite (2026-12-28) renders exact destinations: the pattern lasuite-* that cluster-argocd rendered in the AppProject lasuite (the residual of
+        # round 7, accepted for v0.11) is refused there too, like any pattern.
+        - name: the namespace lasuite-* of the AppProject lasuite
           file: destinations_guard.yml
           vars:
             gitops_ns_targets: "{{ test_targets }}"
             gitops_child_destinations: [lasuite-dev]
             gitops_project_destinations: >-
               {{ [{'server': test_in, 'namespace': 'lasuite-dev', 'project': 'lasuite'}, {'server': test_in, 'namespace': 'lasuite-*', 'project': 'lasuite'}] }}
-        # Round 7, user decision of 2026-12-17: the pattern is allowed in the AppProject named lasuite and in no other one.
+          refused: true
+          msg: "pattern"
         - name: lasuite-* in another AppProject than lasuite
           file: destinations_guard.yml
           vars:
@@ -1770,14 +1773,20 @@
         socle_output_dir: "{{ test_out }}/default"
         socle_gitops: {suiteplatform: {name: dev}}
 
-    - name: The default is the published cluster-argocd and its values files
+    - name: The default root is the published chart suite with its ten variables
       vars:
         test_default_root: "{{ lookup('ansible.builtin.file', test_out ~ '/default/gitops/root-application.yaml') | from_yaml }}"
       ansible.builtin.assert:
         that:
-          - test_default_root.spec.source.targetRevision == '21.3.502'
+          - test_default_root.spec.source.chart == 'suite'
+          - test_default_root.spec.source.targetRevision == '21.3.509'
+          - test_default_root.spec.source.helm.valueFiles == ['values-aoa-lasuite.yaml']
+          - >-
+            test_default_root.spec.source.helm.valuesObject.root.vars.keys() | list | sort
+            == ['argocdNamespace', 'bucketPrefix', 'cnpgSource', 'domain', 'platformName', 'platformNamespace', 's3Endpoint', 's3Region',
+                's3SecretName', 'suiteNamespace']
           # s3Endpoint is required by the chart: here it is the one derived from the buckets that are provisioned, in the region of socle_aws.
-          - test_default_root.spec.source.helm.valuesObject.application.vars.s3Endpoint == 'https://s3.eu-north-1.amazonaws.com'
+          - test_default_root.spec.source.helm.valuesObject.root.vars.s3Endpoint == 'https://s3.eu-north-1.amazonaws.com'
         quiet: true
 
     - name: Render for a store that is not provisioned here, with its own endpoint
@@ -1787,14 +1796,15 @@
         gitops_action: render
         socle_output_dir: "{{ test_out }}/onprem"
         socle_suite_s3: {}
-        socle_gitops: {suiteplatform: {name: dev}, s3_endpoint: 'https://minio.example.invalid'}
+        socle_gitops: {suiteplatform: {name: dev}, s3_endpoint: 'https://minio.example.invalid', bucket_prefix: example-onprem}
 
     - name: The root carries that endpoint
       vars:
         test_onprem_root: "{{ lookup('ansible.builtin.file', test_out ~ '/onprem/gitops/root-application.yaml') | from_yaml }}"
       ansible.builtin.assert:
         that:
-          - test_onprem_root.spec.source.helm.valuesObject.application.vars.s3Endpoint == 'https://minio.example.invalid'
+          - test_onprem_root.spec.source.helm.valuesObject.root.vars.s3Endpoint == 'https://minio.example.invalid'
+          - test_onprem_root.spec.source.helm.valuesObject.root.vars.bucketPrefix == 'example-onprem'
         quiet: true
 
     - name: Refusals
@@ -1868,7 +1878,8 @@
           vars:
             socle_gitops: "{{ test_socle_gitops | combine({'s3_endpoint': 'https://s3.example.invalid:99999'}) }}"
           msg: must be https
-        # cluster-argocd 21.3.502 (E1c): s3Endpoint is required, a DNS name of at least three labels, no local or cluster name, one source of truth.
+        # Chart suite (as cluster-argocd 21.3.502, E1c): s3Endpoint is required, a DNS name of at least three labels, no local or cluster name,
+        # one source of truth.
         - name: no S3 endpoint when no bucket is provisioned here
           vars:
             socle_suite_s3: {}

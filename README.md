@@ -10,7 +10,7 @@ La Suite numérique (Docs, Drive, Messages, …) right away. *Socle* is French f
 > installer role, and the execution environment that runs them. One target has run end to end, the compact cluster on AWS
 > (2026-12-13, [report](docs/reports/2026-12-13-compact-run-c3.md)); everything changed since is tested **offline only**
 > ([compatibility](docs/compatibility.md)). The day-2 role (Argo CD and the helm-repository charts) is written against the
-> published `cluster-argocd`. The read-only `check` role, OKD, the compact shape and the port 25 test through the load balancer
+> published `cluster-argocd` (the two passes) and `suite` (the La Suite root). The read-only `check` role, OKD, the compact shape and the port 25 test through the load balancer
 > are written too. To run it, follow the
 > [first run](docs/user-guide/first-run-aws-ipi.md). The work is
 > [WP-0001](docs/wp/WP-0001-aws-ipi-sno-and-prerequisites.md); see the [Roadmap](#roadmap).
@@ -105,7 +105,7 @@ and reads every plan before it is applied.
    [docs/environment-file.md](docs/environment-file.md#the-steps). The cluster, its kubeconfig and its `kubeadmin` password
    end up in `~/.local/share/lsn-socle/clusters/<cluster>/`.
 5. **Day 2:** `STEP=gitops-render` writes the Argo CD manifests for you to read, then `STEP=gitops` installs Argo CD and the
-   root `Application` ([role](roles/gitops/README.md)), from the published `cluster-argocd` 21.3.502.
+   root `Application` ([role](roles/gitops/README.md)), from the published `cluster-argocd` 21.3.513 and `suite` 21.3.509.
 6. **Tear down** a throwaway cluster with `destroy-cluster`, then `destroy-plan` and `destroy-apply`.
 
 ## Roadmap

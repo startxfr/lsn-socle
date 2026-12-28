@@ -1,0 +1,35 @@
+---
+# The health checks of the Suite and the SuitePlatform (lasuite.startx.fr) are no longer in values-gitops.yaml of cluster-argocd (21.3.513): chart suite ships
+# them in examples/argocd-health.yaml. verify_charts.py read them from the verified suite archive into verified/suite-health.json (no other download), and
+# they are added here to the list of pass 2: the list of values-gitops.yaml, or the one of socle_gitops.argocd_values when it sets one, without any check of
+# the group lasuite.startx.fr, then the two of chart suite. Helm replaces a list given twice, so the whole list is written in pass 2.
+- name: Read the values file of the two passes and the health checks of chart suite
+  ansible.builtin.set_fact:
+    gitops_health_file_values: "{{ lookup('ansible.builtin.file', gitops_values_file_stat.stat.path) | from_yaml }}"
+    gitops_health_suite: "{{ lookup('ansible.builtin.file', gitops_output_path ~ '/gitops/verified/suite-health.json') | from_json }}"
+
+- name: Put the health checks of chart suite into pass 2
+  ansible.builtin.set_fact:
+    gitops_helm_pass2: >-
+      {{ gitops_helm_pass2 | combine({'argocd': {'resourceHealthChecks':
+           ((gitops_helm_pass2.argocd | default({})).resourceHealthChecks
+            | default((gitops_health_file_values.argocd | default({})).resourceHealthChecks | default([])))
+           | rejectattr('group', 'defined') | list
+           + ((gitops_helm_pass2.argocd | default({})).resourceHealthChecks
+              | default((gitops_health_file_values.argocd | default({})).resourceHealthChecks | default([])))
+             | selectattr('group', 'defined') | rejectattr('group', 'equalto', 'lasuite.startx.fr') | list
+           + gitops_health_suite}}, recursive=true) }}
+
+# Fail closed: pass 2 holds exactly one check of each kind of gitops_suite_health_kinds, each the one of the verified archive.
+- name: Pass 2 holds the health checks of chart suite, once each
+  vars:
+    gitops_health_lasuite: "{{ gitops_helm_pass2.argocd.resourceHealthChecks | selectattr('group', 'defined')
+                               | selectattr('group', 'equalto', 'lasuite.startx.fr') | list }}"
+  ansible.builtin.assert:
+    that:
+      - gitops_health_lasuite | map(attribute='kind') | sort == gitops_suite_health_kinds | sort
+      - gitops_health_lasuite == gitops_health_suite
+    fail_msg: >-
+      Pass 2 must carry the health checks of {{ gitops_suite_health_kinds | join(' and ') }} from the verified archive of chart suite, once each; it carries
+      {{ gitops_health_lasuite | map(attribute='kind') | list }}.
+    quiet: true

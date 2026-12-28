@@ -30,20 +30,21 @@ socle_suite_s3:                         # the external S3 of the suite (optional
       # cors_origins: []                # default https://*.apps.<cluster>.<base_domain>
   force_destroy: true                   # throwaway run: the teardown may delete non-empty buckets
 socle_gitops:                           # day 2 on OpenShift through Argo CD (ADR-0007)
-  # argocd_chart_version: "21.3.502"    # cluster-argocd with values-lasuite-gitops.yaml and values-aoa-lasuite.yaml
+  # argocd_chart_version: "21.3.513"    # cluster-argocd with values-gitops.yaml (the two passes)
+  # root_chart_version: "21.3.509"      # chart suite, the La Suite root (values-aoa-lasuite.yaml)
   # chart_repo_url: https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/21   # the default, line 21: never loses a version
   # operator_channel: gitops-1.22       # the GitOps operator, pinned, Automatic, in openshift-gitops-operator
   # operator_version: v1.22.6
   # operator_infra_nodes: false         # true only with infra nodes (never on SNO or compact)
   # argocd_values: {}                   # more values for both passes
-  # argocd_values_file: values-lasuite-gitops.yaml  # pass 2, shipped in the pinned chart
-  platform_namespace: lasuite-dev       # the six parameters of the stack (application.vars of the root)
+  # argocd_values_file: values-gitops.yaml  # both passes, shipped in the pinned chart
+  platform_namespace: lasuite-dev       # parameters of the stack (root.vars of the root, ten in all)
   suite_namespace: lasuite-dev-allinone
   s3_secret_name: lasuite-s3
   # domain: apps.<cluster>.<base_domain>
   # cnpg_source: certified-operators    # community-operators on OKD (socle_openshift.distribution: okd)
   # s3_region, s3_endpoint, bucket_prefix: default from socle_aws.region and socle_suite_s3 above
-  root_values: {}                       # more root values, merged over application.vars
+  # root_values was removed: refused if set (the root carries root.vars only)
   secrets:                              # paths only; the files hold KEY=VALUE lines
     - name: lasuite-s3
       namespace: lasuite-dev

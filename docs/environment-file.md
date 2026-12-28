@@ -52,7 +52,7 @@ socle_suite_s3:                      # the external S3 of the suite (optional)
       bucket_prefix: example-lsnsocle-t1   # buckets <prefix>-docs, -drive, -messages
   force_destroy: true                # a throwaway run: the teardown may delete non-empty buckets
 socle_gitops:                        # day 2 through Argo CD (optional)
-  # argocd_chart_version: "21.3.502" # the default: cluster-argocd as published
+  # argocd_chart_version: "21.3.513" # the default: cluster-argocd as published (the two passes)
   secrets:
     - name: lasuite-s3
       namespace: lasuite-dev
@@ -143,31 +143,31 @@ it in `~/.config/lsn/secrets/` ([ADR-0004](adr/ADR-0004-secrets-and-who-runs-wha
 Day 2 on OpenShift goes through the role `gitops` (on OKD, `render` works and `apply` is refused until the OKD variants of the charts exist: [ADR-0010](adr/ADR-0010-compact-cluster-and-okd-on-aws.md))
 ([ADR-0007](adr/ADR-0007-day-2-through-argo-cd-and-helm-repository.md)): `lsn-socle` installs Argo CD and one root
 `Application`, and Argo CD installs the operators and `lsn-operator` from the charts of the STARTX helm-repository.
-The block `socle_gitops` is optional for the other playbooks. The defaults follow the charts published with tag 21.3.502
-of the helm-repository.
+The block `socle_gitops` is optional for the other playbooks. The defaults follow the charts published on 2026-12-28: `cluster-argocd` 21.3.513 for
+the two passes and `suite` 21.3.509 for the root (the La Suite root moved from `cluster-argocd` to chart `suite` that day).
 
 | Key | Required | Meaning |
 |---|---|---|
-| `socle_gitops.argocd_chart_version` | no | The version of the chart `cluster-argocd` that ships `values-lasuite-gitops.yaml` and `values-aoa-lasuite.yaml`. Pinned, never a moving branch. Default `21.3.502`; the versions of the operator and of the Suite that its root installs are read from the chart before a run. Its AppProject `lasuite` has one role, for the group `system:cluster-admins` only, and allows the namespace pattern `lasuite-*`: the role accepts exactly that, in that project only (a residual: it covers every namespace `lasuite-<x>`, also the ones the role did not create or check; accepted for v0.11, an exact list is asked of the chart). |
+| `socle_gitops.argocd_chart_version` | no | The version of the chart `cluster-argocd` of the two passes, which ships `values-gitops.yaml`. Pinned, never a moving branch. Default `21.3.513`. From that version its `values-aoa-lasuite.yaml` is a tombstone (the root is in chart `suite`), and the role admin of the AppProjects of its own values files goes to `system:cluster-admins` only: the role renders none of those AppProjects (both passes set `project.enabled: false`). |
 | `socle_gitops.chart_repo_url` | no | The release index of the helm-repository. Default `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/21`, the repository of the line 21, which never loses a version: `stable` keeps only the two latest versions of each chart (since 2026-12-17), so a pin there stops working when `stable` rotates. |
 | `socle_gitops.operator_channel`, `operator_version` | no | The OpenShift GitOps operator, pinned. Defaults `gitops-1.22` and `v1.22.6` (starting CSV `openshift-gitops-operator.v1.22.6`, approval Automatic). It runs in the namespace `openshift-gitops-operator`, which the role creates. |
 | `socle_gitops.operator_infra_nodes` | no | Default `false`. `true` only on a cluster with infra nodes: on a single node or a compact cluster the operator would stay `Pending`. |
 | `socle_gitops.argocd_values` | no | More values for `cluster-argocd`, merged last into both passes. |
-| `socle_gitops.root_chart` | no | The chart of the root `Application`. Default `cluster-argocd`, with the "app of apps" values of the suite. |
-| `socle_gitops.root_chart_version` | no | Default: `argocd_chart_version`. |
+| `socle_gitops.root_chart` | no | The chart of the root `Application`: `suite`, the only value accepted (the root of `cluster-argocd` is refused, by the role and by `verify_charts.py`). |
+| `socle_gitops.root_chart_version` | no | The version of chart `suite`. Default `21.3.509`. The versions of the operator and of the Suite that its root installs are read from the chart before a run. Its AppProject `lasuite` has one role, for the group `system:cluster-admins` only (the role refuses any other role), and exact destinations: six fixed namespaces and the platform and Suite namespaces. The role reads the release index `/21`, which `make stable-keep` of the helm-repository does not prune, so a root installed by this role needs no `argocd_pins` entry in the helm-repository: that entry is for a parent that reads the `stable` index. |
 | `socle_gitops.root_value_files` | no | Default `[values-aoa-lasuite.yaml]`. |
-| `socle_gitops.argocd_values_file` | no | The values file of both passes, shipped in the pinned chart. Default `values-lasuite-gitops.yaml`. |
+| `socle_gitops.argocd_values_file` | no | The values file of both passes, shipped in the pinned chart. Default `values-gitops.yaml` (`values-lasuite-gitops.yaml` before 21.3.513). It no longer holds the health checks of the `Suite` and the `SuitePlatform`: pass 2 adds them from `examples/argocd-health.yaml` of the verified `suite` archive, and stops if they are not there once each. |
 | `socle_gitops.platform_namespace`, `suite_namespace` | no | The namespaces of the `SuitePlatform` stack and of the `Suite`. Defaults `lasuite-dev` and `lasuite-dev-allinone`. They must differ, start with `lasuite-` (the pattern of the AppProject of the suite; a name such as `team-x` fails the render of the chart), and neither may be the Argo CD namespace. |
 | `socle_gitops.namespace_admins` | no | A **list** of the users who may have made a namespace that Argo CD manages (the annotation `openshift.io/requester`). Default `kube:admin` and `system:admin`. A namespace that exists must carry the marker of this role whatever its requester (an existing namespace without the marker is refused). `apply` creates every namespace that Argo CD will manage itself, as the administrator and marked with the annotation `lsn-socle.startx.fr/created-by` (platform, Suite, `lasuite-operator`, the namespaces of the cluster-wide operators of the root, those of `socle_gitops.secrets`), and **refuses**, before it writes anything, right after the creation and right before the root Application, a namespace that another user made and a role binding for a user, a group or a service account that is not an administrator or the platform. After the first sync the chart writes the requester `project`, which proves nothing: it is accepted only with the marker. If the requester is an administrator, add them here; delete a refused namespace only if it holds no data. |
 | `socle_gitops.namespaces_adopted` | removed | Refused if set (user decision of 2026-12-14: no adoption). `apply` takes only a namespace that it created itself, with the marker. A namespace that an earlier release set up is handled by hand: see [Namespaces of an earlier release](#namespaces-of-an-earlier-release). |
-| `socle_gitops.root_prune` | no | Default `true`. Set `false` for the first `apply` on a cluster whose root Application was written by an earlier release (it may hold more than `application.vars`: `apply` then refuses to replace it while the root prunes). Replacing the root changes what the chart renders, and a pruned child with its finalizer cascades to the Suite; the children keep their own prune, so read their `syncPolicy` too. The root is replaced with `force`, which drops a finalizer of an older root. The AppProject is replaced the same way, and both are read back and compared with what was rendered. |
+| `socle_gitops.root_prune` | no | Default `true`. Set `false` for the first `apply` on a cluster whose root Application was written by an earlier release (it may hold more than `root.vars`: `apply` then refuses to replace it while the root prunes). Replacing the root changes what the chart renders, and a pruned child with its finalizer cascades to the Suite; the children keep their own prune, so read their `syncPolicy` too. The root is replaced with `force`, which drops a finalizer of an older root. The AppProject is replaced the same way, and both are read back and compared with what was rendered. |
 | `socle_gitops.s3_secret_name` | no | The name of the S3 Secret of the suite. Default `lasuite-s3`. |
 | `socle_gitops.domain` | no | The apps domain. Default `apps.<cluster>.<base domain>`. |
 | `socle_gitops.cnpg_source` | no | The catalog of CloudNativePG: `certified-operators` (default) or `community-operators` (default on OKD); any other value is refused. |
-| `socle_gitops.s3_region`, `s3_endpoint`, `bucket_prefix` | no | The object storage of the suite. Defaults: the region of `socle_aws`, `https://s3.<region>.amazonaws.com` (derived from the buckets that `socle_suite_s3` provisions), and the prefix of the first set of `socle_suite_s3`. **The endpoint is required** by `cluster-argocd` 21.3.502: when no bucket is provisioned here (a store on premises), set `s3_endpoint`; when buckets are provisioned and `s3_endpoint` differs from the derived endpoint, the run stops (one source of truth). `s3_endpoint` must be `https://` followed by a DNS name of at least three labels (no `http`, no IP address, no credentials, no path, query or fragment, no `localhost`, `*.local`, `*.internal`, `*.svc`, `*.cluster` or `*.pod` name): the role refuses anything else before the chart sees it. |
-| `socle_gitops.root_values` | removed | Refused if set. The chart declares exactly the vars that the role sets from the keys above, and refuses any other (helm E1 v7), so a free-form value could only bypass the checks or break the root. The root Application carries `application.vars` and nothing else, so no key can reach the AppProject of the Suite. Every value of `application.vars` is `A-Za-z0-9._:/-` only. |
+| `socle_gitops.s3_region`, `s3_endpoint`, `bucket_prefix` | no | The object storage of the suite. Defaults: the region of `socle_aws`, `https://s3.<region>.amazonaws.com` (derived from the buckets that `socle_suite_s3` provisions), and the prefix of the first set of `socle_suite_s3`. **The three are required** by chart `suite`: when no bucket is provisioned here (a store on premises), set `s3_endpoint` and `bucket_prefix` (and `s3_region` when `socle_aws` has no region); when buckets are provisioned and `s3_endpoint` differs from the derived endpoint, the run stops (one source of truth). `s3_endpoint` must be `https://` followed by a DNS name of at least three labels (no `http`, no IP address, no credentials, no path, query or fragment, no `localhost`, `*.local`, `*.internal`, `*.svc`, `*.cluster` or `*.pod` name): the role refuses anything else before the chart sees it. |
+| `socle_gitops.root_values` | removed | Refused if set. The chart declares exactly the vars that the role sets from the keys above, and refuses any other (helm E1 v7), so a free-form value could only bypass the checks or break the root. The root Application carries `root.vars` and nothing else, so no key can reach the AppProject of the Suite. The ten variables of `root.vars` are all required, none may be empty (the role names the empty ones), and every value is `A-Za-z0-9._:/-` only. |
 | `socle_gitops.secrets` | no | The Secrets that Argo CD must never carry: a list of `{name, namespace, env_file}`. `env_file` is the **path** of a file of `KEY=VALUE` lines (blank lines and `#` comments are skipped, a value may contain `=`); its content is read on the controller and never logged. For example `lasuite-s3`, from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. |
-| `socle_gitops.suiteplatform.name` | no | The `SuitePlatform` to wait for at the end. It is **cluster-scoped, so it has no namespace**. Empty: no wait. |
+| `socle_gitops.suiteplatform.name` | yes, for `gitops` | The `SuitePlatform` of the root (`root.vars.platformName`), waited for at the end. It is **cluster-scoped, so it has no namespace**. Empty: refused (chart `suite` requires it). |
 | `socle_kubeconfig` | no | The **path** of the admin kubeconfig. Default `<output dir>/installer/auth/kubeconfig`, which `aws_ipi` `install` wrote. For a cluster that `aws_ipi` did not install, do not set it by hand: give `KUBECONFIG_FILE=<path>` to `make run` ([below](#how-a-playbook-runs)). Read by `gitops`, `check` and the port 25 test. |
 | `socle_test_source_cidr` | for `port25-apply` | The client that may connect to the port 25 test, such as `<your public IP>/32` (an IPv4 `/24` to `/32`; empty, the world and a wider range are refused). **Command line only**, with `EXTRA="-e socle_test_source_cidr=..."`: it is your address, so it stays out of every file. |
 
@@ -178,7 +178,33 @@ operator comes first):
    run did not make is **adopted**: no second one is created.
 2. **Pass 2:** the `ArgoCD` instance, which takes over the default `openshift-gitops`, with tracking by annotation.
 3. The Secrets from `socle_gitops.secrets`, then the `AppProject` `lasuite` and the root `Application` `lsn-socle-root`.
-4. It waits until every `Application` is `Healthy` and `Synced`, then the `SuitePlatform` is `Available`.
+4. It waits until every `Application` is `Healthy` and `Synced`, then the `SuitePlatform` is `Available`, then every `Suite` of the Suite namespace is
+   `Available` and `AppsReady`, none `Degraded` (read by the role itself, with the rules of the health checks of chart `suite`).
+
+### Moving a root to chart suite
+
+`apply` never moves a root `Application` that runs chart `cluster-argocd` (the La Suite root before 2026-12-28): it stops with "runs another chart than
+suite". No cluster that this repository installed holds one today. For a cluster that does, the owner moves its parent by hand, with the cluster
+owner's go, following the section "La Suite root" of the README of chart `suite` (helm-repository). Every write has a read or a dry run before it:
+
+1. Read the parent: its chart, `targetRevision` and `valueFiles`, and the names of its ten variables; write down every live value (none has a default any
+   more). If the parent is itself managed (an app of apps, an ApplicationSet, a Git source), do every step in that managing source with its automated
+   sync and selfHeal off, and never create a second parent.
+2. `argocd app set <parent> --sync-policy none`, then `argocd app get <parent>`: automated is gone.
+3. Write the patch to a file (not on the command line): chart `suite`, `targetRevision` the pinned published version (`21.3.509`), `valueFiles`
+   `[values-aoa-lasuite.yaml]`, the ten variables under `root.vars`, and no `application` key (the tombstone refuses it). Run it with
+   `kubectl -n <Argo CD namespace> patch application <parent> --type merge --patch-file <file> --dry-run=server -o yaml`, compare `spec.source` with what
+   you meant, then run it without `--dry-run`.
+4. `argocd app diff <parent>`: only the differences that the README lists may appear (the parent's chart; the five children that ran
+   `cluster-lasuite` now run `suite`; `helm.values` becomes `helm.valuesObject`; `root.enabled: false` and the revision of the five; the version of the
+   RHBK operator; from 21.3.501 also the exact destinations of the AppProject). Anything else: stop, do not sync.
+5. Before the sync, check that the channel `stable-v26.6` of `redhat-operators` offers `v26.6.10-opr.1` (`oc get packagemanifest rhbk-operator -n
+   openshift-marketplace`): the RHBK operator moves to it at the sync. `argocd app sync <parent>`, then wait for the 15 children `Healthy` and `Synced`
+   and the RHBK CSV `Succeeded`.
+6. Turn automated sync back on, with the prune and selfHeal of step 1, and read it back with `argocd app get <parent>`.
+
+Never delete and recreate the parent: the resources finalizer deletes what its children deploy. A parent that reads the `stable` index needs its
+`suite` version in `argocd_pins` of the helm-repository before its next `make stable-keep`; a parent on the index `/21` (the default of this role) does not.
 
 The root `Application` prunes. For that to be safe, Argo CD tracks by annotation (the app charts already use the
 label `app.kubernetes.io/instance`), and no `Application` takes the name of an app (`docs`, `drive`, `messages`,

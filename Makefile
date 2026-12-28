@@ -241,11 +241,12 @@ test-openshift-install: ## Offline test of the role openshift_install in the EE 
 	$(NAVIGATOR_TEST) tests/openshift_install/log.yml
 
 .PHONY: test-gitops
-test-gitops: ## Offline test of the role gitops in the EE (render, env-file parsing, refusals; no cluster)
+test-gitops: ## Offline test of the role gitops in the EE (render, env-file parsing, refusals, the root of chart suite; no cluster)
 	$(NAVIGATOR_TEST) tests/gitops/test.yml
+	$(NAVIGATOR_TEST) tests/gitops/suite.yml
 
 .PHONY: test-gitops-chart
-test-gitops-chart: ## Render the two passes, the root and every child chart of the pinned cluster-argocd; check the Argo CD rights cover them (pulls public charts; no cluster)
+test-gitops-chart: ## Render the two passes (cluster-argocd), the root (suite) and every child chart; check the Argo CD rights cover them (pulls public charts; no cluster)
 	$(NAVIGATOR_TEST) tests/gitops/chart.yml
 
 .PHONY: test-check

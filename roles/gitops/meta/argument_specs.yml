@@ -19,7 +19,7 @@ argument_specs:
       gitops_argocd_chart_version:
         type: str
         description: >-
-          Exact version of that chart (default C(21.3.502), with values-lasuite-gitops.yaml and values-aoa-lasuite.yaml); required by C(apply).
+          Exact version of that chart for the two passes (default C(21.3.513), with values-gitops.yaml); required by C(apply).
       gitops_argocd_release: {type: str, default: lsn-socle-argocd, description: Helm release name.}
       gitops_argocd_release_namespace: {type: str, description: Namespace of the Helm release.}
       gitops_argocd_values: {type: dict, description: "More values for both passes, merged last (C(socle_gitops.argocd_values))."}
@@ -34,9 +34,9 @@ argument_specs:
       gitops_argocd_name: {type: str, description: Name of the ArgoCD resource.}
       gitops_project: {type: str, default: lsn-socle-root, description: "AppProject of the root Application only; never C(lasuite), which the chart defines."}
       gitops_root_name: {type: str, default: lsn-socle-root, description: Name of the root Application; never an app name nor <suite>-valkey-*.}
-      gitops_root_chart: {type: str, description: "Chart of the root Application (default C(cluster-argocd))."}
+      gitops_root_chart: {type: str, description: "Chart of the root Application: C(suite), the only one accepted (the root of cluster-argocd is refused)."}
       gitops_root_value_files: {type: list, elements: str, description: "Value files of the root chart (default C(values-aoa-lasuite.yaml))."}
-      gitops_root_chart_version: {type: str, description: "Exact version of the root chart (default the cluster-argocd version); required by C(apply)."}
+      gitops_root_chart_version: {type: str, description: "Exact version of chart suite (default C(21.3.509)); required by C(apply)."}
       gitops_namespace_admin_groups: {type: list, elements: str, description: "Groups accepted in the role bindings of the namespaces that Argo CD manages."}
       gitops_namespace_admins:
         type: list
@@ -47,7 +47,7 @@ argument_specs:
         type: list
         elements: dict
         description: "Secrets to create, C({name, namespace, env_file}): the KEY=VALUE file is read locally, never logged."
-      gitops_suiteplatform_name: {type: str, description: "SuitePlatform to wait for (cluster-scoped); defaults to the platform name; empty skips the wait."}
+      gitops_suiteplatform_name: {type: str, description: "SuitePlatform to wait for (cluster-scoped); defaults to the platform name, which is required."}
       gitops_operator_package: {type: str, default: openshift-gitops-operator, description: OLM package of the GitOps operator.}
       gitops_operator_namespace: {type: str, default: openshift-gitops-operator, description: "Namespace of its Subscription, created by the role."}
       gitops_operator_channel: {type: str, description: "OLM channel (C(socle_gitops.operator_channel), default C(gitops-1.22))."}
@@ -58,8 +58,8 @@ argument_specs:
       gitops_argocd_values_file:
         type: str
         description: >-
-          Values file shipped in the pinned chart, for both passes (default C(values-lasuite-gitops.yaml)); the chart is pulled to read it.
-      gitops_platform_name: {type: str, description: "SuitePlatform name (C(socle_gitops.suiteplatform.name)), application.vars.platformName."}
+          Values file shipped in the pinned chart, for both passes (default C(values-gitops.yaml)); the chart is pulled to read it.
+      gitops_platform_name: {type: str, description: "SuitePlatform name (C(socle_gitops.suiteplatform.name)), root.vars.platformName; required."}
       gitops_platform_namespace:
         type: str
         description: >-

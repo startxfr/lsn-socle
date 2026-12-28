@@ -32,7 +32,7 @@
           or gitops_live_root_problems | select('match', '^differs') | list | length == gitops_live_root_problems | length
         quiet: true
   rescue:
-    - name: Refused, with the names, and only when the root carries more than application.vars
+    - name: Refused, with the names, and only when the root carries more than root.vars
       ansible.builtin.assert:
         that:
           - gitops_live_root_problems | length > 0

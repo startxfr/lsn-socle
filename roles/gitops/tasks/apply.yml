@@ -108,6 +108,9 @@
     fail_msg: "{{ gitops_argocd_chart }} {{ gitops_argocd_chart_version }} has no {{ gitops_argocd_values_file }}: pin a version that ships it."
     quiet: true
 
+- name: Add the health checks of the Suite and the SuitePlatform to pass 2, from the verified suite archive
+  ansible.builtin.include_tasks: health.yml
+
 - name: Pass 1, the operator (Helm validates the ArgoCD kind, so its CRD must exist before pass 2)
   kubernetes.core.helm:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
@@ -254,7 +257,7 @@
     quiet: true
 
 # The root is replaced, not merged: a merge patch on a custom resource keeps the old keys of its valuesObject (lsn-security M5). A root of an
-# earlier release that carries more than application.vars is read first (names only): replacing it changes what the chart renders, and a root
+# earlier release that carries more than root.vars is read first (names only): replacing it changes what the chart renders, and a root
 # that prunes would delete what the old values rendered, a child with its finalizer cascading to the Suite.
 - name: Read the root Application of the cluster, if there is one
   kubernetes.core.k8s_info:
@@ -274,6 +277,19 @@
 - name: Refuse to replace a root that carries other values while it prunes
   ansible.builtin.include_tasks: root_prune_guard.yml
 
+# A root of chart cluster-argocd (the La Suite root before 2026-12-28) is never replaced by this step, prune or not: the move to chart suite changes the
+# chart of five children and the RHBK operator, and is done by hand with the automated sync off, a diff, and a sync by hand (the suite README, La Suite
+# root; docs/environment-file.md). Only the chart name is read.
+- name: Refuse to replace a root of another chart
+  ansible.builtin.assert:
+    that: >-
+      gitops_root_before.resources | default([]) | length == 0
+      or ((((gitops_root_before.resources | first).spec | default({})).source | default({})).chart | default('')) == gitops_root_chart
+    fail_msg: >-
+      The root Application {{ gitops_root_name }} of the cluster runs another chart than {{ gitops_root_chart }}: this step does not move it. Move it by
+      hand (docs/environment-file.md, "Moving a root to chart suite"), then run this step again.
+    quiet: true
+
 - name: Replace the root Application
   kubernetes.core.k8s:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
@@ -291,7 +307,7 @@
   register: gitops_root_after
   no_log: true
 
-- name: The root Application is what was rendered, with application.vars and nothing else
+- name: The root Application is what was rendered, with root.vars and nothing else
   ansible.builtin.include_tasks: root_after.yml
   vars:
     gitops_rendered_root: "{{ lookup('ansible.builtin.file', gitops_output_path ~ '/gitops/root-application.yaml') | from_yaml }}"
@@ -336,26 +352,35 @@
           - "An Application whose sync Failed after its retries does not sync again by itself: start a new sync that carries
             its syncOptions (troubleshooting, Day 2), then run the step again."
 
-- name: Wait for the SuitePlatform
+# The wait reads the La Suite objects themselves, with the rules of the health checks of chart suite (vars/main.yml): it does not rely on the health that
+# Argo CD computes, which a missing or older health check makes Healthy too early. Names and condition types only are reported.
+- name: Wait for the SuitePlatform Available, not Degraded
   kubernetes.core.k8s_info:
     kubeconfig: "{{ gitops_kubeconfig_path }}"
     api_version: lasuite.startx.fr/v1alpha1
     kind: SuitePlatform
     name: "{{ gitops_suiteplatform_name }}"
   register: gitops_platform
-  until: >-
-    gitops_platform.resources | length > 0
-    and gitops_platform.resources[0].status.conditions | default([])
-        | selectattr('type', 'equalto', 'Available') | selectattr('status', 'equalto', 'True') | list | length > 0
+  until: gitops_platform_not_ready | length == 0
   retries: "{{ gitops_wait_retries }}"
   delay: "{{ gitops_wait_delay }}"
-  when: gitops_suiteplatform_name | length > 0
+
+- name: Wait for every Suite of the Suite namespace Available and AppsReady, not Degraded
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ gitops_kubeconfig_path }}"
+    api_version: lasuite.startx.fr/v1alpha1
+    kind: Suite
+    namespace: "{{ gitops_suite_namespace }}"
+  register: gitops_suites
+  until: gitops_suites_not_ready | length == 0
+  retries: "{{ gitops_wait_retries }}"
+  delay: "{{ gitops_wait_delay }}"
 
 - name: Report
   ansible.builtin.debug:
     msg:
       - "Argo CD and the root Application {{ gitops_root_name }} are healthy on {{ gitops_cluster }}."
-      - "{{ ('SuitePlatform ' ~ gitops_suiteplatform_name ~ ' is Available.') if gitops_suiteplatform_name else 'No SuitePlatform waited for.' }}"
+      - "SuitePlatform {{ gitops_suiteplatform_name }} is Available; every Suite of {{ gitops_suite_namespace }} is Available and AppsReady."
       - "{{ ('WARN: OutOfSync after a successful sync (a field the API server changes; see troubleshooting, Day 2): '
             ~ gitops_apps_drift | join(', ')) if gitops_apps_drift | length > 0 else 'Every Application is Synced.' }}"
       - "{{ ('The objects that differ: ' ~ gitops_drift_objects | join(', ')) if gitops_drift_objects | length > 0 else 'No object differs.' }}"

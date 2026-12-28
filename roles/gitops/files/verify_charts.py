@@ -10,7 +10,11 @@ from a second download (a second pull would not be the verified one).
 
 usage: verify_charts.py <key.asc> <fingerprint> <root application yaml> <work dir> [<chart>:<version> ...]
        verify_charts.py --judge <rendered.yaml> [<namespace of Argo CD>]   (the judgement of a rendering, no pull)
+       verify_charts.py --health <argocd-health.yaml>   (the health checks that pass 2 would take from that file, no pull)
 The extra charts (the chart of the two passes of the role) come from the repository of the root.
+The root chart is chart suite (ROOT_CHART): the La Suite root left cluster-argocd on 2026-12-28, whose values-aoa-lasuite.yaml is now a tombstone.
+The health checks of the Suite and the SuitePlatform are read from examples/argocd-health.yaml of the verified suite archive into
+<work dir>/suite-health.json, for pass 2 of the role (no other download).
 Prints a JSON list of {chart, version} on success; an error on stderr and exit 1 otherwise.
 """
 import json
@@ -110,11 +114,19 @@ def flatten(docs, depth=0):
             yield doc
 
 
+# The only chart of the root (the role checks it too): cluster-argocd 21.3.513 and later render a tombstone for the La Suite root, and the root of
+# earlier versions takes application.vars, which the role does not write any more.
+ROOT_CHART = 'suite'
+
+# The health checks that pass 2 takes from the verified suite archive: exactly one of each of these kinds of lasuite.startx.fr.
+HEALTH_GROUP = 'lasuite.startx.fr'
+HEALTH_KINDS = ('Suite', 'SuitePlatform')
+
 # What an AppProject of the root may not carry: each of them lets an Application or a token act beyond the destinations that are judged.
 PROJECT_FORBIDDEN = ('sourceNamespaces', 'destinationServiceAccounts')
 
 # The one project role that the pinned chart renders in the AppProject `lasuite` (read in cluster-argocd 21.3.477, on 2026-12-16): all privileges on the
-# applications of the project to the group system:cluster-admins, and to no other group. Any other role, or a change of this one, is refused, so that a
+# applications of the project to the group system:cluster-admins, and to no other group. Chart suite 21.3.509 renders the same role, byte for byte. Any other role, or a change of this one, is refused, so that a
 # new chart version that adds or widens a role is read before it is accepted (lsn-security, round 5 S2). The role of 21.3.474 also gave it to a group named
 # admin, which an identity provider may populate: it is refused on purpose (round 6, MF15).
 PROJECT_ROLES_ALLOWED = [{
@@ -192,16 +204,18 @@ def main(key_file, fingerprint, root_file, work, *extra):
     with open(root_file, encoding='utf-8') as handle:
         root = yaml.load(handle, Loader=StrictLoader)
     # The precondition of the chart (lsn-security, helm E1 v7): the root Application has one source, and its helm block holds
-    # valueFiles and a valuesObject of application.vars only, no parameters. Anything else could rewrite the AppProject.
+    # valueFiles and a valuesObject of root.vars only, no parameters. Anything else could rewrite the AppProject.
     spec = root['spec']
     helm_block = (spec.get('source') or {}).get('helm') or {}
     values_object = helm_block.get('valuesObject') or {}
-    application = values_object.get('application')
-    if ('sources' in spec or set(helm_block) - {'valueFiles', 'valuesObject'} or list(values_object) != ['application']
-            or not isinstance(application, dict) or list(application) != ['vars'] or not isinstance(application['vars'], dict)
-            or not all(isinstance(key, str) and isinstance(value, str) for key, value in application['vars'].items())):
-        raise Refused('the root Application must have one source, no helm parameters, and a valuesObject of application.vars only (strings)')
+    root_values = values_object.get('root')
+    if ('sources' in spec or set(helm_block) - {'valueFiles', 'valuesObject'} or list(values_object) != ['root']
+            or not isinstance(root_values, dict) or list(root_values) != ['vars'] or not isinstance(root_values['vars'], dict)
+            or not all(isinstance(key, str) and isinstance(value, str) for key, value in root_values['vars'].items())):
+        raise Refused('the root Application must have one source, no helm parameters, and a valuesObject of root.vars only (strings)')
     src = spec['source']
+    if src.get('chart') != ROOT_CHART:
+        raise Refused(f"the root chart must be {ROOT_CHART}: the La Suite root left cluster-argocd, whose values-aoa-lasuite.yaml is a tombstone")
     verified = []
     root_archive = pull_verified(src['chart'], src['targetRevision'], src['repoURL'], keyring, fingerprint, work)
     verified.append({'chart': src['chart'], 'version': src['targetRevision']})
@@ -243,7 +257,32 @@ def main(key_file, fingerprint, root_file, work, *extra):
         json.dump(destinations, handle)
     with open(os.path.join(work, 'project-destinations.json'), 'w', encoding='utf-8') as handle:
         json.dump(project_destinations, handle)
+    with open(os.path.join(work, 'suite-health.json'), 'w', encoding='utf-8') as handle:
+        json.dump(suite_health(os.path.join(chart_dir, 'examples', 'argocd-health.yaml')), handle)
     print(json.dumps(verified))
+
+
+def suite_health(path):
+    """The health checks of HEALTH_KINDS in examples/argocd-health.yaml of the verified suite archive: an ArgoCD object whose
+    spec.resourceHealthChecks holds exactly one check of each of these kinds of HEALTH_GROUP, each {group, kind, check} with a check that is
+    a non-empty string. Anything else is refused: pass 2 would otherwise run without them and Argo CD would call a Suite Healthy too early."""
+    if not os.path.isfile(path):
+        raise Refused('the verified suite archive has no examples/argocd-health.yaml')
+    with open(path, encoding='utf-8') as handle:
+        try:
+            doc = yaml.load(handle, Loader=StrictLoader)
+        except yaml.YAMLError as error:
+            raise Refused(f'examples/argocd-health.yaml is not YAML ({type(error).__name__})') from error
+    checks = ((doc or {}).get('spec') or {}).get('resourceHealthChecks') if isinstance(doc, dict) else None
+    if not isinstance(checks, list) or not all(isinstance(item, dict) for item in checks):
+        raise Refused('examples/argocd-health.yaml has no list spec.resourceHealthChecks')
+    found = [item for item in checks if item.get('group') == HEALTH_GROUP]
+    if sorted(str(item.get('kind')) for item in found) != sorted(HEALTH_KINDS):
+        raise Refused(f"examples/argocd-health.yaml must hold one health check of each of {', '.join(HEALTH_KINDS)} ({HEALTH_GROUP})")
+    for item in found:
+        if set(item) != {'group', 'kind', 'check'} or not isinstance(item['check'], str) or not item['check'].strip():
+            raise Refused(f"examples/argocd-health.yaml: the health check of {item.get('kind')} is not a group, a kind and a check")
+    return [{'group': item['group'], 'kind': item['kind'], 'check': item['check']} for item in sorted(found, key=lambda item: item['kind'])]
 
 
 def judge_only(path, namespace='openshift-gitops'):
@@ -257,6 +296,13 @@ def judge_only(path, namespace='openshift-gitops'):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--health':
+        try:
+            print(json.dumps(suite_health(sys.argv[2])))
+        except Refused as error:
+            print(f'refused: {error}', file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
     if len(sys.argv) in (3, 4) and sys.argv[1] == '--judge':
         try:
             judge_only(sys.argv[2], *sys.argv[3:])

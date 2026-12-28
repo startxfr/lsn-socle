@@ -41,17 +41,17 @@
             and ((gitops_s3_endpoint | regex_findall(':([0-9]+)$') | first | default('1')) | int) <= 65535)
     fail_msg: >-
       socle_gitops.s3_endpoint must be https://<DNS name of at least three labels>[:<port>] (no http, no IP address or hex host, no user, no path,
-      query or fragment, no local or cluster name, a port up to 65535): the chart cluster-argocd refuses anything else.
+      query or fragment, no local or cluster name, a port up to 65535): the chart suite refuses anything else.
       The value is not printed: it may hold a password.
     quiet: true
 
-# cluster-argocd 21.3.502 refuses a root without s3Endpoint. The role derives it from the object storage that it provisions; a value of
+# Chart suite refuses a root without s3Endpoint. The role derives it from the object storage that it provisions; a value of
 # socle_gitops.s3_endpoint is for another store, and when the buckets are provisioned here the two must be the same (one source of truth, lsn-main, 2026-12-17).
 - name: Require an S3 endpoint
   ansible.builtin.assert:
     that: gitops_s3_endpoint | length > 0
     fail_msg: >-
-      The S3 endpoint is required by the chart cluster-argocd 21.3.502 and there is none: the role derives it from the buckets that it provisions
+      The S3 endpoint is required by the chart suite and there is none: the role derives it from the buckets that it provisions
       (socle_suite_s3 and the region of socle_aws); for a store that it does not provision, set socle_gitops.s3_endpoint.
     quiet: true
 
@@ -73,13 +73,27 @@
       cnpg_source...), each of them checked. Remove root_values from the environment file.
     quiet: true
 
-- name: Refuse a value of application.vars outside the safe characters
+# Chart suite has ten required variables and no default for any of them: an empty one is refused here, by name, before the render (the
+# render would fail too, later and with less to go on). Names only: s3Region and bucketPrefix are not printed.
+- name: Require the ten variables of the root
+  ansible.builtin.assert:
+    that:
+      - gitops_root_vars_final.keys() | list | sort == gitops_root_vars_required | sort
+      - gitops_root_vars_final | dict2items | selectattr('value', 'equalto', '') | list | length == 0
+    fail_msg: >-
+      The root of chart suite needs its ten variables, each one not empty. Empty or missing:
+      {{ gitops_root_vars_required | difference(gitops_root_vars_final | dict2items | rejectattr('value', 'equalto', '') | map(attribute='key') | list) }}.
+      platformName comes from socle_gitops.suiteplatform.name; s3Region and bucketPrefix from the buckets that this role provisions (socle_suite_s3 and
+      the region of socle_aws), or from socle_gitops.s3_region and socle_gitops.bucket_prefix for a store that it does not provision.
+    quiet: true
+
+- name: Refuse a value of root.vars outside the safe characters
   ansible.builtin.assert:
     that:
       - gitops_root_vars_final.values() | list == gitops_root_vars_final.values() | map('trim') | list
       - gitops_root_vars_final | dict2items | rejectattr('value', 'match', '^[A-Za-z0-9._:/-]{0,253}\Z') | list | length == 0
     fail_msg: >-
-      Every value of application.vars is printable ASCII from A-Za-z0-9._:/- (253 characters at most), without a space or a line break at
+      Every value of root.vars is printable ASCII from A-Za-z0-9._:/- (253 characters at most), without a space or a line break at
       its ends. Not safe: {{ gitops_root_vars_final | dict2items | rejectattr('value', 'match', '^[A-Za-z0-9._:/-]{0,253}\Z')
       | map(attribute='key') | list }}.
     quiet: true
@@ -118,6 +132,16 @@
     fail_msg: >-
       The root Application needs an https repository, a chart name, an exact version (semver), a name and a project of one DNS label, and
       value files of plain file names: nothing else is written into its manifest.
+    quiet: true
+
+# The La Suite root moved from cluster-argocd to chart suite (helm-repository 2026-12-28): from cluster-argocd 21.3.513 its values-aoa-lasuite.yaml is a
+# tombstone, and the root of earlier versions takes application.vars, which this role no longer writes. verify_charts.py refuses another root chart too.
+- name: Refuse a root chart other than suite
+  ansible.builtin.assert:
+    that: gitops_root_chart == gitops_root_chart_wanted
+    fail_msg: >-
+      The root of La Suite is chart {{ gitops_root_chart_wanted }} (root.vars), not {{ gitops_root_chart }}: remove socle_gitops.root_chart. A cluster whose
+      root runs cluster-argocd moves by hand (docs/environment-file.md, "Moving a root to chart suite").
     quiet: true
 
 # The pass 1 values install openshift-gitops-operator from redhat-operators, which OKD does not have: without

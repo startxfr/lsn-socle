@@ -6,6 +6,22 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- **The La Suite root moves to chart `suite`** (helm-repository, 2026-12-28; plan reviewed by lsn-main). The role `gitops` installs the root from
+  `suite` 21.3.509 and the two passes from `cluster-argocd` 21.3.513 (`values-gitops.yaml`, renamed from `values-lasuite-gitops.yaml`).
+  - The root `Application` carries `root.vars` (ten variables, all required: an empty one is refused by name before the render) instead of
+    `application.vars`. The role and `verify_charts.py` refuse a root chart other than `suite`, so the tombstone of `cluster-argocd` never becomes a root.
+  - `values-gitops.yaml` no longer holds the health checks of the `Suite` and the `SuitePlatform`: `verify_charts.py` reads them from
+    `examples/argocd-health.yaml` of the verified `suite` archive (no other download) and pass 2 adds them, once each, or the step stops.
+  - The final wait reads the `SuitePlatform` (`Available`, not `Degraded`) and every `Suite` of the Suite namespace (`Available` and `AppsReady`, not
+    `Degraded`) itself, ignoring conditions of an older generation, instead of trusting the health that Argo CD computes. `suiteplatform.name` is
+    required.
+  - `apply` never replaces a live root of another chart: the move of an existing root is done by hand, with the automated sync off, a server dry run, a
+    diff and a sync by hand (`docs/environment-file.md`, "Moving a root to chart suite").
+  - The AppProject `lasuite` of `suite` has exact destinations: the exception for the pattern `lasuite-*` (round 7, accepted for v0.11) is removed.
+  - The role reads the index `/21`, which `make stable-keep` does not prune: it needs no `argocd_pins` entry in the helm-repository.
+  - Tests: `tests/gitops/suite.yml` (minutes, run by `make test-gitops` after `test.yml`) and the mutation suite `gsuite` with MSU1 to MSU17, MI7 and
+    MH7 re-anchored; `tests/gitops/chart.yml` renders the root from the verified `suite` archive.
+
 - Round 13: **`scripts/no-other-cluster.sh` spares a kept cluster made by the installer of OpenShift 4.16 or later.** The installer creates its
   instances, VPC, NAT gateway, Elastic IP and API load balancers through Cluster API, which tags them
   `sigs.k8s.io/cluster-api-provider-aws/cluster/<infrastructure id>`; the check read that suffix as a cluster name, so `--keep-cluster <name>` never
