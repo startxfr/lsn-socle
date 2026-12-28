@@ -22,6 +22,7 @@
       suiteplatform: {name: dev}
     socle_gitops: "{{ test_socle_gitops }}"
     test_verify: "{{ playbook_dir }}/../../roles/gitops/files/verify_charts.py"
+    test_pull_cases: [good, decoy, extra, badhash, otherversion, traversal]
   tasks:
     - name: Render
       ansible.builtin.include_role:
@@ -112,6 +113,118 @@
           - test_verify_refused.results[1].stderr is search('a valuesObject of root.vars only')
           - test_verify_refused.results[2].stderr is search('a valuesObject of root.vars only')
         fail_msg: "{{ test_verify_refused.results | map(attribute='stderr') | list }}"
+        quiet: true
+
+    # M1 of lsn-main's review of bfbd2b7: helm saves the archive under the basename that the (unsigned) index gives, and keeps a file whose
+    # verification failed, so a <chart>-<version>.tgz already in the work directory proves nothing. The pull goes to a new directory, which must
+    # hold exactly that archive and its .prov, with the hash that helm verified. A stub helm, first on PATH, saves what each case says (the real helm
+    # never runs here); the work directory of every case already holds a stale suite-21.3.509.tgz and its .prov. Python runs with -E -P, not -I: the EE
+    # has PyYAML under /usr/local, which -I leaves out; -B, because the tree is mounted read-write at the path of the playbook.
+    - name: Directories of the pull cases
+      ansible.builtin.file:
+        path: "{{ test_out }}/{{ item }}"
+        state: directory
+        mode: "0700"
+      loop: "{{ ['stub-helm'] + test_pull_cases | map('regex_replace', '^', 'pull-') | list }}"
+
+    - name: A stub helm that saves what the case says and prints the lines of a verification
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/stub-helm/helm"
+        mode: "0700"
+        content: |
+          #!/bin/sh
+          # stub of helm pull --verify (tests/gitops/suite.yml): saves into --destination what TEST_HELM_CASE says
+          dest=
+          while [ $# -gt 0 ]; do
+            if [ "$1" = --destination ]; then dest=$2; fi
+            shift
+          done
+          [ -d "$dest" ] || exit 7
+          name=suite-21.3.509.tgz
+          if [ "$TEST_HELM_CASE" = decoy ]; then name=decoy-1.0.0.tgz; fi
+          tree=$(mktemp -d) || exit 7
+          version=21.3.509
+          if [ "$TEST_HELM_CASE" = otherversion ]; then version=21.3.508; fi
+          mkdir "$tree/suite"
+          printf 'apiVersion: v2\nname: suite\nversion: %s\ndescription: made by the stub helm\n' "$version" > "$tree/suite/Chart.yaml"
+          tar -czf "$dest/$name" -C "$tree" suite || exit 7
+          rm -rf -- "$tree"
+          printf 'signature\n' > "$dest/$name.prov"
+          if [ "$TEST_HELM_CASE" = extra ]; then printf 'x\n' > "$dest/other-1.0.0.tgz"; fi
+          sum=$(sha256sum "$dest/$name" | cut -d' ' -f1)
+          if [ "$TEST_HELM_CASE" = badhash ]; then sum=$(printf 'another archive\n' | sha256sum | cut -d' ' -f1); fi
+          printf 'Signed by: test\nUsing Key With Fingerprint: %s\nChart Hash Verified: sha256:%s\n' "$TEST_FPR" "$sum"
+
+    - name: A stale archive and .prov in the work directory of each case
+      ansible.builtin.copy:
+        dest: "{{ test_out }}/pull-{{ item[0] }}/{{ item[1] }}"
+        mode: "0600"
+        content: "stale\n"
+      loop: "{{ test_pull_cases | product(['suite-21.3.509.tgz', 'suite-21.3.509.tgz.prov']) | list }}"
+
+    - name: Pull through the stub, case by case
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -E
+          - -P
+          - -B
+          - -c
+          - |
+            import sys
+            sys.path.insert(0, sys.argv[1])
+            import verify_charts
+            try:
+                print(verify_charts.pull_verified(sys.argv[3], '21.3.509', 'https://charts.example.invalid/stable', 'keyring.gpg', 'TEST-FPR', sys.argv[2]))
+            except verify_charts.Refused as error:
+                print(f'refused: {error}')
+                sys.exit(1)
+          - "{{ playbook_dir }}/../../roles/gitops/files"
+          - "{{ test_out }}/pull-{{ item }}"
+          - "{{ '../suite' if item == 'traversal' else 'suite' }}"
+      environment:
+        PATH: "{{ test_out }}/stub-helm:{{ lookup('ansible.builtin.env', 'PATH') }}"
+        TEST_HELM_CASE: "{{ item }}"
+        TEST_FPR: TEST-FPR
+      loop: "{{ test_pull_cases }}"
+      register: test_pull
+      changed_when: false
+      failed_when: false
+
+    - name: Read the Chart.yaml of the archive that the good case left in work
+      ansible.builtin.command:
+        argv: [tar, -xzOf, "{{ test_out }}/pull-good/suite-21.3.509.tgz", suite/Chart.yaml]
+      register: test_pull_good_chart
+      changed_when: false
+
+    - name: Look for a pull directory left behind
+      ansible.builtin.find:
+        paths: "{{ test_pull_cases | map('regex_replace', '^', test_out ~ '/pull-') | list }}"
+        file_type: directory
+        patterns: ["pull-*"]
+      register: test_pull_left
+
+    - name: Only the good case gives the archive that helm verified; every other one is refused for its reason, and no pull directory stays
+      ansible.builtin.assert:
+        that:
+          - test_pull.results | map(attribute='rc') | list == [0, 1, 1, 1, 1, 1]
+          - test_pull.results[0].stdout == test_out ~ '/pull-good/suite-21.3.509.tgz'
+          - >-
+            test_pull_good_chart.stdout is search('(?m)^description: made by the stub helm$')
+          - lookup('ansible.builtin.file', test_out ~ '/pull-good/suite-21.3.509.tgz.prov') == 'signature'
+          - >-
+            test_pull.results[1].stdout is search("^refused: suite 21.3.509: helm saved \\['decoy-1.0.0.tgz', 'decoy-1.0.0.tgz.prov'\\], not suite-21")
+          - >-
+            test_pull.results[2].stdout is search("^refused: suite 21.3.509: helm saved \\['other-1.0.0.tgz', ")
+          - >-
+            test_pull.results[3].stdout is search('^refused: suite 21.3.509: the archive saved is not the one whose hash helm verified$')
+          - >-
+            test_pull.results[4].stdout is search('^refused: suite 21.3.509: the Chart.yaml of the archive names another chart or version$')
+          - >-
+            test_pull.results[5].stdout is search('^refused: .*a chart and a version are names of safe characters$')
+          - lookup('ansible.builtin.file', test_out ~ '/pull-decoy/suite-21.3.509.tgz') == 'stale'
+          - test_pull_left.matched == 0
+        fail_msg: "{{ test_pull.results | map(attribute='stdout') | list }} {{ test_pull_left.files | map(attribute='path') | list }}"
         quiet: true
 
     # The health checks of pass 2: exactly one of Suite and one of SuitePlatform (lasuite.startx.fr), each a group, a kind and a non-empty check.

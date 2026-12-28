@@ -17,13 +17,16 @@ The health checks of the Suite and the SuitePlatform are read from examples/argo
 <work dir>/suite-health.json, for pass 2 of the role (no other download).
 Prints a JSON list of {chart, version} on success; an error on stderr and exit 1 otherwise.
 """
+import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 import yaml
 
@@ -80,16 +83,58 @@ def make_keyring(key_file, fingerprint, work):
     return keyring
 
 
+# A chart name or a version is one path element of safe characters: it names a file in the work directory.
+SAFE_ELEMENT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+-]*\Z')
+HASH_LINE = re.compile(r'^Chart Hash Verified: sha256:([0-9a-f]{64})$', re.MULTILINE)
+
+
 def pull_verified(chart, version, repo, keyring, fingerprint, work):
-    out = run('helm', 'pull', chart, '--repo', repo, '--version', version, '--verify', '--keyring', keyring,
-              '--destination', work)
-    said = out.stdout + out.stderr
-    if f'Using Key With Fingerprint: {fingerprint}' not in said or 'Chart Hash Verified' not in said:
-        raise Refused(f'{chart} {version}: helm did not report a verification by {fingerprint}')
-    archive = os.path.join(work, f'{chart}-{version}.tgz')
-    if not os.path.exists(archive) or not os.path.exists(archive + '.prov'):
-        raise Refused(f'{chart} {version}: no archive with its .prov in {work}')
-    return archive
+    """Pull one chart with --verify into a new directory of its own, and return its archive in work.
+
+    helm saves the archive under the basename of the URL that the (unsigned) index gives, and keeps a file whose verification failed, so a file
+    already in work proves nothing (lsn-main's review of bfbd2b7, M1): the pull goes to a new directory, which must then hold exactly
+    <chart>-<version>.tgz and its .prov, the sha256 of that archive must be the hash that helm verified, and its Chart.yaml must name that chart and
+    version. Only then do the two files move to work. The new directory, and only it, is removed at the end.
+    """
+    if not SAFE_ELEMENT.match(chart) or not SAFE_ELEMENT.match(version):
+        raise Refused(f'{chart[:60]!r} {version[:60]!r}: a chart and a version are names of safe characters')
+    name = f'{chart}-{version}.tgz'
+    fresh = tempfile.mkdtemp(prefix='pull-', dir=work)
+    try:
+        out = run('helm', 'pull', chart, '--repo', repo, '--version', version, '--verify', '--keyring', keyring,
+                  '--destination', fresh)
+        said = out.stdout + out.stderr
+        hashes = set(HASH_LINE.findall(said))
+        if f'Using Key With Fingerprint: {fingerprint}' not in said or len(hashes) != 1:
+            raise Refused(f'{chart} {version}: helm did not report a verification by {fingerprint} with one archive hash')
+        saved = sorted(os.listdir(fresh))
+        if saved != [name, name + '.prov']:
+            raise Refused(f'{chart} {version}: helm saved {[entry[:60] for entry in saved[:4]]}, not {name} and its .prov')
+        pulled = os.path.join(fresh, name)
+        if not all(stat.S_ISREG(os.lstat(path).st_mode) for path in (pulled, pulled + '.prov')):
+            raise Refused(f'{chart} {version}: what helm saved is not two regular files')
+        with open(pulled, 'rb') as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        if digest not in hashes:
+            raise Refused(f'{chart} {version}: the archive saved is not the one whose hash helm verified')
+        # The chart that the archive holds is the one asked for (lsn-security, on bfbd2b7): read before the archive moves, so that nothing that
+        # fails here reaches work.
+        try:
+            with tarfile.open(pulled) as unpacked:
+                member = unpacked.getmember(f'{chart}/Chart.yaml')
+                if not member.isfile() or member.size > 65536:
+                    raise Refused(f'{chart} {version}: {chart}/Chart.yaml of the archive is not a small regular file')
+                meta = yaml.load(unpacked.extractfile(member), Loader=StrictLoader)
+        except (KeyError, tarfile.TarError, yaml.YAMLError) as error:
+            raise Refused(f'{chart} {version}: no readable {chart}/Chart.yaml in the archive ({type(error).__name__})') from error
+        if not isinstance(meta, dict) or meta.get('name') != chart or meta.get('version') != version:
+            raise Refused(f'{chart} {version}: the Chart.yaml of the archive names another chart or version')
+        archive = os.path.join(work, name)
+        os.replace(pulled + '.prov', archive + '.prov')
+        os.replace(pulled, archive)
+        return archive
+    finally:
+        shutil.rmtree(fresh, ignore_errors=True)
 
 
 def flatten(docs, depth=0):
@@ -126,9 +171,10 @@ HEALTH_KINDS = ('Suite', 'SuitePlatform')
 PROJECT_FORBIDDEN = ('sourceNamespaces', 'destinationServiceAccounts')
 
 # The one project role that the pinned chart renders in the AppProject `lasuite` (read in cluster-argocd 21.3.477, on 2026-12-16): all privileges on the
-# applications of the project to the group system:cluster-admins, and to no other group. Chart suite 21.3.509 renders the same role, byte for byte. Any other role, or a change of this one, is refused, so that a
-# new chart version that adds or widens a role is read before it is accepted (lsn-security, round 5 S2). The role of 21.3.474 also gave it to a group named
-# admin, which an identity provider may populate: it is refused on purpose (round 6, MF15).
+# applications of the project to the group system:cluster-admins, and to no other group. Chart suite 21.3.509 renders the same role, byte for byte. Any
+# other role, or a change of this one, is refused, so that a new chart version that adds or widens a role is read before it is accepted (lsn-security,
+# round 5 S2). The role of 21.3.474 also gave it to a group named admin, which an identity provider may populate: it is refused on purpose (round 6,
+# MF15).
 PROJECT_ROLES_ALLOWED = [{
     'description': 'All privileges to the group system:cluster-admins in the project',
     'groups': ['system:cluster-admins'],
