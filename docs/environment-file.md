@@ -152,9 +152,9 @@ the two passes and `suite` 21.3.509 for the root (the La Suite root moved from `
 | `socle_gitops.chart_repo_url` | no | The release index of the helm-repository. Default `https://sx-helm-repository-prod.s3.eu-west-3.amazonaws.com/21`, the repository of the line 21, which never loses a version: `stable` keeps only the two latest versions of each chart (since 2026-12-17), so a pin there stops working when `stable` rotates. |
 | `socle_gitops.operator_channel`, `operator_version` | no | The OpenShift GitOps operator, pinned. Defaults `gitops-1.22` and `v1.22.6` (starting CSV `openshift-gitops-operator.v1.22.6`, approval Automatic). It runs in the namespace `openshift-gitops-operator`, which the role creates. |
 | `socle_gitops.operator_infra_nodes` | no | Default `false`. `true` only on a cluster with infra nodes: on a single node or a compact cluster the operator would stay `Pending`. |
-| `socle_gitops.argocd_values` | no | More values for `cluster-argocd`, merged last into both passes. |
+| `socle_gitops.argocd_values` | no | More values for `cluster-argocd`, merged last into both passes. They can still change the health checks of pass 2 (for example through `argocd.spec`, which the chart puts into the `ArgoCD` resource): the role adds the checks of the `Suite` and the `SuitePlatform` from the verified `suite` archive, but does not stop these values from overriding them (v0.12 list). |
 | `socle_gitops.root_chart` | no | The chart of the root `Application`: `suite`, the only value accepted (the root of `cluster-argocd` is refused, by the role and by `verify_charts.py`). |
-| `socle_gitops.root_chart_version` | no | The version of chart `suite`. Default `21.3.509`. The versions of the operator and of the Suite that its root installs are read from the chart before a run. Its AppProject `lasuite` has one role, for the group `system:cluster-admins` only (the role refuses any other role), and exact destinations: six fixed namespaces and the platform and Suite namespaces. The role reads the release index `/21`, which `make stable-keep` of the helm-repository does not prune, so a root installed by this role needs no `argocd_pins` entry in the helm-repository: that entry is for a parent that reads the `stable` index. |
+| `socle_gitops.root_chart_version` | no | The version of chart `suite`. Default `21.3.509`. The versions of the operator and of the Suite that its root installs are read from the chart before a run. Its AppProject `lasuite` has one role, for the group `system:cluster-admins` only (the role refuses any other role), and exact destinations: six fixed namespaces and the platform and Suite namespaces. The root itself comes from the release index `/21`. Its 15 children read the `stable` index, five of them at the version of chart `suite`: a root on `suite` X needs X, and the child versions that X renders, kept in `stable`, whatever index the parent reads. Otherwise it fails closed: a new `apply` is refused at the pull of a child, and live children get a `ComparisonError`, with no prune. The owner keeps them: a pin in `argocd_pins` of the helm-repository (the file of helm-hachley, through lsn-main), or the default of this role moves before `stable` rotates. |
 | `socle_gitops.root_value_files` | no | Default `[values-aoa-lasuite.yaml]`. |
 | `socle_gitops.argocd_values_file` | no | The values file of both passes, shipped in the pinned chart. Default `values-gitops.yaml` (`values-lasuite-gitops.yaml` before 21.3.513). It no longer holds the health checks of the `Suite` and the `SuitePlatform`: pass 2 adds them from `examples/argocd-health.yaml` of the verified `suite` archive, and stops if they are not there once each. |
 | `socle_gitops.platform_namespace`, `suite_namespace` | no | The namespaces of the `SuitePlatform` stack and of the `Suite`. Defaults `lasuite-dev` and `lasuite-dev-allinone`. They must differ, start with `lasuite-` (the pattern of the AppProject of the suite; a name such as `team-x` fails the render of the chart), and neither may be the Argo CD namespace. |
@@ -191,10 +191,17 @@ owner's go, following the section "La Suite root" of the README of chart `suite`
    more). If the parent is itself managed (an app of apps, an ApplicationSet, a Git source), do every step in that managing source with its automated
    sync and selfHeal off, and never create a second parent.
 2. `argocd app set <parent> --sync-policy none`, then `argocd app get <parent>`: automated is gone.
-3. Write the patch to a file (not on the command line): chart `suite`, `targetRevision` the pinned published version (`21.3.509`), `valueFiles`
-   `[values-aoa-lasuite.yaml]`, the ten variables under `root.vars`, and no `application` key (the tombstone refuses it). Run it with
-   `kubectl -n <Argo CD namespace> patch application <parent> --type merge --patch-file <file> --dry-run=server -o yaml`, compare `spec.source` with what
-   you meant, then run it without `--dry-run`.
+3. Write a JSON patch to a file (not on the command line), not a merge patch: a merge patch keeps every key that it does not name, so the old
+   `valuesObject.application` (or `values`, `parameters`) would stay next to `root.vars`. The file holds, in this order:
+   - `test` operations on `/spec/source/chart` and `/spec/source/targetRevision`, with the values read at step 1: the write fails if the parent
+     changed since (a managing source, another edit);
+   - `replace` operations on `/spec/source/chart` (`suite`), `/spec/source/targetRevision` (the pinned published version, `21.3.509`) and the
+     whole `/spec/source/helm`, set to exactly `{"valueFiles": ["values-aoa-lasuite.yaml"], "valuesObject": {"root": {"vars": {...}}}}` with the
+     ten variables. Nothing of the old `helm` block stays.
+
+   Run it with `kubectl -n <Argo CD namespace> patch application <parent> --type json --patch-file <file> --dry-run=server -o yaml`. In the output,
+   `spec.source.chart` is `suite`, `spec.source.targetRevision` the pinned version, and `spec.source.helm` holds `valueFiles` and
+   `valuesObject.root.vars` and nothing else. Anything else: stop. Then run the same command without `--dry-run`.
 4. `argocd app diff <parent>`: only the differences that the README lists may appear (the parent's chart; the five children that ran
    `cluster-lasuite` now run `suite`; `helm.values` becomes `helm.valuesObject`; `root.enabled: false` and the revision of the five; the version of the
    RHBK operator; from 21.3.501 also the exact destinations of the AppProject). Anything else: stop, do not sync.
@@ -203,8 +210,8 @@ owner's go, following the section "La Suite root" of the README of chart `suite`
    and the RHBK CSV `Succeeded`.
 6. Turn automated sync back on, with the prune and selfHeal of step 1, and read it back with `argocd app get <parent>`.
 
-Never delete and recreate the parent: the resources finalizer deletes what its children deploy. A parent that reads the `stable` index needs its
-`suite` version in `argocd_pins` of the helm-repository before its next `make stable-keep`; a parent on the index `/21` (the default of this role) does not.
+Never delete and recreate the parent: the resources finalizer deletes what its children deploy. Whatever index the parent reads, its
+15 children read `stable`: the `suite` version and the child versions it renders must stay there (`argocd_pins` of the helm-repository, or a newer default), or the children fail closed.
 
 The root `Application` prunes. For that to be safe, Argo CD tracks by annotation (the app charts already use the
 label `app.kubernetes.io/instance`), and no `Application` takes the name of an app (`docs`, `drive`, `messages`,

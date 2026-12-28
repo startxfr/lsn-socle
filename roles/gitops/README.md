@@ -15,7 +15,8 @@ lsn-socle bootstraps Argo CD and one root Application; Argo CD installs the oper
   `root.vars` (domain, platformNamespace, suiteNamespace, platformName, s3SecretName, s3Endpoint, argocdNamespace, cnpgSource, s3Region,
   bucketPrefix), all required and not empty. Its own AppProject `lsn-socle-root` scopes it alone: the chart defines `lasuite` for
   the other Applications, with exact destinations and one role for `system:cluster-admins`. Default `suite` version `21.3.509`, read from the
-  index `/21` (no `argocd_pins` entry needed); `cluster-argocd` `21.3.513` for the two passes (the operator and the Suite release that the root
+  index `/21`; its children read `stable`, so that version and the child versions it renders must stay there (`argocd_pins` of the
+  helm-repository, or a newer default; docs/environment-file.md); `cluster-argocd` `21.3.513` for the two passes (the operator and the Suite release that the root
   installs are read from the chart before a run); `apply` refuses to run without pinned chart versions, and never moves a root of another chart
   (docs/environment-file.md, "Moving a root to chart suite"). `make test-gitops-chart` pulls that chart and renders both passes
   and the root as the role does: pass 2 changes nothing of pass 1 but adds the `ArgoCD`, and the root

@@ -80,8 +80,9 @@ gitops_argocd_values: "{{ socle_gitops.argocd_values | default({}) }}"
 # The root Application: chart suite with its "app of apps" values, values-aoa-lasuite.yaml (root.enabled true). Its own AppProject scopes
 # the root only: the chart defines the AppProject lasuite of the other Applications. Suite 21.3.509 (2026-12-28) is the first release of
 # chart suite, which continues cluster-lasuite; the AppProject lasuite and the 15 Applications keep the names of the root of cluster-argocd.
-# The role reads the release index /21 (gitops_chart_repo_url), which make stable-keep of the helm-repository does not prune: a root
-# installed by this role needs no argocd_pins entry in the helm-repository (that entry is for a parent that reads the stable index).
+# The role reads the root from the release index /21 (gitops_chart_repo_url), but its 15 children read stable, five of them at the version of
+# chart suite: that version and the child versions it renders must stay in stable (argocd_pins of the helm-repository, or a newer default
+# here), or the children fail closed (docs/environment-file.md).
 gitops_project: lsn-socle-root
 gitops_root_name: lsn-socle-root
 # The only root chart that verify_charts.py accepts: cluster-argocd from 21.3.513 renders a tombstone, and its earlier root is refused.

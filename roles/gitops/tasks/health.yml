@@ -3,6 +3,7 @@
 # them in examples/argocd-health.yaml. verify_charts.py read them from the verified suite archive into verified/suite-health.json (no other download), and
 # they are added here to the list of pass 2: the list of values-gitops.yaml, or the one of socle_gitops.argocd_values when it sets one, without any check of
 # the group lasuite.startx.fr, then the two of chart suite. Helm replaces a list given twice, so the whole list is written in pass 2.
+# socle_gitops.argocd_values can still override them (for example through argocd.spec, which the chart puts into the ArgoCD resource): v0.12 list.
 - name: Read the values file of the two passes and the health checks of chart suite
   ansible.builtin.set_fact:
     gitops_health_file_values: "{{ lookup('ansible.builtin.file', gitops_values_file_stat.stat.path) | from_yaml }}"

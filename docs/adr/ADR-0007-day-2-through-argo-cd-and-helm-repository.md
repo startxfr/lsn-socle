@@ -81,8 +81,9 @@ Chosen option 2.
   (`values-aoa-lasuite.yaml`, the ten variables under `root.vars`, all required). The health checks of the `Suite` and the `SuitePlatform` come from the
   verified `suite` archive into pass 2, and the final wait reads those objects itself. The AppProject `lasuite` of `suite` has exact destinations, so the
   residual of the pattern `lasuite-*` below is closed: the role refuses that pattern now. A root of `cluster-argocd` on a cluster is never moved by the
-  role: the owner moves it by hand (`docs/environment-file.md`, "Moving a root to chart suite"). The role reads the index `/21`, so it needs no
-  `argocd_pins` entry in the helm-repository.
+  role: the owner moves it by hand (`docs/environment-file.md`, "Moving a root to chart suite"). The root comes from the index `/21`, but its
+  children read `stable`: the `suite` version and the child versions it renders must stay there (`argocd_pins` of the helm-repository,
+  or a newer default), or the children fail closed.
 - **Versions before 2026-12-28** (helm-repository, signed): `cluster-argocd` 21.3.502, the default of the role from 2026-12-18 (21.3.477, the default of 2026-12-16, was dropped from
   the `stable` index on 2026-12-17): each Application of its La Suite root is frozen whole by the chart (only `application.vars` and the order are free) and
   `s3Endpoint` is a required variable (derived by the role from the object storage that it provisions, or `socle_gitops.s3_endpoint` for another store; the two may
