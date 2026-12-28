@@ -380,9 +380,11 @@
       ansible.builtin.assert:
         that:
           - test_cov.results | map(attribute='rc') | list == test_cov_cases | map(attribute='rc') | list
-          - (test_cov.results[0].stdout | from_json).per_child == {'child': 1}
+          - >-
+            (test_cov.results[0].stdout | from_json).per_child == {'child': 1}
           - (test_cov.results[0].stdout | from_json).uncovered == []
-          - (test_cov.results[1].stdout | from_json).per_child == {'child': 1}
+          - >-
+            (test_cov.results[1].stdout | from_json).per_child == {'child': 1}
           - >-
             test_cov.results[2:] | map(attribute='stdout') | map('from_json') | map(attribute='error') | list
             == test_cov_cases[2:] | map(attribute='msg') | list
