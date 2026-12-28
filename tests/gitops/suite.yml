@@ -23,6 +23,18 @@
     socle_gitops: "{{ test_socle_gitops }}"
     test_verify: "{{ playbook_dir }}/../../roles/gitops/files/verify_charts.py"
     test_pull_cases: [good, decoy, extra, badhash, otherversion, traversal, retry1, retry2, down]
+    test_cov_cases:
+      - {name: object, rc: 0}
+      - {name: string, rc: 0}
+      - {name: nohelm, rc: 2, msg: the child child renders no object}
+      - {name: emptyobject, rc: 2, msg: the child child renders no object}
+      - {name: both, rc: 2, msg: both values and valuesObject in the child child}
+      - {name: notmap, rc: 2, msg: valuesObject of the child child is not a mapping}
+      - {name: valuesint, rc: 2, msg: values of the child child is not a string}
+      - {name: otherkey, rc: 2, msg: "helm of the child child carries other keys: ['valueFiles']"}
+      - {name: helmnotmap, rc: 2, msg: helm of the child child is not a mapping}
+      - {name: sources, rc: 2, msg: the child child must have one spec.source and no spec.sources}
+      - {name: twice, rc: 2, msg: two child Applications named child}
     test_precondition: 'refused: the root Application must have one source, no helm parameters, and a valuesObject of root.vars only (strings)'
     test_verify_cases:
       - {name: tombstone, msg: 'refused: the root chart must be suite: the La Suite root left cluster-argocd, whose values-aoa-lasuite.yaml is a tombstone'}
@@ -275,6 +287,107 @@
                   test_out ~ '/count-retry2', test_out ~ '/count-down') == ['1', '1', '2', '3', '3']
           - test_pull_left.matched == 0
         fail_msg: "{{ test_pull.results | map(attribute='stdout') | list }} {{ test_pull_left.files | map(attribute='path') | list }}"
+        quiet: true
+
+    # The coverage test of chart.yml (tests/gitops/coverage.py, ADR-0009) renders each child Application with the values that Argo CD gives
+    # helm: helm.valuesObject (chart suite) or helm.values (a string). Every other shape of the child source, and a child that renders nothing,
+    # stops it (exit 2) before any pull. A stub helm, first on PATH, prints the values file it is given as the render, and fails on a pull.
+    - name: Root renders of the coverage cases, their work directories and a stub helm
+      vars:
+        test_cm: {apiVersion: v1, kind: ConfigMap, metadata: {name: from-the-values, namespace: lasuite-dev}}
+        test_app:
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
+          metadata: {name: child}
+          spec:
+            source: {chart: child, targetRevision: 1.0.0, repoURL: "https://charts.example.invalid"}
+            destination: {namespace: lasuite-dev}
+        test_src: "{{ test_app.spec.source }}"
+        test_cov_apps:
+          object: ["{{ test_app | combine({'spec': {'source': {'helm': {'valuesObject': test_cm}}}}, recursive=true) }}"]
+          string: ["{{ test_app | combine({'spec': {'source': {'helm': {'values': test_cm | to_json}}}}, recursive=true) }}"]
+          nohelm: ["{{ test_app }}"]
+          emptyobject: ["{{ test_app | combine({'spec': {'source': {'helm': {'valuesObject': {}}}}}, recursive=true) }}"]
+          both: ["{{ test_app | combine({'spec': {'source': {'helm': {'values': '', 'valuesObject': test_cm}}}}, recursive=true) }}"]
+          notmap: ["{{ test_app | combine({'spec': {'source': {'helm': {'valuesObject': [test_cm]}}}}, recursive=true) }}"]
+          valuesint: ["{{ test_app | combine({'spec': {'source': {'helm': {'values': 3}}}}, recursive=true) }}"]
+          otherkey: ["{{ test_app | combine({'spec': {'source': {'helm': {'valuesObject': test_cm, 'valueFiles': ['values.yaml']}}}}, recursive=true) }}"]
+          helmnotmap: ["{{ test_app | combine({'spec': {'source': {'helm': 'values'}}}, recursive=true) }}"]
+          sources: ["{{ test_app | combine({'spec': {'sources': [test_src | combine({'helm': {'valuesObject': test_cm}})]}}, recursive=true) }}"]
+          twice:
+            - "{{ test_app | combine({'spec': {'source': {'helm': {'valuesObject': test_cm}}}}, recursive=true) }}"
+            - "{{ test_app | combine({'spec': {'source': {'helm': {'valuesObject': test_cm}}}}, recursive=true) }}"
+      block:
+        - name: Directories of the coverage cases
+          ansible.builtin.file:
+            path: "{{ test_out }}/{{ item }}"
+            state: directory
+            mode: "0700"
+          loop: "{{ ['stub-cov'] + test_cov_cases | map(attribute='name') | map('regex_replace', '^', 'cov-') | list }}"
+
+        - name: An archive already there (no pull) and the rights of each case
+          ansible.builtin.copy:
+            dest: "{{ test_out }}/cov-{{ item.0.name }}/{{ item.1.key }}"
+            content: "{{ item.1.value }}"
+            mode: "0600"
+          loop: >-
+            {{ test_cov_cases | product([{'key': 'child-1.0.0.tgz', 'value': ''},
+               {'key': 'rights.json', 'value': {'argocd_namespace': 'openshift-gitops', 'cluster': [], 'namespaced': []} | to_json}]) | list }}
+          loop_control:
+            label: "{{ item.0.name }}/{{ item.1.key }}"
+
+        - name: The root render of each case
+          ansible.builtin.copy:
+            dest: "{{ test_out }}/cov-{{ item.name }}/root.yaml"
+            content: "{{ test_cov_apps[item.name] | map('to_json') | join('\n---\n') }}\n"
+            mode: "0600"
+          loop: "{{ test_cov_cases }}"
+          loop_control:
+            label: "{{ item.name }}"
+
+        - name: A stub helm that prints the values file as the render and fails on anything else
+          ansible.builtin.copy:
+            dest: "{{ test_out }}/stub-cov/helm"
+            mode: "0700"
+            content: |
+              #!/bin/sh
+              # stub of helm template for tests/gitops/coverage.py (tests/gitops/suite.yml): prints the values file it is given; a pull fails
+              [ "$1" = template ] || { echo "stub helm: unexpected $1" >&2; exit 3; }
+              while [ $# -gt 0 ]; do
+                if [ "$1" = -f ]; then cat "$2"; exit 0; fi
+                shift
+              done
+              exit 4
+
+    - name: Run the coverage test on each case
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -E
+          - -B
+          - "{{ playbook_dir }}/coverage.py"
+          - "{{ test_out }}/cov-{{ item }}/root.yaml"
+          - "{{ test_out }}/cov-{{ item }}"
+          - "{{ test_out }}/cov-{{ item }}/rights.json"
+      environment:
+        PATH: "{{ test_out }}/stub-cov:{{ lookup('ansible.builtin.env', 'PATH') }}"
+      loop: "{{ test_cov_cases | map(attribute='name') | list }}"
+      register: test_cov
+      changed_when: false
+      failed_when: false
+
+    - name: Only the values of valuesObject or values render; every other source and a child that renders nothing stop the test
+      ansible.builtin.assert:
+        that:
+          - test_cov.results | map(attribute='rc') | list == test_cov_cases | map(attribute='rc') | list
+          - (test_cov.results[0].stdout | from_json).per_child == {'child': 1}
+          - (test_cov.results[0].stdout | from_json).uncovered == []
+          - (test_cov.results[1].stdout | from_json).per_child == {'child': 1}
+          - >-
+            test_cov.results[2:] | map(attribute='stdout') | map('from_json') | map(attribute='error') | list
+            == test_cov_cases[2:] | map(attribute='msg') | list
+          - test_cov.results | map(attribute='stderr') | select | list == []
+        fail_msg: "{{ test_cov.results | map(attribute='stdout') | list }} {{ test_cov.results | map(attribute='stderr') | list }}"
         quiet: true
 
     # The health checks of pass 2: exactly one of Suite and one of SuitePlatform (lasuite.startx.fr), each a group, a kind and a non-empty check.

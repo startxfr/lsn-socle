@@ -17,6 +17,7 @@ G = 'roles/gitops/tasks/'
 N = 'scripts/normalise-run.py'
 M = 'scripts/make-run.sh'
 V = 'roles/gitops/files/verify_charts.py'
+C = 'tests/gitops/coverage.py'
 MK = 'Makefile'
 P = 'scripts/no-other-cluster.sh'
 NS = 'scripts/navigator.sh'
@@ -358,6 +359,22 @@ MUTANTS = [
     ('MSU47 the health file may be another object',
      V, "    if (not isinstance(doc, dict) or doc.get('kind') != 'ArgoCD' or not str(doc.get('apiVersion', '')).startswith('argoproj.io/')\n",
      "    if (not isinstance(doc, dict)\n", 1, 'gsuite'),
+    ('MSU48 the coverage test does not read valuesObject (the state of 5775e67)',
+     C, "yaml.safe_dump(source_helm['valuesObject']) if 'valuesObject' in source_helm else source_helm.get('values', '')",
+     "source_helm.get('values', '')", 1, 'gsuite'),
+    ('MSU49 the coverage test takes other helm keys', C, "    if not set(source_helm) <= {'values', 'valuesObject'}:\n", "    if False:\n", 1,
+     'gsuite'),
+    ('MSU50 the coverage test takes values and valuesObject together',
+     C, "    if 'values' in source_helm and 'valuesObject' in source_helm:\n", "    if False:\n", 1, 'gsuite'),
+    ('MSU51 the coverage test takes a valuesObject that is not a mapping',
+     C, "    if 'valuesObject' in source_helm and not isinstance(source_helm['valuesObject'], dict):\n", "    if False:\n", 1, 'gsuite'),
+    ('MSU52 the coverage test takes values that are not a string',
+     C, "    if 'values' in source_helm and not isinstance(source_helm['values'], str):\n", "    if False:\n", 1, 'gsuite'),
+    ('MSU53 the coverage test takes spec.sources',
+     C, "    if 'sources' in spec or not isinstance(spec.get('source'), dict):\n", "    if not isinstance(spec.get('source'), dict):\n", 1, 'gsuite'),
+    ('MSU54 the coverage test takes a child that renders nothing', C, "        if per_child[name] == 0:\n", "        if False:\n", 1, 'gsuite'),
+    ('MSU55 the coverage test takes two children of one name', C, "        if name in per_child:\n", "        if False:\n", 1, 'gsuite'),
+    ('MSU56 the coverage test takes a helm that is not a mapping', C, "    if not isinstance(source_helm, dict):\n", "    if False:\n", 1, 'gsuite'),
     ('MSU26 the two files are only required to exist',
      V, "        if saved != [name, name + '.prov']:\n", "        if name not in saved or name + '.prov' not in saved:\n", 1, 'gsuite'),
     ('MSU25 the Chart.yaml of the archive is not compared',
