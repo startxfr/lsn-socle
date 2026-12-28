@@ -212,7 +212,8 @@ mode `0600`, outside any Git tree, and deleted at the end.
      source, another edit). Argo CD writes the status of the parent often, and each write moves `metadata.resourceVersion`: read it
      (`kubectl -n <Argo CD namespace> get application <parent> -o jsonpath='{.metadata.resourceVersion}'`) right before the dry run and the write
      below, not at step 2. A failed `test` means read again: go back to step 2 (no operation in flight, automated still off), then read the
-     resourceVersion again and write the file again. Never drop the `test` to make the write pass;
+     resourceVersion again and write the file again. A `test` that fails again on a fresh resourceVersion means the parent changed (its chart, its
+     revision or its sync policy): stop, and start again from step 1. Never drop the `test` to make the write pass;
    - one `replace` of the whole `/spec/source`, set to exactly `{"repoURL": <as read at step 1>, "chart": "suite", "targetRevision": "21.3.509",
      "helm": {"valueFiles": ["values-aoa-lasuite.yaml"], "valuesObject": {"root": {"vars": {...}}}}}` with the ten variables. Nothing of the old
      source stays.
