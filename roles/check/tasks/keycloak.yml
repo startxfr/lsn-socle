@@ -15,7 +15,7 @@
            'name': c.metadata.name,
            'phase': c.status.phase | default(''),
            'digests': c.spec.relatedImages | default([]) | map(attribute='image', default='')
-                      | map('regex_search', '@sha256:[0-9a-f]{64}$') | select | map('regex_replace', '^@', '') | list}) -%}
+                      | map('regex_search', '@sha256:[0-9a-f]{64}\Z') | select | map('regex_replace', '^@', '') | list}) -%}
       {%- endfor -%}
       {%- for p in check_kc_pod_items if (p.status.phase | default('')) not in ['Succeeded', 'Failed'] -%}
       {%- set st = (p.status.containerStatuses | default([], true)) + (p.status.initContainerStatuses | default([], true)) -%}
@@ -23,7 +23,7 @@
            'namespace': p.metadata.namespace | default(''),
            'name': p.metadata.name | default(''),
            'containers': (p.spec.containers | default([], true) | length) + (p.spec.initContainers | default([], true) | length),
-           'digests': st | map(attribute='imageID', default='') | map('regex_search', '@sha256:[0-9a-f]{64}$')
+           'digests': st | map(attribute='imageID', default='') | map('regex_search', '@sha256:[0-9a-f]{64}\Z')
                       | map('default', '', true) | map('regex_replace', '^@', '') | list}) -%}
       {%- endfor -%}
       {{ {'error': '' if check_kc_csv_api | bool else 'the CSV API is not served (no OLM)', 'csvs': ns.csvs, 'pods': ns.pods} }}

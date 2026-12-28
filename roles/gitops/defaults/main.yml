@@ -13,7 +13,7 @@ gitops_argocd_chart: cluster-argocd
 # The version of the two passes (the GitOps operator and the Argo CD instance), which ships values-gitops.yaml: 21.3.513 (2026-12-28). From that
 # version the La Suite root is no longer in this chart (its values-aoa-lasuite.yaml is a tombstone that fails the render): it is in chart suite
 # below. 21.3.513 also gives the role admin of the AppProjects of its own values files to system:cluster-admins only: the role renders none
-# of them (pass 1 and pass 2 set project.enabled false). 21.3.502 was the default until 2026-12-28 (root in this chart); 21.3.510 and 21.3.511
+# of them (values-gitops.yaml sets argocd_project.enabled false). 21.3.502 was the default until 2026-12-28 (root in this chart); 21.3.510 and 21.3.511
 # were never published.
 gitops_argocd_chart_version: "{{ socle_gitops.argocd_chart_version | default('21.3.513') }}"
 gitops_argocd_release: lsn-socle-argocd
@@ -91,7 +91,7 @@ gitops_root_chart: "{{ socle_gitops.root_chart | default(gitops_root_chart_wante
 gitops_root_chart_version: "{{ socle_gitops.root_chart_version | default('21.3.509') }}" # required by apply
 gitops_root_value_files: "{{ socle_gitops.root_value_files | default(['values-aoa-lasuite.yaml']) }}"
 # The ten variables of the root, root.vars of chart suite: all are required and none has a default in the chart, so the role refuses an
-# empty one before the render (inputs_check.yml) instead of letting the render fail.
+# empty one before the render (tasks/main.yml, "Require the ten variables of the root") instead of letting the render fail.
 gitops_platform_name: "{{ socle_gitops.suiteplatform.name | default('') }}"
 gitops_platform_namespace: "{{ socle_gitops.platform_namespace | default('lasuite-dev') }}"
 gitops_suite_namespace: "{{ socle_gitops.suite_namespace | default('lasuite-dev-allinone') }}"
