@@ -125,13 +125,13 @@ gitops_ns_targets: >-
 gitops_cnpg_source: >-
   {{ socle_gitops.cnpg_source | default('community-operators'
      if (socle_openshift.distribution | default('ocp')) == 'okd' else 'certified-operators') }}
-# Optional: the object storage of the Suite (buckets <prefix>-docs, -drive, -messages), from the
-# suite_s3 settings of the aws_ipi target, else from socle_gitops. Empty values are not passed.
+# The object storage of the Suite (buckets <prefix>-docs, -drive, -messages), from the suite_s3 settings of the aws_ipi target, else from
+# socle_gitops. Required: chart suite takes s3Region, s3Endpoint and bucketPrefix in root.vars, and an empty one is refused by name.
 gitops_s3_region: "{{ socle_gitops.s3_region | default(socle_aws.region | default('')) }}"
-# s3Endpoint is REQUIRED by cluster-argocd 21.3.502 (E1c: no default, a placeholder would be rendered). One source of truth: by default it is
-# derived from the object storage that this repository provisions (the buckets of socle_suite_s3 in the region of socle_aws, the regional AWS endpoint);
-# socle_gitops.s3_endpoint is for a store that it does not provision (on premises) and must then pass the same rule; when the buckets are provisioned
-# and the two differ, the run stops (lsn-main guidance of 2026-12-17, to be reviewed by lsn-security).
+# s3Endpoint is REQUIRED by chart suite 21.3.509, as by cluster-argocd 21.3.502 before it (E1c: no default, a placeholder would be rendered). One source
+# of truth: by default it is derived from the object storage that this repository provisions (the buckets of socle_suite_s3 in the region of socle_aws,
+# the regional AWS endpoint); socle_gitops.s3_endpoint is for a store that it does not provision (on premises) and must then pass the same rule; when
+# the buckets are provisioned and the two differ, the run stops (lsn-main guidance of 2026-12-17, to be reviewed by lsn-security).
 gitops_s3_provisioned: "{{ (socle_suite_s3.sets | default({})) | length > 0 and gitops_s3_region | length > 0 }}"
 gitops_s3_endpoint_derived: "{{ ('https://s3.' ~ gitops_s3_region ~ '.amazonaws.com') if gitops_s3_provisioned | bool else '' }}"
 gitops_s3_endpoint_given: "{{ socle_gitops.s3_endpoint | default('') }}"
