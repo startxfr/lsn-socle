@@ -6,6 +6,11 @@ it is written by hand until git-cliff is configured, with the first release.
 
 ## Unreleased
 
+- Round 13, B5: **`scripts/no-other-cluster.sh` runs `env` from `/usr/bin` or `/bin`, never from `PATH`.** `env` runs the check and its exit status
+  is the verdict: an `env` planted in a directory of `PATH` that passes the rules printed a PASS of its own and exited 0. A precheck case plants one
+  first on `PATH` and asserts it never runs (the stub `aws` of the tests reads its environment with `/usr/bin/env` for the same reason); two static
+  pins and two mutants (MLE1, MLE2; MLE2 keeps the pinned lines and is caught by the planted `env` only).
+
 - Round 13, C4 (lsn-security's ruling on MP20): `scripts/no-other-cluster.sh` is tested with `aws` answers of a wrong shape, each with a canary value
   that must not come out. Tags that are a string, or a list of strings, are refused (rc 2); an instance with no `Tags` key has no tags, as `tags_of`
   says, and passes. A state code of a load balancer that is not a string is the one shape that reaches the last guard: rc 2, its own message, no

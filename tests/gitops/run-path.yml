@@ -1050,6 +1050,13 @@
       path_prefix: "{{ test_out }}/pre/a=b:"
       rc: 2
       says: "holds a ="
+    - name: "an env planted first on PATH, in a directory that passes the rules, is never run: env comes from /usr/bin or /bin (round 13, B5)"
+      env_plant: true
+      path_prefix: "{{ test_out }}/pre/envbin:"
+      rc: 0
+      called: true
+      says: "PASS [(]region eu-north-1, profile lab, kept: cluster labsno[)]"
+      says_not: ["forged"]
     - name: "a name to keep of 20 characters is refused (round 10, A-F2)"
       rc: 2
       args: ["--keep-cluster", "abcdefghijklmnopqrst"]
@@ -1145,6 +1152,9 @@
         test_pre_script is search('(?m)^set -- "[$]ENV_CMD" -i "HOME=[$]HOME" "PATH=[$]CLEAN_PATH" LC_ALL=C AWS_EC2_METADATA_DISABLED=true'
         ~ ' BOTO_CONFIG=/dev/null$')
       - test_pre_script is search('(?m)^exec "[$]@" "[$]PY" -I -c ')
+      # env, whose exit status is the verdict, comes from /usr/bin or /bin only (round 13, B5)
+      - test_pre_script is search('(?m)^if \[ -f /usr/bin/env \] && \[ -x /usr/bin/env \]; then ENV_CMD=/usr/bin/env$')
+      - test_pre_script is not search('command -v env')
       # the calls the dry run lists are the calls made (round 10, C4)
       - test_pre_decl[0].split("'")[1].split('|') | sort == test_pre_called | map('join', ' ') | sort
       # no verb that changes anything; the file name scripts/run-rules.sh, which the script sources for its PATH (round 12, S12), is not a verb, and

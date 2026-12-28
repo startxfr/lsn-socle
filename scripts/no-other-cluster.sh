@@ -113,8 +113,12 @@ PATH=/usr/bin:/bin
 program_rules "the aws command" "$AWS"
 program_rules python3 "$PY"
 PATH=$CLEAN_PATH
-ENV_CMD=$(command -v env) || fail "the env command is not found"
-case "$ENV_CMD" in /*) ;; *) fail "the env command is not a file" ;; esac
+# env runs the check and its exit status is the verdict: it comes from /usr/bin or /bin, never from PATH (round 13, B5: an env planted on PATH, whose
+# directory passes the rules, printed a PASS of its own and exited 0)
+if [ -f /usr/bin/env ] && [ -x /usr/bin/env ]; then ENV_CMD=/usr/bin/env
+elif [ -f /bin/env ] && [ -x /bin/env ]; then ENV_CMD=/bin/env
+else fail "the env command is not found in /usr/bin or /bin"
+fi
 # env reads a word with = as an assignment (round 10, A10)
 case "$ENV_CMD$AWS$PY" in *=*) fail "the path of env, aws or python3 holds a =" ;; esac
 # the command, word by word: no value is split or read as a command (round 10, A1a: a line break in AWS_CONFIG_FILE ran a program). No credentials from the

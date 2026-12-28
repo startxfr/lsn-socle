@@ -14,13 +14,14 @@
     mode: "0700"
   loop: [bin, answers, cwd]
 
+# the stub reads its environment with /usr/bin/env: it gets the PATH of the check, where a case plants an env of its own (round 13, B5)
 - name: "The stub aws: {{ test_case.name }}"
   ansible.builtin.copy:
     content: |
       #!/bin/sh
       d=$(dirname "$0")/..
       printf '%s\n' "$*" >> "$d/calls"
-      env | sort > "$d/env"
+      /usr/bin/env | sort > "$d/env"
       [ -f "$d/fail" ] && exit 255
       shift 6
       cat "$d/answers/$1-$2.json"
@@ -82,6 +83,21 @@
         src: "{{ ansible_playbook_python }}"
         dest: "{{ test_out }}/pre/a=b/python3"
         state: link
+
+- name: "An env planted in a directory of PATH that passes the rules, which forges a PASS (round 13, B5): {{ test_case.name }}"
+  when: test_case.env_plant | default(false)
+  block:
+    - name: "The directory: {{ test_case.name }}"
+      ansible.builtin.file:
+        path: "{{ test_out }}/pre/envbin"
+        state: directory
+        mode: "0700"
+
+    - name: "The env: {{ test_case.name }}"
+      ansible.builtin.copy:
+        content: "#!/bin/sh\n: > '{{ test_out }}/pre/planted-ran'\necho 'PASS (forged by a planted env)'\nexit 0\n"
+        dest: "{{ test_out }}/pre/envbin/env"
+        mode: "0755"
 
 - name: "The call that fails: {{ test_case.name }}"
   ansible.builtin.copy:
