@@ -282,7 +282,8 @@
       ansible.builtin.copy:
         dest: "{{ test_out }}/health-{{ item.name }}.yaml"
         mode: "0600"
-        content: "{{ {'apiVersion': 'argoproj.io/v1beta1', 'kind': 'ArgoCD', 'spec': {'resourceHealthChecks': item.checks}} | to_nice_yaml }}"
+        content: >-
+          {{ item.doc | default({'apiVersion': 'argoproj.io/v1beta1', 'kind': 'ArgoCD', 'spec': {'resourceHealthChecks': item.checks}}) | to_nice_yaml }}
       loop:
         - name: good
           checks:
@@ -306,13 +307,17 @@
             - {group: lasuite.startx.fr, kind: Suite, check: "hs = {}\n", useOpenLibs: true}
         - name: notalist
           checks: {group: lasuite.startx.fr, kind: Suite, check: "hs = {}\n"}
+        - name: notargocd
+          doc: {apiVersion: v1, kind: ConfigMap, spec: {resourceHealthChecks: []}}
+        - name: specnotmap
+          doc: {apiVersion: argoproj.io/v1beta1, kind: ArgoCD, spec: [a]}
       loop_control:
         label: "{{ item.name }}"
 
     - name: Read each health file as pass 2 would
       ansible.builtin.command:
         argv: ["{{ ansible_playbook_python }}", "{{ test_verify }}", --health, "{{ test_out }}/health-{{ item }}.yaml"]
-      loop: [good, nosuite, twice, emptycheck, extrakey, notalist, missing]
+      loop: [good, nosuite, twice, emptycheck, extrakey, notalist, missing, notargocd, specnotmap]
       register: test_health
       changed_when: false
       failed_when: false
@@ -322,10 +327,13 @@
         test_good: "{{ test_health.results[0].stdout | from_json }}"
       ansible.builtin.assert:
         that:
-          - test_health.results | map(attribute='rc') | list == [0, 1, 1, 1, 1, 1, 1]
+          - test_health.results | map(attribute='rc') | list == [0, 1, 1, 1, 1, 1, 1, 1, 1]
           - test_good | map(attribute='kind') | list == ['Suite', 'SuitePlatform']
           - test_good | map(attribute='group') | unique | list == ['lasuite.startx.fr']
-          - test_health.results[1:] | map(attribute='stderr') | select('search', '^refused:') | list | length == 6
+          - test_health.results[1:] | map(attribute='stderr') | select('search', '^refused:') | list | length == 8
+          - >-
+            test_health.results[7:] | map(attribute='stderr') | select('search', 'is not an ArgoCD object of argoproj.io with a spec') | list
+            | length == 2
         fail_msg: "{{ test_health.results | map(attribute='stderr') | list }}"
         quiet: true
 

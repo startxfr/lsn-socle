@@ -360,7 +360,11 @@ def suite_health(path):
             doc = yaml.load(handle, Loader=StrictLoader)
         except yaml.YAMLError as error:
             raise Refused(f'examples/argocd-health.yaml is not YAML ({type(error).__name__})') from error
-    checks = ((doc or {}).get('spec') or {}).get('resourceHealthChecks') if isinstance(doc, dict) else None
+    spec = doc.get('spec') if isinstance(doc, dict) else None
+    if (not isinstance(doc, dict) or doc.get('kind') != 'ArgoCD' or not str(doc.get('apiVersion', '')).startswith('argoproj.io/')
+            or not isinstance(spec, dict)):
+        raise Refused('examples/argocd-health.yaml is not an ArgoCD object of argoproj.io with a spec')
+    checks = spec.get('resourceHealthChecks')
     if not isinstance(checks, list) or not all(isinstance(item, dict) for item in checks):
         raise Refused('examples/argocd-health.yaml has no list spec.resourceHealthChecks')
     found = [item for item in checks if item.get('group') == HEALTH_GROUP]
